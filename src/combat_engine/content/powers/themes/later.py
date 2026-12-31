@@ -598,9 +598,9 @@ def x7_865f5(c: Cast) -> None:
         when=lambda ctx: query.flanked_by(c.world, ctx["target"], c.me)))
 
 
-def _crowd(c: Cast, one_only: bool = False) -> None:
+def _crowd(c: Cast) -> None:
     """Combat advantage for the hero and for each ally beside the same enemy as the
-    hero. `one_only` is for a page that says flanking, which melee attacks alone use."""
+    hero."""
 
     def beside(who: int, foe: int) -> bool:
         return query.adjacent(c.world, who, foe)
@@ -609,10 +609,6 @@ def _crowd(c: Cast, one_only: bool = False) -> None:
         foe = ctx["target"]
         if foe not in c.enemies() or not beside(who, foe) or not beside(c.me, foe):
             return False
-        if one_only and ctx.get("power"):
-            row = get(ctx["power"])
-            if row is not None and row.reach.kind != "melee":
-                return False
         return who != c.me or any(beside(ally, foe) for ally in c.allies())
 
     def lay(who: int) -> None:
@@ -913,11 +909,9 @@ def x7_927f10(c: Cast) -> None:
             when=lambda ctx: ctx["power"] in using)
 
 
-@_feature("x7_980f10", dropped=("c.counts_as_flanking()",))
+@_feature("x7_980f10")
 def x7_980f10(c: Cast) -> None:
-    """The advantage is here. A row that asks whether an enemy is flanked is still
-    told no."""
-    _crowd(c, one_only=True)
+    c.flanks_from_anywhere()
 
 
 @_feature("x7_1012f10")
@@ -1150,10 +1144,9 @@ def x7_951f10(c: Cast) -> None:
     _on_used(c, "p16109", lambda ev: _rough(c, ev, When.EONT))
 
 
-@_feature("x7_955f5", dropped=('c.extend_every("fly")',))
+@_feature("x7_955f5")
 def x7_955f5(c: Cast) -> None:
-    """The push is here. Nothing makes a flight one square longer from outside the row
-    that grants it."""
+    c.lengthens_mode("fly", 1)
 
     def gust() -> None:
         for who in c.within(1, side="any"):
@@ -1511,9 +1504,18 @@ def x7_860f5(c: Cast) -> None:
     """The same gift as `x7_852f5`, off another list."""
 
 
-@_feature("x7_864f5", todo=("c.terrain(desert, hills, marsh)",))
+#: The five places its page lists, by one word each, and what a board may be called there.
+_PLACES = {
+    "forest": ("forest",), "desert": ("desert",), "mountain": ("mountain", "hills"),
+    "swamp": ("swamp", "marsh"), "snow": ("snow", "tundra"),
+}
+
+
+@_feature("x7_864f5")
 def x7_864f5(c: Cast) -> None:
-    """Three of the five places it picks from are none a board can say it is."""
+    """Being hard to track is nothing a fight asks about."""
+    if any(map(c.terrain, _PLACES[c.chosen_option(c.ref) or "forest"])):
+        c.ignores_difficult(on=c.me, until=When.ENCOUNTER)
 
 
 @_feature("x7_916f10", todo=("loader.associate_powers()",))
@@ -1564,7 +1566,7 @@ def x7_935f10(c: Cast) -> None:
     def struck(ev: Hit) -> None:
         arm = c.struck_with(ev) if ev.attacker == c.me and ev.critical else None
         if arm is not None and arm.group == group and _has(ev.power, c, Keyword.WEAPON):
-            c.damage("1d6", on=ev.target)
+            c.flat(c.roll("1d6"), on=ev.target, hit=ev)     # rolled: printed for a critical
 
     c.watch(Hit, struck, until=When.ENCOUNTER, on=c.me)
 

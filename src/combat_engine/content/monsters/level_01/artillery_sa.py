@@ -454,7 +454,7 @@ def m115713a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if _beside_kin(c, "m115713"):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -473,7 +473,7 @@ def m115713a4(c: Cast) -> None:
         foe = c.target
         c.hit()
         if _uncovered(c, foe):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 # --------------------------------------------------------------------------
@@ -497,7 +497,7 @@ def m4228a0(c: Cast) -> None:
         foe = c.target
         c.hit()
         if foe is not None and any(c.adjacent_to(a, foe) for a in c.allies()):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -1126,7 +1126,7 @@ def m6624a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if _beside_kind(c, "dwarf"):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -1148,7 +1148,7 @@ def m6624a4(c: Cast) -> None:
         foe = c.target
         c.hit()
         if _uncovered(c, foe):
-            c.flat(2, dtype=DamageType.PSYCHIC)
+            c.flat(2, dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 # --------------------------------------------------------------------------

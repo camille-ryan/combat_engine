@@ -123,6 +123,10 @@ class _Foreseen(Cast):
     def spend_points(self, n: int, *, who: int | None = None) -> int:
         return n if self.points(of=who) >= n else 0
 
+    def augment_with(self, *costs: int) -> int:
+        """The most there are points for: what a yes can come to. #2699."""
+        return max((n for n in costs if n <= self.points()), default=0)
+
     def points(self, *, of: int | None = None) -> int:
         """Read, where `Cast.points` gives a pool to whoever has none."""
         from .components import PowerPoints

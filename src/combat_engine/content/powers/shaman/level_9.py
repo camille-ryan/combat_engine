@@ -78,7 +78,7 @@ def p3875(c: Cast) -> None:
         if ev.target in c.enemies() and ev.target in c.world.zones.occupants(
             thunder
         ):
-            c.damage("1d6", dtype=DamageType.THUNDER, on=ev.target)
+            c.damage("1d6", dtype=DamageType.THUNDER, on=ev.target, hit=ev)
 
     c.watch(Hit, roll_on, until=When.ENCOUNTER, on=c.me)
     if c.strike():

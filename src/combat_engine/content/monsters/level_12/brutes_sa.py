@@ -112,6 +112,7 @@ from combat_engine.content.monsters.level_07.soldiers import _hands_free, _recha
 from combat_engine.content.monsters.level_08.brutes import _has_hold, _holding
 from combat_engine.content.monsters.level_11.soldiers import _charge
 from combat_engine.content.monsters.level_12.brutes import _in_reach, _trample
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -231,35 +232,6 @@ def _slowed_by(c: Cast, dtype: DamageType) -> None:
             c.slowed(on=me, until=When.EONT)
 
     c.watch(DamageApplied, felt, until=When.ENCOUNTER, on=me, label=c.ref)
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType, prone: bool = False) -> None:
-    """It gets back up unless one of those types put it down, and only once.
-
-    `Dropped` says who struck the blow and not what with, so the damage type
-    comes off the `DamageApplied` immediately before it -- the blow that
-    crossed the line, and the only one that can be. `c.revives_unless` is the
-    declaration that stops the policy writing the creature off; this watch is
-    what actually stands it up.
-    """
-    me = c.me
-    c.revives_unless(*types, on=me)
-    last = {"finished": False}
-    risen = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["finished"] = any(t in ev.types() for t in types)
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["finished"] or risen["count"]:
-            return
-        risen["count"] += 1
-        if c.reanimate(on=me, hp=hp) and prone:
-            c.prone(on=me)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 def _grab_and_sustain(
@@ -1068,7 +1040,7 @@ def m1938a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.flat(5, dtype=DamageType.NECROTIC)
+    c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
     c.grab(on=victim)
     _drains(c, victim, 10)
 
@@ -1325,16 +1297,7 @@ def m3797a0(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m3797a1(c: Cast) -> None:
-    """Acid or fire finishes it; anything else only puts it down.
-
-    The printed window -- "remains at 0 hit points until the start of its
-    next turn" -- cannot be played out: `_die` lifts the body off the grid,
-    so nothing can reach it in between to spend the window, and a minion
-    that waits a round is one the policy has already written off. So the
-    rise is taken inside the same window the drop is announced in, prone,
-    which is what the card leaves standing.
-    """
-    _rises_unless(c, 1, DamageType.ACID, DamageType.FIRE, prone=True)
+    gets_back_up(c, 1, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================
@@ -1829,12 +1792,7 @@ def m4338a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m4338a4(c: Cast) -> None:
-    """Acid or fire finishes him; anything else buys a turn. The printed
-    "starts his next turn with 10 hit points" is taken in the window the
-    drop is announced in, for the reason `_rises_unless` gives: a body off
-    the grid cannot be reached in between, so nothing is lost by it and a
-    corpse the policy has written off is."""
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -2035,7 +1993,7 @@ def m5219a1(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.flat(5, dtype=DamageType.NECROTIC)
+    c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
     c.grab(on=victim)
     _drains(c, victim, 10)
 
@@ -2252,35 +2210,18 @@ def _felled_without_radiant(world: World, me: int, ev: Dropped) -> bool:
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=17),
     damage=Damage("", 12, kind=MINION),
-    dropped=("c.half_healing(amount=)",),
 )
 def m5496a0(c: Cast) -> None:
-    """**The temporary-hit-point half is written; the flat dock is still a
-    gap.** The note here said neither was reachable, and the first half
-    stopped being true: `c.no_healing(temp_hp=True)` lays the `no_temp_hp`
-    key that `resolve.temp_hp` reads on the receiver, before the
-    non-stacking test, so a grant to this creature is refused rather than
-    swallowed.
-
-    **Only that half, though, and the keyword's name is why that needs
-    saying.** `c.no_healing(temp_hp=True)` reads as "no healing, and no
-    temporary hit points either", and this card bars **only** the
-    temporary pool -- *"regains 5 fewer hit points than normal"* is a
-    dock, not a bar. So the healing refusal must not be laid here, and
-    `c.no_healing` cancels `Healed` unconditionally. Written with the key
-    alone rather than through the verb, which is the honest reading of a
-    card that docks where the verb refuses.
-
-    `c.half_healing(amount=)` stays for the other half: healing can be
-    halved and not docked a flat number.
-    """
-    if c.strike():
-        c.hit()
-        victim = c.target
-        if victim is not None:
-            # The key, without `Healed` being cancelled -- see the
-            # docstring: this card docks healing rather than barring it.
-            c.no_temp_hp(on=victim, until=When.SAVE_ENDS)
+    if not c.strike():
+        return
+    c.hit()
+    victim = c.target
+    if victim is not None:
+        hold = c.no_temp_hp(on=victim, until=When.SAVE_ENDS)
+        dock = c.less_healing(5, on=victim, until=When.ENCOUNTER)
+        if hold is not None and dock is not None:
+            # One save ends both.
+            hold.on_end.append(lambda: c.world.effects.end(dock, "saved"))
 
 
 @power(
@@ -2945,7 +2886,7 @@ def m761a0(c: Cast) -> None:
     marker."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.FIRE)
+        c.damage("2d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

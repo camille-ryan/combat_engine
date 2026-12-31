@@ -109,7 +109,7 @@ const ACTIONS = {
   wield: ["sword", CLOTH], pick_up: ["hand", CLOTH], take_object: ["hand", CLOTH],
   hang_up: ["hand", CLOTH], shed_light: ["sun", CLOTH], cow: ["mask", "#6a4b7a"],
   door: ["door", "#6b4a2a"], force_door: ["shove", "#6b4a2a"], open_lock: ["lock", "#6b4a2a"],
-  release_grab: ["hand", CLOTH], stabilise: ["heart", "#2f8a5a"],
+  release_grab: ["hand", CLOTH], stabilise: ["heart", "#2f8a5a"], burn_body: ["flame", "#b8431d"],
 };
 
 /** `corner` is a small letter that tells two like pictures apart. */

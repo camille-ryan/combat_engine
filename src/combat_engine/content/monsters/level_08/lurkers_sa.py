@@ -547,7 +547,7 @@ def m3191a0(c: Cast) -> None:
 def m3191a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d8"), dtype=DamageType.COLD)
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
         c.vulnerable(5, DamageType.NECROTIC, until=When.SAVE_ENDS)
 
 
@@ -888,15 +888,10 @@ def m3460a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.treat_as_enemy_for_cover()",),
 )
 def m3460a5(c: Cast) -> None:
-    """Refused in play: nothing recomputes cover with a grabbed creature's
-    own allies treated as hostile to it. `c.cover_in` lays resistance in a
-    zone by side, not a per-pair reclassification of who blocks whose line.
-    Confirmed absent: `grep -n "def treat_as_enemy" cast.py` and
-    `uv run scripts/vocab.py --brief | grep treat_as_enemy` are both
-    empty."""
+    """Whoever it holds stands in the way of its own friends' shots."""
+    c.held_is_cover()
 
 
 # ==========================================================================
@@ -921,7 +916,7 @@ def m4707a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and unseen:
-            c.flat(c.roll("2d6"), dtype=DamageType.FIRE, on=victim)
+            c.damage("2d6", dtype=DamageType.FIRE, on=victim, hit=c.result)
             c.ongoing(10, DamageType.FIRE, on=victim)
 
 
@@ -1714,7 +1709,7 @@ def m5618a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(c.roll("1d6"))
+            c.damage("1d6", hit=c.result)
         c.invisible(until=When.SONT)
 
 
@@ -1944,16 +1939,14 @@ def m5736a4(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=WILL, printed=11),
     damage=Damage("2d6", 7),
-    dropped=("c.deny_action()",),
 )
 def m5920a0(c: Cast) -> None:
-    """"Loses its minor action on its next turn" has nowhere to go -- every
-    verb in `cast.py` that touches an action grants one, and none takes a
-    category away for a future turn. The extra move for m5920 himself,
-    right now, is exact."""
+    """The extra move is part of the Hit, and only on its own turn."""
     if c.strike():
         c.hit()
-    c.extra_action(MOVE, on=c.me)
+        c.loses_action(MINOR)
+        if c.world.turn == c.me:
+            c.extra_action(MOVE, on=c.me)
 
 
 @power(
@@ -2028,7 +2021,7 @@ def m5976a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_hidden:
-            c.flat(c.roll("2d8"))
+            c.damage("2d8", hit=c.result)
 
 
 @power(
@@ -2079,7 +2072,7 @@ def m5996a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(c.roll("2d8"))
+            c.damage("2d8", hit=c.result)
 
 
 @power(
@@ -2229,7 +2222,7 @@ def m6076a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(c.roll("1d6"))
+            c.damage("1d6", hit=c.result)
         c.invisible(until=When.SONT)
 
 
@@ -2319,7 +2312,7 @@ def m6426a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_hidden:
-            c.flat(c.roll("1d6") + 6)
+            c.damage("1d6", 6, hit=c.result)
 
 
 @power(
@@ -2496,7 +2489,7 @@ def m6650a0(c: Cast) -> None:
 def m6650a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("2d6"), dtype=DamageType.COLD)
+        c.damage("2d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

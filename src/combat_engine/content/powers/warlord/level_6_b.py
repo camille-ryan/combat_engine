@@ -10,11 +10,8 @@ Three rows name the warlord's own class heal. That row is `p1590` and
 `PowerUsed` is what announces it -- emitted before the body runs, so a
 rider hung on it is in place by the time the healing lands.
 
-`p10126` is declared on `DamageRolled` rather than on the printed hit.
-"The attack hits you instead" has to happen while the number is still in
-flight: by the time a `Hit` is announced there is nothing left to move but
-the damage, which is what `c.absorb` moves. `paladin/level_2.py` records
-the same reading.
+`p10126` answers the printed hit: "the attack hits you instead" moves all of
+it, not only its damage. #2730.
 """
 
 from __future__ import annotations
@@ -72,7 +69,6 @@ from combat_engine.engine import (
     by_melee,
     power,
 )
-from combat_engine.engine.events import DamageRolled
 from combat_engine.engine.grid import neighbours
 from combat_engine.engine.query import (
     adjacent,
@@ -138,7 +134,7 @@ def _polearm(world: World, eid: int) -> bool:
 
 def _adjacent_ally_struck(world: World, me: int, ev: Event) -> bool:
     who = getattr(ev, "target", None)
-    if who is None or who == me or getattr(ev, "amount", 0) <= 0:
+    if who is None or who == me:
         return False
     return team(world, who) is team(world, me) and adjacent(world, me, who)
 
@@ -228,7 +224,7 @@ def p10(c: Cast) -> None:
     target=ONE_ALLY,
     keywords=[Keyword.HEALING, Keyword.MARTIAL],
     trigger=_ADJACENT_ALLY_STRUCK,
-    on=Trigger(DamageRolled, when=_adjacent_ally_struck, text=_ADJACENT_ALLY_STRUCK),
+    on=Trigger(Hit, when=_adjacent_ally_struck, text=_ADJACENT_ALLY_STRUCK),
 )
 def p10126(c: Cast) -> None:
     """The places are swapped first, so the warlord is standing where the
@@ -239,7 +235,7 @@ def p10126(c: Cast) -> None:
     if friend is None:
         return
     c.swap(friend)
-    c.absorb()
+    c.redirect(to=c.me)
     pool = sorted({c.me, friend}, key=lambda a: -c.missing(a))
     who = c.choose(pool, "who catches a breath")
     if who is not None and c.may("spend a healing surge", who=who):

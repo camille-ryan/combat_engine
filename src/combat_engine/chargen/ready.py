@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from itertools import product
+from random import Random
 from typing import Protocol
 
 from . import book_ready, brewed, power_level
@@ -82,3 +84,21 @@ def make_ready(sheet: Holder, picks: Mapping[str, str]) -> None:
     if any(now.get(slot) != ref for slot, ref in picks.items()):
         raise ValueError("two of one level can't be ready on the same day")
     sheet.choices[:] = sorted(kept)
+
+
+def draw_ready(sheet: Holder, rng: Random) -> None:
+    """A fresh day's choice for whoever nobody asks: a companion, a hero the computer
+    plays. #2581.
+
+    The slots are drawn together: a bladesinger's could each hold what the other needs, and
+    then neither could be changed alone.
+    """
+    knows = {one.slot: _wrote(sheet.choices, RECIPES if one.kind == "poison" else one.slot)
+             for one in slots(sheet, sheet.choices)}
+    days = list(product(*knows.values()))
+    rng.shuffle(days)
+    for day in days:
+        try:
+            return make_ready(sheet, dict(zip(knows, day, strict=True)))
+        except ValueError:
+            continue    # two of one level

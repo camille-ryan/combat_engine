@@ -322,7 +322,7 @@ def f2902b(c: Cast) -> None:
         return
     already = c.is_(Condition.SLOWED)
     c.damage(c.w(), 0)
-    c.damage(0, best, dtype=DamageType.POISON)
+    c.damage(0, best, dtype=DamageType.POISON, hit=c.result)
     if already:
         c.immobilized(until=When.EONT)
     else:
@@ -1314,10 +1314,16 @@ def f3046(c: Cast) -> None:
         if getattr(ev, "roll_kind", "") != "attack":
             return
 
+        # That very attack: a boosted miss pays nothing, and nor does the next hit. #2685
+        blow = getattr(ev, "result", None)
+        mate = ev.rolled_by
+        if mate == me or mate not in c.allies():
+            return
+
         def landed(hit: Any) -> None:
-            if getattr(hit, "attacker", None) == me:
+            if hit.result is not blow:
                 return
-            c.damage(dice, dtype=DamageType.POISON, on=hit.target)
+            c.damage(dice, dtype=DamageType.POISON, on=hit.target, hit=hit)
 
         c.watch(Hit, landed, until=When.EOT, once=True)
 
@@ -1381,7 +1387,7 @@ def f3065b(c: Cast) -> None:
     best = max(c.dex_mod, c.cha_mod)
     if c.strike(plus=best - c.attack_mod):
         c.damage(c.w(), best)
-        c.damage("1d6", dtypes=(DamageType.COLD, DamageType.NECROTIC))
+        c.damage("1d6", dtypes=(DamageType.COLD, DamageType.NECROTIC), hit=c.result)
         c.insubstantial(on=c.me, until=When.EONT)
 
 
@@ -2455,7 +2461,7 @@ def f3162(c: Cast) -> None:
     than by the power, which `c.spend_points` says. The trait's blow is
     a melee basic, so the weapon branch is the only one that applies.
     """
-    if c.points() >= 1 and c.spend_points(1):
+    if c.augment_with(1):
         c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True)
 
 
@@ -2566,7 +2572,7 @@ def f3167(c: Cast) -> None:
     spent = c.expended(on=c.me)
     if any(ref in spent for ref in _R33):
         return
-    if not c.spend_points(1):
+    if not c.augment_with(1):
         return
     for kind in c.trigger.types():
         c.resist(5, kind, on=c.me, until=When.SONT)

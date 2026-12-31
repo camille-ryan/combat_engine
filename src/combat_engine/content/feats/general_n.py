@@ -40,6 +40,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.feats.exploits import _shift_beside
 from combat_engine.content.feats.general_v import triggering_attacker
 from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.content.features.builds import (
@@ -848,13 +849,10 @@ _granted("f2103", "f2103b", swap=Swap(3, Usage.ENCOUNTER))
 
 @power("f2103b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(REF, vs=WILL), narrative=("skill:thievery",))
+       attack=Attack((Ability.DEX, Ability.CHA), vs=WILL),
+       narrative=("skill:thievery",))
 def f2103b(c: Cast) -> None:
-    """"Dexterity or Charisma" with one ability in the header: the roll
-    carries the difference as `plus=` and the damage line reads the
-    larger modifier directly.
-
-    "Grants combat advantage to **all** attackers" is `to="team"` --
+    """"Grants combat advantage to **all** attackers" is `to="team"` --
     the relation names one beneficiary at a time, and my side is who it
     matters to.
 
@@ -864,8 +862,7 @@ def f2103b(c: Cast) -> None:
     whole definition, and the old `dropped=("c.pick_pocket()",)` named a
     verb that should not exist and reported the row as work owed.
     """
-    edge = max(0, c.cha_mod - c.dex_mod)
-    if c.strike(plus=edge):
+    if c.strike():
         c.damage(c.w(), max(c.dex_mod, c.cha_mod))
         c.grants_advantage(to="team", until=When.EONT)
     if c.first:
@@ -893,7 +890,7 @@ _granted("f2105", "f2105b", swap=Swap(9, Usage.DAILY))
 
 @power("f2105b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(REF, vs=AC),
+       attack=Attack((Ability.DEX, Ability.CHA), vs=AC),
        narrative=("skill:thievery",))
 def f2105b(c: Cast) -> None:
     """The Effect runs first, as printed: the shift is what brings you
@@ -926,18 +923,17 @@ def f2105b(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    edge = max(0, c.cha_mod - c.dex_mod)
     crossing = c.may_enter(when=lambda ctx: ctx.get("occupant") == foe)
     try:
-        c.shift(4)
+        _shift_beside(c, 4, foe)
     finally:
         if crossing is not None:
             c.world.effects.end(crossing, "the shift is over")
-    if c.strike(plus=edge):
+    if c.strike():
         c.damage(c.w(2))
     else:
-        c.shift(1)
-    if c.attack(c.dex_ + edge, AC, on=foe):
+        _shift_beside(c, 4, foe)    # "to any square adjacent to the target"
+    if c.attack(max(c.dex_, c.cha_), AC, on=foe):
         c.damage(c.w(), on=foe)
     c.shift(c.speed_of())
 
@@ -949,7 +945,7 @@ _granted("f2106", "f2106b", swap=Swap(3, Usage.ENCOUNTER))
        reach=Melee(1),
        target=Target(side="enemy", count=1,
                      label="granting you combat advantage", grants_ca=True),
-       keywords=WEAPON, attack=Attack(FORT, vs=FORT))
+       keywords=WEAPON, attack=Attack((Ability.STR, Ability.CHA), vs=FORT))
 def f2106b(c: Cast) -> None:
     """`grants_ca=True` rather than a `relation`: the stored grant is only
     part of the answer, since flanking is computed and never stored. The
@@ -961,8 +957,7 @@ def f2106b(c: Cast) -> None:
     a watch tied to the hold this row laid, so a daze from anywhere else
     does not set it off.
     """
-    edge = max(0, c.cha_mod - c.str_mod)
-    if not c.strike(plus=edge):
+    if not c.strike():
         return
     c.damage(c.w(), max(c.str_mod, c.cha_mod))
     held = c.dazed(until=When.EONT)
@@ -1024,7 +1019,7 @@ _granted("f2108", "f2108b", swap=Swap(9, Usage.DAILY))
        reach=Melee(1),
        target=Target(side="enemy", count=1,
                      label="granting you combat advantage", grants_ca=True),
-       keywords=WEAPON, attack=Attack(FORT, vs=FORT))
+       keywords=WEAPON, attack=Attack((Ability.STR, Ability.CHA), vs=FORT))
 def f2108b(c: Cast) -> None:
     """The Effect lands whether the attack does, which is what "Effect"
     means, so both watches are armed outside the hit branch.
@@ -1034,8 +1029,7 @@ def f2108b(c: Cast) -> None:
     attacker.
     """
     foe = c.target
-    edge = max(0, c.cha_mod - c.str_mod)
-    if c.strike(plus=edge):
+    if c.strike():
         c.damage(c.w(), max(c.str_mod, c.cha_mod))
     else:
         c.half_damage(c.w(), max(c.str_mod, c.cha_mod))
@@ -1097,7 +1091,7 @@ def f2117(c: Cast) -> None:
        on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2117b(c: Cast) -> None:
     foe = c.trigger.target
-    c.damage("1d6", dtype=DamageType.RADIANT, on=foe)
+    c.damage("1d6", dtype=DamageType.RADIANT, on=foe, hit=c.trigger)
     c.grants_advantage(on=foe, to="team", until=When.EONT)
     c.no_invisibility(on=foe, until=When.EONT)
 
@@ -1448,7 +1442,7 @@ def f2319b(c: Cast) -> None:
     """The type is chosen at use, which is what "acid, cold, fire **or**
     lightning" means on a card that carries all four keywords."""
     pick = c.choose(list(_LEGACY), "which damage type")
-    c.flat(3, dtype=pick or DamageType.FIRE, on=c.trigger.target)
+    c.flat(3, dtype=pick or DamageType.FIRE, on=c.trigger.target, hit=c.trigger)
 
 
 @power("f2318", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1551,7 +1545,7 @@ def f2129b(c: Cast) -> None:
 def f2129c(c: Cast) -> None:
     me = c.me
     foe = c.trigger.target
-    c.damage("1d10", on=foe)
+    c.damage("1d10", on=foe, hit=c.trigger)
     c.penalty("attack", max(c.int_mod, c.cha_mod), on=foe,
               until=When.SAVE_ENDS,
               when=lambda ctx: ctx.get("target") == me)
@@ -1793,7 +1787,7 @@ def f2392(c: Cast) -> None:
     def opener(ev: Any) -> None:
         if ev.attacker != me or round_[0] != 1 or ev.target in acted:
             return
-        c.damage("1d6", on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, opener, on=me, until=When.ENCOUNTER, once=True)
 
@@ -2542,22 +2536,22 @@ def f2202(c: Cast) -> None:
 
 
 @power("f2206", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which ability does your breath go by?",))
 def f2206(c: Cast) -> None:
     """Rolls `p1448` off a chosen ability from now on.
 
     The card names the row outright, so there is nothing to resolve. The
-    *ability* is "choose one" and is settled once when the feat is taken,
-    which nothing records -- so it takes the best modifier on the sheet,
-    the same answer a player writes down and the same reading `f1103b`
-    gives its three-way choice.
+    ability is asked when the feat is taken. The best one for a hero nobody
+    asked. #2448.
 
     Attack and damage both, which is one call: `c.attack_mod` resolves
     through `Attack.ability_for`, so a damage line that says "your
     attacking ability modifier" follows the swap without being told.
     """
-    best = max(Ability, key=c.stats.mod)
-    c.rolls_with("p1448", best, on=c.me, until=When.ENCOUNTER)
+    pick = c.pick(list(Ability), ask=False, usual=max(Ability, key=c.stats.mod))
+    if pick is not None:
+        c.rolls_with("p1448", pick, on=c.me, until=When.ENCOUNTER)
 
 
 @power("f2203", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -2658,8 +2652,15 @@ def f1351(c: Cast) -> None:
             return
         if not c.is_kind("immortal", foe):
             return
-        c.bonus("damage", ev.amount, on=me, until=When.EOT, once=True,
-                when=lambda ctx: ctx.get("target") == foe)
+        extra = c.bonus("damage", ev.amount, on=me, until=When.EOT, once=True,
+                        when=lambda ctx: ctx.get("target") == foe)
+        blow = getattr(ev, "result", None)
+
+        def missed(miss: Any) -> None:
+            if miss.result is blow and extra is not None:
+                c.end_effect(extra, why="the attack missed")
+
+        c.watch(Miss, missed, until=When.EOT, on=me)
 
     c.watch(Boosted, paid, on=me, until=When.ENCOUNTER)
 
@@ -2668,18 +2669,14 @@ def f1351(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        trigger="you regain hit points after dropping",
        on=Trigger(Healed, lambda w, me, ev: (
-           ev.target == me and ev.amount > 0 and ev.hp == 0
+           ev.target == me and ev.amount > 0 and ev.hp == ev.amount
        ), "you regain hit points while down"))
 def f1352(c: Cast) -> None:
-    """The moment is on `Healed` after all. `resolve.heal` floors a
-    negative total at 0 and calls `_revive` *before* it announces, so a
-    `Healed` carrying `hp == 0` is exactly "you were at or below 0 and
-    are coming back" and nothing else reaches that reading.
+    """`resolve.heal` floors a negative total at 0 first, so a `Healed` whose `hp` is all of
+    its `amount` is exactly "you were at or below 0 and are coming back"."""
+    from combat_engine.engine.movement import stand
 
-    Standing costs nothing to say: `_revive` has already taken off the
-    prone the drop imposed, so what is left of the printed line is the
-    shift.
-    """
+    stand(c.world, c.me)
     c.shift(1, who=c.me)
 
 

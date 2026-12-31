@@ -466,7 +466,7 @@ def m3326a0(c: Cast) -> None:
     not eat the other."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
         c.temp_hp(5, on=c.me)
 
 
@@ -582,7 +582,7 @@ def m3330a2(c: Cast) -> None:
     if victim is None or team(c.world, victim) is team(c.world, c.me):
         return
     dice = "1d10" if getattr(ev, "power", "") == "m3330a1" else "1d6"
-    c.damage(dice, on=victim)
+    c.damage(dice, on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------
@@ -666,7 +666,7 @@ def m3541a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -684,7 +684,7 @@ def m3541a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -729,7 +729,7 @@ def m3541a2(c: Cast) -> None:
 def m3975a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1755,7 +1755,7 @@ def m6270a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -1773,7 +1773,7 @@ def m6270a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -1866,7 +1866,7 @@ def m6622a2(c: Cast) -> None:
     call rather than folded into the header's dice."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 2, dtype=DamageType.FIRE)
+        c.damage("1d6", 2, dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

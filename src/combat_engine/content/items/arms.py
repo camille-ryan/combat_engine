@@ -100,6 +100,7 @@ from combat_engine.engine.components import Gear as _Gear
 from combat_engine.engine.components import Powers as _Powers
 from combat_engine.engine.dsl import PROVOKING_KINDS
 from combat_engine.engine.query import (
+    rolled_with,
     struck_with,
     types_of,
 )
@@ -866,7 +867,7 @@ def i782p1(c: Cast) -> None:
     the augmented concealment is held to the end of the fight and torn
     down on the wearer's next `AttackDeclared`, which is the event that
     sentence names."""
-    if not c.spend_points(1):
+    if not c.augment_with(1):
         c.conceal(on=c.me, until=When.SONT)
         return
     hidden = c.conceal(on=c.me, until=When.ENCOUNTER)
@@ -1635,10 +1636,7 @@ def i791p1(c: Cast) -> None:
     me = c.me
 
     def gate(ctx: dict[str, Any]) -> bool:
-        p = get(ctx.get("power") or "")
-        return (
-            p is not None and p.attack is not None and p.attack.ability is STR
-        )
+        return rolled_with(c.world, me, ctx, STR)
 
     held = [
         c.bonus("attack", delta, on=me, until=When.EONT, when=gate),
@@ -2223,7 +2221,7 @@ def i798p1(c: Cast) -> None:
     health = c.world.get(c.me, Health)
     if health is not None:
         health.temp -= spend
-    c.flat(spend, on=foe)
+    c.flat(spend, on=foe, hit=c.trigger)
 
 
 # -- level 10 ---------------------------------------------------------------
@@ -2253,7 +2251,7 @@ def i1487p1(c: Cast) -> None:
        reach=PERSONAL, target=NO_TARGET, keywords=[Keyword.HEALING],
        trigger="you or an ally in line of sight regains hit points",
        on=Trigger(Healed, _healed_in_sight,
-                  "somebody on your side is healed"),
+                  "somebody on your side is healed", window=Window.BEFORE),
 )
 def i1525p1(c: Cast) -> None:
     """`Healed` is announced before the hit points go on and `resolve.heal`
@@ -2320,5 +2318,5 @@ def i713p1(c: Cast) -> None:
        on=Trigger(DamageApplied, _damage_on_me, "you are damaged"),
        keywords=[Keyword.AUGMENTABLE])
 def i730p1(c: Cast) -> None:
-    c.temp_hp(10 if c.spend_points(1) else 5, on=c.me)
+    c.temp_hp(10 if c.augment_with(1) else 5, on=c.me)
     c.shift(1)

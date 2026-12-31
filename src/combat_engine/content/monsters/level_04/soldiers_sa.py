@@ -472,7 +472,7 @@ def m1133a2(c: Cast) -> None:
         c.hit()
         _high_crit(c, "1d12")
         if c.marked(by=c.me):
-            c.flat(2, dtype=DamageType.RADIANT)
+            c.flat(2, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -1497,7 +1497,7 @@ def m5082a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.target in _grabbing(c):
-            c.flat(c.roll("1d8"))
+            c.damage("1d8", hit=c.result)
 
 
 @power(
@@ -1923,7 +1923,7 @@ def m5429a1(c: Cast) -> None:
     if c.strike(plus=2 if gripped else 0):
         c.hit()
         if gripped:
-            c.flat(10)
+            c.flat(10, hit=c.result)
         c.grab()
 
 
@@ -2626,7 +2626,7 @@ def _my_rider_landed(world: World, me: int, ev: Hit) -> bool:
 def m6346a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("1d6", on=victim)
+        c.damage("1d6", on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------

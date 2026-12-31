@@ -302,7 +302,7 @@ def _feared_at(world: World, me: int, ev: AttackDeclared) -> bool:
 def m1014a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(4, dtype=DamageType.RADIANT)
+        c.flat(4, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -319,7 +319,7 @@ def m1014a0(c: Cast) -> None:
 def m1014a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.RADIANT)
+        c.damage("1d4", 0, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -402,7 +402,7 @@ def m1014a5(c: Cast) -> None:
 def m1082a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(2, dtype=DamageType.POISON)
+        c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -418,7 +418,7 @@ def m1082a0(c: Cast) -> None:
 def m1082a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(2, dtype=DamageType.POISON)
+        c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -439,7 +439,7 @@ def m1082a2(c: Cast) -> None:
     with c.either_side("shift 2 squares", lambda: c.shift(2)):
         if c.strike():
             c.hit()
-            c.flat(2, dtype=DamageType.POISON)
+            c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -806,7 +806,7 @@ def m1811a0(c: Cast) -> None:
         # `c.bloodied()` asks about the target -- `_who(None)` returns
         # `self.target`. #621.
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.ongoing(5)
 
 
@@ -828,7 +828,7 @@ def m1811a1(c: Cast) -> None:
         # `c.bloodied()` asks about the target -- `_who(None)` returns
         # `self.target`. #621.
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.ongoing(10)
 
 
@@ -851,7 +851,7 @@ def m1811a2(c: Cast) -> None:
         # `c.bloodied()` asks about the target -- `_who(None)` returns
         # `self.target`. #621.
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.slide(3)
 
 
@@ -888,7 +888,7 @@ def m1814a0(c: Cast) -> None:
     if c.strike(plus=plus):
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d6"))
+            c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(
@@ -1301,7 +1301,7 @@ def m3787a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if len(c.within(1, of=c.me, side="enemy")) == 1:
-            c.flat(5)
+            c.flat(5, hit=c.result)
 
 
 @power(
@@ -1440,7 +1440,7 @@ def m3790a3(c: Cast) -> None:
 def m3821a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.COLD)
+        c.damage("1d6", 0, dtype=DamageType.COLD, hit=c.result)
         c.shift(2)
 
 
@@ -1832,7 +1832,7 @@ def m5183a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if len(c.within(1, of=c.me, side="enemy")) == 1:
-            c.damage("1d8", 0)
+            c.damage("1d8", 0, hit=c.result)
 
 
 @power(
@@ -2596,7 +2596,7 @@ def m5908a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -2615,7 +2615,7 @@ def m5908a2(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -2674,7 +2674,7 @@ def m6014a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.damage("3d4", 0)
+            c.damage("3d4", 0, hit=c.result)
 
 
 @power(
@@ -2928,17 +2928,16 @@ def m6073a3(c: Cast) -> None:
     target=EACH_ENEMY,
     attack=Attack(vs=REF, printed=12),
     damage=Damage("3d8", 5, kind=LIMITED, half_on_miss=True),
-    dropped=("actions.stand_up_cost",),
 )
 def m6073a4(c: Cast) -> None:
-    """"Must spend a standard action to stand up (save ends)" raises the
-    price of standing rather than forbidding it; nothing reads a surcharge
-    on the stand action, only whether it is allowed at all."""
+    """The fall is the Effect, so it comes on a miss too. The dearer standing up is the
+    Hit's."""
     if c.strike():
         c.hit()
-        c.prone()
+        c.stands_as_standard(until=When.SAVE_ENDS)
     else:
         c.hit(half=True)
+    c.prone()
 
 
 @power(
@@ -3219,7 +3218,8 @@ def m6080a1(c: Cast) -> None:
         if c.in_my_aura(ev.target, label=c.ref):
             ev.amount //= 2
 
-    c.watch(Healed, halve, until=When.ENCOUNTER, on=me, label=f"{c.ref} sap")
+    c.watch(Healed, halve, until=When.ENCOUNTER, on=me, window=Window.BEFORE,
+            label=f"{c.ref} sap")
 
 
 @power(
@@ -3409,7 +3409,7 @@ def m6172a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.flat(5)
+            c.flat(5, hit=c.result)
         c.shift(1)
 
 

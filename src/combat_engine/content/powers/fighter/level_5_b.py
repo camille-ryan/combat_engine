@@ -625,11 +625,11 @@ def p9996(c: Cast) -> None:
         c.damage(c.w(1), c.str_mod)
     c.push(3)
     me = c.me
-    landed: list[int] = []
+    landed: list[Hit] = []
 
     def note(ev: Hit) -> None:
         if ev.attacker == me and ev.target == victim:
-            landed.append(ev.seq)
+            landed.append(ev)
 
     watching = c.world.bus.on(Hit, note, owner=me)
     try:
@@ -638,5 +638,5 @@ def p9996(c: Cast) -> None:
     finally:
         c.world.bus.off(watching)
     if landed:
-        c.flat(c.con_mod, on=victim)
+        c.flat(c.con_mod, on=victim, hit=landed[-1])
         c.prone(on=victim)

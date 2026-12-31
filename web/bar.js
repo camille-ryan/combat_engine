@@ -22,8 +22,8 @@ const TURN = [["standard", "Standard"], ["move", "Move"], ["minor", "Minor"]];
 /** Not worth an icon each: the bar has better ways, or nobody presses them. */
 const LEFT_OUT = new Set(["power", "move", "run", "shift", "jump", "climb", "end", "delay"]);
 const MOVES = new Set(["stand", "escape", "mount", "dismount"]);
-const FIGHTS = new Set(["charge", "bull_rush", "grab", "drag", "coup_de_grace"]);
-const FRONT = new Set(["walk", "second_wind", "action_point"]);
+const FIGHTS = new Set(["charge", "bull_rush", "grab", "drag", "coup_de_grace", "burn_body"]);
+const FRONT = new Set(["walk", "second_wind", "action_point", "burn_body"]);
 /** These say nothing by their kind alone: what an icon is called with more than one behind it. #2572. */
 const SAYS_ITSELF = { drop: "End something early", sustain: "Keep something going" };
 const COLUMNS = 6;
@@ -93,7 +93,9 @@ export function entriesOf(s, moves) {
     const reason = usable.length ? null : options[0].cost_note || "no action left";
     // What one of these is about is only in the choice itself.
     const told = SAYS_ITSELF[kind] && (options.length === 1 ? sentence(options[0].label) : SAYS_ITSELF[kind]);
-    add(kind, label || told || sentence(kind), text, reason, { pick: { options: usable.map((o) => o.index) } });
+    // Two ways that cost differently are two sentences.
+    const takes = [...new Set(options.map((o) => o.text).filter(Boolean))].join(". Or: ");
+    add(kind, label || told || sentence(kind), text || takes, reason, { pick: { options: usable.map((o) => o.index) } });
   }
   for (const b of s.basics || []) {
     if (!kinds.has(b.kind)) add(b.kind, b.label, b.text, b.reason, { pick: { options: [] } });

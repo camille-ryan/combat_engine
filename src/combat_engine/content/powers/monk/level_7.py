@@ -178,7 +178,7 @@ def p13169(c: Cast) -> None:
         c.damage("2d8", c.dex_mod)
         crowd = [a for a in c.allies() if a != c.me and c.adjacent_to(c.target, a)]
         if crowd:
-            c.flat(2 * len(crowd))
+            c.flat(2 * len(crowd), hit=c.result)
 
 
 @power(

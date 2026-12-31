@@ -88,11 +88,14 @@ _TRAP_COLUMNS = (
 #: yet (#2579). #2076.
 BREAKS = frozenset({
     "t:10", "t:20", "t:22", "t:25", "t:37", "t:39", "t:40", "t:42", "t:45", "t:46", "t:47",
-    "t:48", "t:58", "t:92", "t:94", "t:96", "t:97", "t:98", "t:141", "t:159", "t:160", "t:170",
+    "t:48", "t:57", "t:58", "t:92", "t:94", "t:96", "t:97", "t:98", "t:141", "t:159", "t:160",
+    "t:169", "t:170",
     "t:173", "t:179", "t:205", "t:206", "t:208", "t:263", "t:264", "t:265", "t:266", "t:268",
-    "t:270", "t:274", "t:278", "t:286", "t:292", "t:299", "t:308", "t:316", "t:317", "t:319",
-    "t:322", "t:361", "t:367", "t:368", "t:371", "t:372", "t:373", "t:374", "t:382", "t:383",
-    "t:385", "t:421", "t:429", "t:445", "t:461", "t:467", "t:468", "t:469", "t:470", "t:472",
+    "t:270", "t:273", "t:274", "t:278", "t:286", "t:292", "t:299", "t:301", "t:308", "t:316",
+    "t:317", "t:319",
+    "t:322", "t:356", "t:361", "t:367", "t:368", "t:371", "t:372", "t:373", "t:374", "t:382",
+    "t:383", "t:385", "t:415", "t:421", "t:429", "t:445", "t:461", "t:467", "t:468", "t:469",
+    "t:470", "t:472",
     "t:479",
     "t:484", "t:510", "t:511", "t:512", "t:513", "t:514", "t:515", "t:516", "t:522", "t:528",
     "t:529", "t:531",
@@ -116,12 +119,15 @@ WHEN_BROKEN: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:92": (("attack", {"defence": "reflex", "on_a_hit": (("hold", "slowed", "save", {
         "worse": ("hold", "immobilized", "save", {"worse": ("petrified", "fight")})}),)}),),
     "t:160": (("attack", {}),),
+    "t:169": (("attack", {}),),
     "t:263": (("attack", {}), ("rubble", 5)),
     "t:268": (("attack", {"defence": "reflex", "damage": "2d10+5",
                           "on_a_hit": (("push", 2),)}),),
+    "t:273": (("attack", {}),),
     "t:292": (("attack", {"shape": "burst", "size": 8, "damage": "4d10+5",
                           "damage_types": ("radiant",),
                           "on_a_hit": (("stunned", "save"),)}),),
+    "t:356": (("falls",),),
     "t:361": (("attack", {}),),
     "t:421": (("attack", {"shape": "burst", "size": 8, "damage_types": ("radiant",),
                           "on_a_hit": (("ongoing", 30, "radiant"),)}),),
@@ -137,6 +143,7 @@ WHEN_BROKEN: dict[str, tuple[tuple[Any, ...], ...]] = {
 #: And what an attack on it brings, in the words of `traps._answers`.
 WHEN_STRUCK: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:385": (("attack",),),
+    "t:415": (("draws", 2),),
     "t:429": (("attack", {"shape": "ranged", "range": 10, "size": 0, "defence": "will",
                           "damage": "1d8+4", "damage_types": ("psychic",),
                           "on_a_hit": ()}),),
@@ -153,6 +160,7 @@ GOES_ON: dict[str, tuple[str, int]] = {
     "t:56": ("after", 0),
     "t:67": ("after", 0),
     "t:189": ("after", 5),
+    "t:138": ("after", 3),    # four rounds, the first among them
     "t:194": ("after", 0),
     "t:206": ("first", 0),
 }
@@ -174,13 +182,14 @@ WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:77": (("uses", _MAGIC, 0), ("caught", _MAGIC), ("again", "turn")),
     "t:91": (("uses", (*_ENERGY, "acid", "force", "poison", "psychic"), 0), ("again", "turn")),
     "t:156": (("bloodied", False),),
-    "t:169": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",)),
+    "t:169": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",), ("same type",)),
     "t:199": (("bloodied", True),),
-    "t:273": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",)),
+    "t:273": (("uses", _ENERGY, 10), ("struck", _ENERGY, 10), ("at once",), ("same type",)),
     "t:275": (("bloodied", True),),
     "t:306": (("uses", ("arcane",), 0),),
     "t:310": (("attacks", None),),
     "t:351": (("caught", ("fire", "lightning")),),
+    "t:356": (("broken",),),
     "t:357": (("caught", ()),),
     "t:382": (("uses", ("fire", "radiant"), None),),
     "t:409": (("leaves",), ("attacks", 0), ("struck", (), 0), ("again", "turn")),
@@ -196,6 +205,7 @@ WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
 ALSO: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:29": (("near", {"shape": "melee", "size": 1, "attack": 9, "damage": "2d6+5",
                        "on_a_hit": (("hold", "immobilized", "fight", {"escape": 16}),)}),),
+    "t:147": (("starts", 1, "turn", {"shape": "melee"}),),
     "t:283": (("then", {"shape": "burst", "size": 2, "defence": "fortitude",
                         "damage_types": ("thunder",), "on_a_hit": (("prone",),),
                         "half_on_a_miss": True}),),
@@ -230,6 +240,24 @@ ANY_TYPE = {"t:944": ("acid", "cold", "fire", "force", "lightning", "thunder")}
 #: Those that attack only somebody bloodied, and those that are gone once nobody is.
 ONLY_BLOODIED = frozenset({"t:156"})
 WHILE_BLOODIED = frozenset({"t:199", "t:275"})
+#: A haze that lies round its middle and attacks all in it or beside it, where the card's
+#: "Area burst 10" was read as a shot. Its middle can be hit once it is set off.
+_HAZE = {"shape": "burst", "size": 11, "range": 0, "hit_awake": True}
+#: What a card says of the trap that no column holds.
+ALSO_IS: dict[str, dict[str, Any]] = {
+    "t:169": _HAZE, "t:273": _HAZE, "t:301": {"slow_escape": True},
+    "t:138": {"lies": frozenset()}, "t:147": {"rough": 1},
+    "t:142": {"disable_skill": "thievery", "disable_dc": 28, "grows": (
+        ("enters", 1, "turn", {"shape": "melee"}), ("starts", 1, "turn", {"shape": "melee"}))}}
+#: *"The burst area becomes difficult terrain"*, and how long, in `Trap.roughens`'s words.
+#: Not here: `t:406` is never laid, `t:64` prints no size, and the burst of `t:317`, `t:401`
+#: and `t:402` comes with an attack nothing makes yet. #2734.
+ROUGHENS = {
+    "t:19": "fight", "t:120": "wakes", "t:138": "fight", "t:147": "wakes",
+    "t:172": "fight", "t:301": "fight", "t:307": "fight",
+    "t:356": "fight", "t:519": "fight", "t:901": "fight", "t:944": "turn",
+    "t:1018": "fight", "t:1019": "fight", "t:1027": "fight", "t:1088": "fight",
+    "t:1098": "fight", "t:1150": "fight"}
 #: The one kind of damage that hurts it.
 HURT_ONLY_BY = {"t:67": "radiant", "t:198": "radiant", "t:471": "fire"}
 #: The kinds of attack that do it half damage.
@@ -907,6 +935,11 @@ _BACK = (("back",),)
 #: are left out that need words this hasn't got: downhill, toward a named thing, an effect
 #: rolled on a table, a teleport.
 #:
+#: `("roll", 6, (4, step), (6, step))` rolls a d6 and plays the last line it reached,
+#: which may hold several steps. It comes last: the card's text reads on from it.
+#:
+#: `("teleport", "1d4")` is that far in a direction nobody chooses.
+#:
 #: `("already", "slowed", ...)` stands in place of the rest for a target who already was,
 #: and `("spared", ...)` in place of the damage too. #2575.
 ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
@@ -931,9 +964,12 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:36": (("slide", 1), ("prone",),),
     "t:39": (("prone",),),
     "t:40": (_held("blinded", last="turn"),),
+    # Neither says how long it slows. As long as the zone the same burst makes.
+    "t:42": (("pull", 4), _held("slowed", last="next"),),
     "t:45": (("push", 1),),
+    "t:48": (("slide", 3), ("roll", 6, (4, ("prone",)), (6, _held("slowed"))),),
     "t:56": (("push", 1),),
-    "t:57": (_held("restrained", after=("prone",)),),
+    "t:57": (_held("restrained", escape=18, after=("prone",)),),
     "t:58": (("already", "slowed", ("damage", "1d8", "acid"), _held("slowed", last="trap")),
              _held("slowed", last="trap"),),
     "t:59": (_held("immobilized", last="start"),),
@@ -964,11 +1000,17 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:114": (("push", 3, "random"), ("prone",),),
     "t:116": (("heal", 10), _held("unconscious", after=_held("weakened slowed")),),
     "t:117": (_held("", burn=(5, "psychic")), _held("dazed", last="trap"),),
+    # Its damage comes with the aftereffect, and the hit has none.
+    "t:118": (_held("dominated", after=("both", ("damage", "2d10+5", "cold"),
+                                        _held("immobilized"))),),
     "t:121": (_held("dazed"), ("push", 3), ("prone",),),
     "t:125": (_held("", burn=(15, "acid"), after=_held("dazed", last="turn")),),
     "t:127": (_held("stunned"),),
     "t:128": (_held("", burn=(10, "radiant fire")),),
     "t:136": (("grab", 15),),
+    "t:137": (("pull", 5), ("near", 1, ("grab", 16))),
+    "t:144": (("prone",), ("push", 2, "pit")),
+    "t:147": (("twice", ("near", 0, ("prone",), ("pull", 2))),),
     "t:143": (_held("slowed"),),
     "t:145": (_held("immobilized", open_=True),),
     "t:146": (_held("dazed"),),
@@ -1005,6 +1047,7 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:264": (("prone",),),
     "t:265": (_held("blinded", last="turn"),),
     "t:266": (_held("blinded", last="turn"),),
+    "t:268": (("pull", 4), _held("slowed", last="next"), ("prone",),),
     "t:272": (_held("immobilized", after=_held("slowed")),),
     "t:273": (_held("dazed", last="turn"),),
     "t:274": (("damage", "4d8+3", ""),
@@ -1022,6 +1065,8 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:292": (_held("stunned", burn=(10, "radiant"), after=_held("dazed")),),
     "t:300": (("already", "prone", ("damage", "1d6", ""), ("slide", 1)),
               ("slide", 1), ("prone",),),
+    "t:301": (("prone",), _held("restrained pinned", last="fight", burn=(5, ""), escape=18,
+                                after=("ongoing", 5, "")),),
     "t:302": (("damage", "1d6+3", "necrotic"), _held("", burn=(5, "fire necrotic")),),
     "t:303": _PIT,
     "t:312": (("push", 2),),
@@ -1038,6 +1083,8 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:341": (_held("dazed", after=_held("weakened", burn=(10, "psychic"))),),
     "t:342": (_held("slowed weakened", burn=(5, "psychic"), after=_held("slowed")),),
     "t:344": (("prone",),),
+    "t:359": (("teleport", "1d4"), _held("stunned", last="turn", unseen=True),),
+    "t:360": (("teleport", "1d4"), _held("stunned"), _held("", last="turn", unseen=True),),
     "t:365": (("already", "slowed", _held("dazed")), _held("slowed", less=(2, "will")),),
     "t:366": (("already", "slowed", _held("dazed")), _held("slowed", less=(2, "will")),),
     "t:367": (("slide", 2),),
@@ -1115,8 +1162,10 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
         "worse": _held("restrained", burn=(5, ""))})),
     "t:921": (("hold", "immobilized", "save", {"worse": _held("immobilized", burn=(5,
               "poison"))}),),
+    "t:925": (("teleport", "1d4"),),
     "t:926": (("push", 1),),
     "t:931": (("prone",), _held("immobilized", last="fight", escape=15),),
+    "t:932": (("push", "out"), ("prone",), _held("dazed", last="turn")),
     "t:935": (("slide", 2),),
     "t:937": (_held("immobilized", "restrained", "removed"),),
     "t:940": (("grab", 15, 5, ""), ("pull", 1),),
@@ -1178,11 +1227,10 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
 #: `traps._play` plays it. A condition lasts until saved against (`save`), to the end of
 #: its next turn (`turn`), or to the start of it (`start`). #2522.
 #:
-#: Not here, for want of a way to say it: `t:301` and `t:932` push somebody clear of the
-#: burst, `t:144` pushes toward a pit, `t:183` slides toward a pillar, `t:928` slides
-#: downhill, `t:1055` burns with two kinds of damage at once, `t:1069` keeps somebody
-#: from a door, `t:151` turns on the next nearest, and `t:1012` and `t:1137` change or
-#: cage them.
+#: Not here, for want of a way to say it: `t:183` slides
+#: toward a pillar, `t:928` slides downhill, `t:1055` burns with two kinds of damage at
+#: once, `t:1069` keeps somebody from a door, `t:151` turns on the next nearest, and
+#: `t:1012` and `t:1137` change or cage them.
 ON_A_MISS: dict[str, tuple[tuple[str | int, ...], ...]] = {
     "t:5": _BACK,
     "t:36": _BACK,
@@ -1213,10 +1261,13 @@ ON_A_MISS: dict[str, tuple[tuple[str | int, ...], ...]] = {
     "t:948": (("slide", 1),),
     "t:1018": (("slide", 2),),
     "t:44": (("slide", 1), ("prone",)),
+    "t:925": (("slide", 1, "random"),),
     "t:926": (("push", 1),),
     "t:1019": (("push", 1),),
     "t:121": (("push", 2),),
     "t:947": (("push", 4),),
+    "t:301": (("push", "out"),),
+    "t:932": (("push", "out"), ("prone",)),
     "t:473": (("damage", "15", "psychic"), ("push", 2)),
     "t:474": (("pull", 3),),
     "t:190": (("damage", "1d4+2", ""),),
@@ -1232,6 +1283,7 @@ ON_A_MISS: dict[str, tuple[tuple[str | int, ...], ...]] = {
     "t:416": (("dazed", "save"),),
     "t:1005": (("dazed", "save"),),
     "t:1070": (("weakened", "save"),),
+    "t:144": (("push", 1, "pit"),),
     "t:145": (("slowed", "save"),),
     "t:384": (("slowed", "save"),),
     "t:392": (("slowed", "save"),),
@@ -1295,7 +1347,6 @@ TRAP_CONDITION: dict[str, tuple[str, ...]] = {
     "t:25": ("DAZED",),
     "t:35": ("IMMOBILIZED",),
     "t:41": ("SLOWED",),
-    "t:48": ("SLOWED",),
     "t:50": ("RESTRAINED",),
     "t:75": ("IMMOBILIZED",),
     "t:84": ("DOMINATED",),
@@ -1340,7 +1391,6 @@ TRAP_CONDITION: dict[str, tuple[str, ...]] = {
     "t:343": ("DAZED",),
     "t:345": ("DAZED",),
     "t:346": ("IMMOBILIZED",),
-    "t:360": ("STUNNED",),
     "t:380": ("IMMOBILIZED",),
     "t:381": ("WEAKENED",),
     "t:382": ("RESTRAINED",),
@@ -1500,7 +1550,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # row; storing that here would hand `policy/` a number the book
             # never printed and no way to tell. Empty says "unpriced", which
             # is a reading the hazard term can act on. #981.
-            damage=(printed["damage"] or "") if printed else "",
+            damage=(printed["damage"] or "") if printed and printed["ref"] != "t:118" else "",
             damage_types=tuple(json.loads(printed["damage_types"] or "[]"))
             if printed else (),
             # **The attack line, stored rather than closed over.** These
@@ -1572,8 +1622,11 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             for key, value in (pick or Random(f"{world.rng.seed}/{eid}/which")).choice(
                     chances).items():
                 setattr(trap, key, value)
+        trap.roughens = ROUGHENS.get(trap.ref, "")
+        for key, value in ALSO_IS.get(trap.ref, {}).items():
+            setattr(trap, key, value)
         trap.also, trap.any_type = ALSO.get(trap.ref, ()), ANY_TYPE.get(trap.ref, ())
-        if trap.also:
+        if trap.also or trap.grows:
             traps.also(world, eid)
         # Its card says that nobody needs to look for it. #2578.
         trap.found = bool(printed.get("plain")) and trap.perception_dc is None
@@ -1599,7 +1652,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
-            if trap.sprung or world.get(eid, Initiative) is not None \
+            if trap.sprung or trap.woke is not None or world.get(eid, Initiative) is not None \
                     or ev.square not in traps.plate(world, eid):
                 return
             # **A delayed or disabled trap effectively isn't there** -- DMG
@@ -1615,7 +1668,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
                     return
                 trap.last_went = world.round, world.turn or -1
             else:
-                trap.sprung = True
+                trap.sprung = not trap.grows
             strike(ev.actor)
 
         def goes_on(ev: TurnStart) -> None:
@@ -1671,7 +1724,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         # initiative slot while delayed -- the page takes it out of
         # commission, not out of the order -- so this declines on the turn
         # rather than leaving the order.
-        if suppressed(world, eid):
+        if suppressed(world, eid) or (trap.goes_on and trap.sprung):
             return
         from combat_engine.engine.query import alive, bloodied, creatures
 
@@ -1680,6 +1733,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             traps.disable(world, eid)
             return
         traps.on_its_turn(world, eid, strike)
+        traps.tires(world, eid)
 
     world.bus.on(TurnStart, each_turn, owner=eid)
     return eid

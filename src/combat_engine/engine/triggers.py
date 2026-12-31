@@ -34,7 +34,7 @@ from functools import cache, partial
 from types import CodeType
 from typing import TYPE_CHECKING, Any
 
-from . import settle
+from . import lost, settle
 from .components import Powers, Side
 from .conditions import rules
 from .ecs import Asking
@@ -588,7 +588,9 @@ class Triggers:
             # decides the branch, which is the order they are declared in.
             if (eid, ref) in self.world.in_flight:
                 continue
-            out.append((ref, answered[0]))
+            # Of the two ways to use it, one that is open just now. #2737.
+            out.append((ref, next((t for t in answered if len(p.branches) > 1
+                                   and p.can_branch(self.world, eid, t.branch)), answered[0])))
         return out
 
     def _able(self, eid: int, ref: str, t: Trigger, ev: Event) -> bool:
@@ -691,8 +693,10 @@ class Triggers:
         # the budget gate, cleared `usable` once that was threaded, and was
         # then refused a third time inside `use`, which re-checks. Each
         # refusal was the same condition read again without the waiver.
+        was = lost.before(self.world, ev, p.action_of(branch))
         use(self.world, eid, ref, targets=self._at(p, eid, ev), trigger=ev,
             variant=variant, ignoring=_shrugging(ev, eid), branch=branch)
+        lost.after(self.world, ev, was)
 
     def _at(self, p, eid: int, ev: Event) -> list[int] | None:  # noqa: ANN001
         """Who a triggered row is aimed at: whoever the event was about.
@@ -1031,6 +1035,20 @@ def about_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "actor", None) == me
 
 
+def felled_by_enemy(world: World, me: int, ev: Event) -> bool:
+    """"An enemy reduces you to 0 hit points": not a friend, and not your own fire. #2732."""
+    from .query import team
+
+    who = getattr(ev, "source", None)
+    return about_me(world, me, ev) and who is not None and team(world, who) is not team(
+        world, me)
+
+
+def felled_by_enemy_attack(world: World, me: int, ev: Event) -> bool:
+    """"An enemy reduces you to 0 hit points **with an attack**": ongoing damage is none."""
+    return felled_by_enemy(world, me, ev) and bool(getattr(ev, "attacked", False))
+
+
 def not_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "actor", getattr(ev, "attacker", None)) != me
 
@@ -1146,6 +1164,20 @@ def by_melee(world: World, me: int, ev: Event) -> bool:
     return _reach_as_made(world, ev, p).kind in (
         "melee", "close_burst", "close_blast",
     )
+
+
+def save_ends_on_me(world: World, me: int, ev: Event) -> bool:
+    """An effect a save can end has just landed on me. Not every effect: my own traits
+    arrive as effects too, and would spend the answer as the fight opens. #2740."""
+    return getattr(ev, "target", -1) == me and bool(getattr(ev, "save_ends", False))
+
+
+def by_area_or_close(world: World, me: int, ev: Event) -> bool:
+    """"An area or a close attack", by the shape it was made with."""
+    from .dsl import AREA_OR_CLOSE
+
+    p = _power_of(ev)
+    return p is not None and _reach_as_made(world, ev, p).kind in AREA_OR_CLOSE
 
 
 def by_melee_only(world: World, me: int, ev: Event) -> bool:
@@ -1393,6 +1425,11 @@ def would_hit_me(world: World, me: int, ev: Event) -> bool:
     """
     result = getattr(ev, "result", None)
     return getattr(ev, "target", None) == me and bool(result and result.hit)
+
+
+def would_land(world: World, me: int, ev: Event) -> bool:
+    """`would_hit_me` for a blow at anybody: this roll hits, as things stand. #2693."""
+    return bool((result := getattr(ev, "result", None)) and result.hit)
 
 
 def by_keyword(word: Keyword) -> Callable[[World, int, Event], bool]:

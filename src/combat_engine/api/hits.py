@@ -16,6 +16,8 @@ _LASTS = {"save": "save ends", "turn": "until the end of their next turn",
           "trap": "until the start of the trap's next turn"}
 _LESS = {"attack": "attack rolls", "saves": "saving throws", "checks": "skill checks",
          "will": "Will", "defences": "all defences"}
+#: A state whose name alone doesn't say what it is.
+_MEANS = {"pinned": "pinned (can't stand up)"}
 
 
 def _list(things: list[str], last: str = "and") -> str:
@@ -30,8 +32,8 @@ def _damage(points: Any, kinds: str) -> str:
 
 def _hold(words: str, lasts: str, *, burn: Any = None, worse: Any = None, after: Any = None,
           saves: int = 0, escape: int = 0, fails: Any = None, less: Any = None,
-          weak: Any = None, open_: bool = False) -> str:
-    does = [w for w in words.split()]
+          weak: Any = None, open_: bool = False, unseen: bool = False) -> str:
+    does = [_MEANS.get(w, w) for w in words.split()]
     if burn:
         does.append(f"ongoing {_damage(*burn)}")
     if less:
@@ -40,6 +42,8 @@ def _hold(words: str, lasts: str, *, burn: Any = None, worse: Any = None, after:
         does.append(f"vulnerable {weak[0]}{f' {weak[1]}' if weak[1] else ''}")
     if open_:
         does.append("grants combat advantage")
+    if unseen:
+        does.append("invisible")
     ends = [_LASTS[lasts]] if lasts in _LASTS else []
     if saves:
         ends[0] = f"save at {saves:+d} ends"
@@ -72,10 +76,29 @@ def _step(what: str, how: tuple[Any, ...]) -> str:
     if what == "crit":
         rest = steps(how[1:])
         return f"{steps(how[:1])} on a critical hit" + (f", otherwise {rest}" if rest else "")
+    if what == "teleport":
+        return f"teleported {how[0]} square{'s'[:how[0] != 1]} in a random direction"
+    if what == "roll":
+        die, *lines = how
+        ends = [line[0] - 1 for line in lines[1:]] + [die]
+        said = [f"{at}-{to} {steps(does)}" if to > at else f"{at} {steps(does)}"
+                for (at, *does), to in zip(lines, ends, strict=True)]
+        if low := lines[0][0] - 1:
+            said.insert(0, f"{f'1-{low}' if low > 1 else '1'} nothing more")
+        return f"on a d{die}: {'; '.join(said)}"
+    if what == "twice":
+        return f"if it gets past two defenses or more, {steps(how)}"
+    if what == "near":
+        at = f"within {how[0]} square{'s'[:how[0] > 1]} of it" if how[0] else "on it"
+        rest = steps(how[2:])
+        return f"{steps(how[1:2])} if they are {at}" + (f", otherwise {rest}" if rest else "")
+    if what == "push" and how[0] == "out":
+        return "pushed to the nearest square it doesn't reach"
     if what in ("push", "pull", "slide"):
         far = "their speed" if how[0] == "speed" else f"{how[0]} square{'s'[:how[0] != 1]}"
         done = {"push": "pushed", "pull": "pulled", "slide": "slid"}[what]
-        return f"{done} {far}{' in a random direction' if how[1:] else ''}"
+        way = " toward the pit" if how[1:] == ("pit",) else " in a random direction"
+        return f"{done} {far}{way if how[1:] else ''}"
     if what == "fall":
         return f"falls {how[0] * 5} feet, landing prone"
     if what == "grab":

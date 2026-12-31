@@ -127,7 +127,7 @@ from combat_engine.engine.basic import RANGED
 #: target" can be asked, so it is imported from the module it lives in
 #: rather than approximated off a single `Miss`.
 from combat_engine.engine.events import Boosted, DamageRolled, PowerResolved
-from combat_engine.engine.query import shaped
+from combat_engine.engine.query import saving_from, shaped
 from combat_engine.engine.resolve import _implement_for, retract_miss
 
 ITEM = "item"
@@ -376,7 +376,7 @@ def i2886p1(c: Cast) -> None:
     first = c.landed
     c.basic(on=foe)
     if first and c.landed:
-        c.flat(c.roll("1d6"), on=foe)
+        c.damage("1d6", on=foe, hit=c.swing)
 
 
 @power(
@@ -1211,7 +1211,7 @@ def i997x1(c: Cast) -> None:
         if (ev.source == c.me and ev.save_ends and ev.target != c.me
                 and laid_with_this(c, ev)):
             c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True,
-                      when=lambda ctx, label=ev.label: ctx.get("label") == label)
+                      when=saving_from(getattr(ev, "effect", None)))
 
     c.watch(EffectApplied, landed, until=When.ENCOUNTER)
 
@@ -1933,7 +1933,7 @@ def i2516x1(c: Cast) -> None:
 def i2516p1(c: Cast) -> None:
     """A separate packet of thunder damage, so it carries its own type --
     unlike a bonus riding on somebody else's roll."""
-    c.damage("1d6", dtype=DamageType.THUNDER)
+    c.damage("1d6", dtype=DamageType.THUNDER, hit=c.trigger)
     c.dazed(until=When.EONT)
 
 
@@ -1960,7 +1960,7 @@ def i2531x1(c: Cast) -> None:
             return
         c.mode("fly", fly // 2, on=ev.target, until=When.EONT)
         if ev.critical:
-            c.flat(c.roll("2d12"), on=ev.target)
+            c.flat(c.roll("2d12"), on=ev.target, hit=ev)
 
     c.watch(Hit, struck, until=When.ENCOUNTER)
 
@@ -2115,7 +2115,7 @@ def i2964p1(c: Cast) -> None:
     """The die is rolled once and spent twice, because "an equal amount" is
     the same number and not a second roll."""
     n = c.roll("1d8")
-    c.flat(n, dtype=DamageType.NECROTIC)
+    c.flat(n, dtype=DamageType.NECROTIC, hit=c.trigger)
     c.heal(n, on=c.me)
 
 
@@ -2738,9 +2738,8 @@ def i1494x1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1494p1(c: Cast) -> None:
-    """The augment is read back off how many points were spent on this
-    row, and it replaces the daze rather than adding to it."""
-    if c.points_spent(c.ref) >= 4:
+    """The augment replaces the daze rather than adding to it."""
+    if c.augment_with(4):
         c.stunned(until=When.EONT)
     else:
         c.dazed(until=When.EONT)

@@ -265,7 +265,7 @@ def m1030a0(c: Cast) -> None:
     if c.strike(plus=plus):
         c.hit()
         if c.crit:
-            c.flat(1)
+            c.flat(1, hit=c.result)
 
 
 @power("m1030a1", level=6, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -989,7 +989,7 @@ def m1936a1(c: Cast) -> None:
 def m1936a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
         c.grab(dc=15)
         c.spend_surge(on=c.target)
         c.heal(5, on=c.me)
@@ -1507,7 +1507,7 @@ def m3642a0(c: Cast) -> None:
     plus = 1 if c.bloodied() else 0
     if c.strike(plus=plus):
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -1700,7 +1700,7 @@ def m4119a0(c: Cast) -> None:
     c.shift(2)
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.ACID)
+        c.damage("1d6", dtype=DamageType.ACID, hit=c.result)
     c.shift(2)
 
 
@@ -2053,7 +2053,7 @@ def m4306a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.flat(c.roll("1d8"))
+            c.damage("1d8", hit=c.result)
 
 
 @power(
@@ -3298,7 +3298,7 @@ def m6662a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if ca:
-            c.flat(c.roll("1d6"))
+            c.damage("1d6", hit=c.result)
 
 
 @power(

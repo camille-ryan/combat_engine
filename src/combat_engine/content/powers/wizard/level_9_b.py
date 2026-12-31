@@ -427,7 +427,7 @@ def p13991(c: Cast) -> None:
         return
     c.damage("2d6", c.int_mod, dtype=DamageType.PSYCHIC)
     if already:
-        c.flat(5, dtype=DamageType.PSYCHIC)
+        c.flat(5, dtype=DamageType.PSYCHIC, hit=c.result)
     held = c.condition(Condition.DAZED, until=When.SAVE_ENDS)
     if held is None:
         return

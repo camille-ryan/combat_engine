@@ -728,7 +728,7 @@ def m1149a2(c: Cast) -> None:
     if victim is not None and c.strike():
         c.hit()
         if victim in c.suffering("m1149a1 defences"):
-            c.flat(c.roll("2d6"))
+            c.damage("2d6", hit=c.result)
 
 
 _M1149A3_SAVE = "an enemy within sight succeeds on a saving throw"
@@ -780,7 +780,7 @@ def m115774a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -798,7 +798,7 @@ def m115774a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -816,7 +816,7 @@ def m115774a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.ongoing(5)
 
 
@@ -1384,7 +1384,7 @@ def m5123a1(c: Cast) -> None:
 def m5123a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.FORCE)
+        c.damage("1d6", dtype=DamageType.FORCE, hit=c.result)
         c.prone()
 
 

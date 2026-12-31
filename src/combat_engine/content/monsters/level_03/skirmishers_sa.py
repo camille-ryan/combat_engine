@@ -255,7 +255,7 @@ def _per_round_rider(c: Cast, dice: str, matches: Callable[[Any], bool]) -> None
         if not matches(ev):
             return
         spent["round"] = c.world.round
-        c.damage(dice, on=ev.target, detail=ref)
+        c.damage(dice, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -1018,7 +1018,7 @@ def m1136a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d8"))
+            c.flat(c.roll("1d8"), hit=c.result)
 
 
 @power(
@@ -1740,7 +1740,7 @@ def m3271a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
 
 
 @power(
@@ -1777,7 +1777,7 @@ def m3271a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
         c.ongoing(5)
     if c.first:
         _recharge_when_bloodied(c)
@@ -1817,7 +1817,7 @@ def m3542a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
 
 
 @power(
@@ -1852,7 +1852,7 @@ def m3542a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
         c.push(2 if c.charge else 1)
 
 
@@ -1873,7 +1873,7 @@ def m3542a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
     c.heal(12, on=c.me)
 
 
@@ -1898,7 +1898,7 @@ def m4184a0(c: Cast) -> None:
     the header carries the line a card prints and a policy reads."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -2083,7 +2083,7 @@ def m4623a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d4"))
+            c.flat(c.roll("2d4"), hit=c.result)
 
 
 @power(
@@ -2528,7 +2528,7 @@ def m5133a2(c: Cast) -> None:
 def m5133a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.POISON)
+        c.damage("1d6", dtype=DamageType.POISON, hit=c.result)
         c.slowed(until=When.EOTNT)
     if c.first:
         _recharge_when_bloodied(c)
@@ -2821,7 +2821,7 @@ def m5845a3(c: Cast) -> None:
     foe = c.target
     c.use_power("m5845a2", on=foe, again=True)
     if c.landed:
-        c.damage("2d6", on=foe, detail=c.ref)
+        c.damage("2d6", on=foe, detail=c.ref, hit=c.swing)
     else:
         c.damage("1d6", on=c.me, detail=c.ref)
 

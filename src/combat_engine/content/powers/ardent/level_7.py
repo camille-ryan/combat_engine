@@ -77,6 +77,7 @@ def p10287(c: Cast) -> None:
     spent = augment(c, 1, 2)
     victim = c.target
     if spent == 2 and c.first:
+        c.gains_keywords(Keyword.ZONE)
         here = c.zone(c.area(), until=When.EONT, label="p10287")
         c.grants_in(here, AC, c.wis_mod, side="team", kind="power")
     if victim is None or not c.strike():
@@ -342,6 +343,8 @@ def p12957(c: Cast) -> None:
     """Augment 1 adds psychic damage the first time the target hits an ally;
     Augment 2 is 2[W] and opens the target up to whoever stands beside you."""
     spent = augment(c)
+    if spent == 1:
+        c.gains_keywords(Keyword.PSYCHIC)
     victim = c.target
     if not c.strike():
         return
@@ -385,6 +388,8 @@ def p12959(c: Cast) -> None:
     attack bonus laid as a one-shot modifier because `c.charge_at` takes no
     bonus of its own."""
     spent = augment(c)
+    if spent:
+        c.gains_keywords(Keyword.HEALING)
     if not c.strike():
         return
     c.damage(c.w(), c.cha_mod)

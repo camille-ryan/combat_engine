@@ -470,7 +470,7 @@ def p14312(c: Cast) -> None:
     """The extra die lands on the triggering enemy once, not once per enemy
     caught in the burst, which is what `c.first` is for."""
     if c.first:
-        c.damage("1d6", on=c.trigger.target)
+        c.damage("1d6", on=c.trigger.target, hit=c.trigger)
     if c.attack(_best(c), WILL):
         c.push(2)
         c.penalty("attack", 2, until=When.EONT)

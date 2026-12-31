@@ -42,8 +42,9 @@ Seven judgements run through the file.
   surge's worth of damage at the start of each of your turns. `_soulfang`
   is the price, and "damage caused by this soulfang cannot be reduced by
   any means" is `c.ignore_resistance` gated on this row -- read off the
-  wearer, who is the source of their own bite. "Until you remove this
-  soulfang" is written as the end of the encounter.
+  wearer, who is the source of their own bite. Its wearer may take it out,
+  and all it does ends with it. No page prints what that costs: a minor
+  action, the same as putting it in, is Claude's reading. #2749.
 * **"Drink this and spend a healing surge"** is `c.spend_surge`, which
   spends one and pays out nothing -- which is the printed line. `c.surge`
   would heal as well and make every one of these potions strictly better
@@ -128,7 +129,14 @@ from combat_engine.engine import (
 from combat_engine.engine.components import PowerPoints
 from combat_engine.engine.grid import distance as squares_apart
 from combat_engine.engine.grid import neighbours
-from combat_engine.engine.query import allies, distance_between, squares, swung
+from combat_engine.engine.query import (
+    allies,
+    distance_between,
+    saving_from,
+    saving_from_row,
+    squares,
+    swung,
+)
 from combat_engine.engine.types import Light
 
 ITEM = "item"
@@ -277,7 +285,7 @@ def _on_each_hit(c: Cast, fn: Callable[[Hit], None]) -> None:
     c.watch(Hit, seen, until=When.ENCOUNTER)
 
 
-def _soulfang(c: Cast) -> None:
+def _soulfang(c: Cast, *, at_once: bool = True) -> None:
     """The price every soulfang prints: half a healing surge's worth of
     damage at the start of each of your turns, for as long as it is in.
 
@@ -286,17 +294,32 @@ def _soulfang(c: Cast) -> None:
     `c.ignore_resistance` is the verb and the gate is what keeps it from
     stripping the wearer's resistances against everything else: it fires
     only for damage whose context names this row.
+
+    Called last: taking it out ends all the row has laid. It bites then too if that is
+    the turn it was put in, but for the one card that doesn't say so (`at_once`). #2749.
     """
     c.ignore_resistance(
         on=c.me, until=When.ENCOUNTER, when=_is_row(c.ref),
         immunity=True, insubstantial=True,
     )
 
+    def bites() -> None:
+        c.flat(max(1, c.surge_value() // 2), on=c.me)
+
     def bite(ev: TurnStart) -> None:
         if ev.actor == c.me:
-            c.flat(max(1, c.surge_value() // 2), on=c.me)
+            bites()
 
     c.watch(TurnStart, bite, until=When.ENCOUNTER)
+    effects, put_in = c.world.effects, (c.world.round, c.world.turn)
+
+    def out() -> None:
+        if at_once and put_in == (c.world.round, c.world.turn):
+            bites()
+        for laid in [e for e in effects.of(c.me) if e.by == c.ref]:
+            effects.end(laid, "taken out")
+
+    c.endable(c.effect(c.ref, until=When.ENCOUNTER, on=c.me), ActionType.MINOR, then=out)
 
 
 def _ends_when_you_attack(c: Cast, effect: Any, who: int) -> None:
@@ -609,8 +632,6 @@ def i1420p1(c: Cast) -> None:
     The soulfang's own damage is `unpreventable=True` inside `_soulfang`
     -- "damage caused by this soulfang cannot be reduced by any means".
     """
-    _soulfang(c)
-
     def mended(ev: Healed) -> None:
         if (ev.source == c.me and ev.target != c.me
                 and c.healed_by(ev, keyword=Keyword.PRIMAL)):
@@ -618,6 +639,7 @@ def i1420p1(c: Cast) -> None:
 
     c.watch(Healed, mended, until=When.ENCOUNTER, window=Window.BEFORE,
             on=c.me, label=c.ref)
+    _soulfang(c)
 
 
 @power("i2561p1", level=3, cls=ITEM, usage=DAILY, action=MINOR,
@@ -641,11 +663,11 @@ def i2561p1(c: Cast) -> None:
 
     "Level 8: +2" and the three above it are the tier lines and out of scope.
     """
-    _soulfang(c)
     c.bonus(
         "damage", 1, kind="power", on=c.me, until=When.ENCOUNTER,
         when=lambda ctx: _beast_form_power(ctx),
     )
+    _soulfang(c)
 
 
 @power("i2685x1", level=3, cls=ITEM, action=ActionType.NONE,
@@ -902,7 +924,7 @@ def i2563p1(c: Cast) -> None:
 def i2564p1(c: Cast) -> None:
 
     def struck(ev: Hit) -> None:
-        if ev.target == c.me and ev.attacker != c.me:
+        if ev.target == c.me and ev.attacker in c.enemies():
             c.flat(4, dtype=DamageType.NECROTIC, on=ev.attacker)
 
     c.watch(Hit, struck, until=When.ENCOUNTER)
@@ -2391,15 +2413,7 @@ def i2081p1(c: Cast) -> None:
        on=Trigger(PowerUsed, _reagent(5, Keyword.FEAR),
                   "you use a fear power"))
 def i2852p1(c: Cast) -> None:
-    """"To end any effect of the power" is the save context's `label`,
-    which is the ref of the row that laid the hold -- so the penalty
-    bites only on saves against this power's own effects and not on
-    every save the target makes."""
-    spent_on = getattr(c.trigger, "power", "")
-
-    def laid_by_it(ctx: dict[str, Any]) -> bool:
-        return ctx["label"].split()[:1] == [spent_on]
-
+    laid_by_it = saving_from_row(getattr(c.trigger, "power", ""), c.me)
     for who in _reagent_targets(c):
         c.penalty("save", 2, on=who, until=When.ENCOUNTER, when=laid_by_it)
 
@@ -2669,7 +2683,7 @@ def i2562p1(c: Cast) -> None:
     "no stance at all" would have left this clause unexercised."""
     if not raging(c.world, c.me):
         c.stance(on=c.me, label=f"{c.ref} {RAGE}")
-    _soulfang(c)
+    _soulfang(c, at_once=False)
 
 
 @power("i2565p1", level=10, cls=ITEM, usage=DAILY, action=MINOR,
@@ -2857,7 +2871,7 @@ def i3337p1(c: Cast) -> None:
         c.no_healing(on=victim, until=When.ENCOUNTER, temp_hp=True),
         c.on_attack(
             lambda ev: c.penalty("save", 2, on=victim, once=True,
-                                 when=lambda ctx: ctx.get("effect") is hold),
+                                 when=saving_from(hold)),
             by=victim, until=When.ENCOUNTER),
     ):
         if also is not None:

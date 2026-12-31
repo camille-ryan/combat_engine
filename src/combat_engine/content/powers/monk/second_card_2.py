@@ -474,7 +474,7 @@ def p13173b(c: Cast) -> None:
     victim = c.target
     if c.strike():
         c.damage("1d8", c.dex_mod)
-        c.damage("1d12", 0, dtype=DamageType.FIRE)
+        c.damage("1d12", 0, dtype=DamageType.FIRE, hit=c.result)
         if victim is not None:
             for foe in c.within(1, of=victim, side="enemy"):
                 if foe != victim:

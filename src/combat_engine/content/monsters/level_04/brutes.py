@@ -579,7 +579,7 @@ def m328a0(c: Cast) -> None:
     the untyped line that rescales and the fire is rolled in the body."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

@@ -34,7 +34,7 @@ def p11074(c: Cast) -> None:
     if c.strike():
         c.damage(c.w())
         if c.marked():
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
         c.slide(1)
     if c.last:
         c.shift(c.speed_of())
@@ -265,5 +265,5 @@ def p9966(c: Cast) -> None:
     flies, and it is in hand again afterwards, so nothing has to be said."""
     if c.strike():
         c.damage(c.w(), c.str_mod)
-        c.damage("1d8", dtype=DamageType.LIGHTNING)
+        c.damage("1d8", dtype=DamageType.LIGHTNING, hit=c.result)
         c.resist(10, DamageType.LIGHTNING, on=c.me, until=When.EONT)

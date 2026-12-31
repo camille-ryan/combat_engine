@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from . import settle
 from ._weapon_reach import BY_WEAPON, GIVES
-from .cast import Cast, OutOfReach
+from .cast import AttackLost, Cast, OutOfReach
 from .components import Build, Gear, Mods, Position, Powers, Stats
 from .grid import (
     Square,
@@ -50,6 +50,8 @@ from .query import (
     cut_off,
     defence,
     enemies,
+    is_,
+    is_minion,
     line_of_effect,
     my_hits_this_turn,
     my_misses_this_turn,
@@ -212,6 +214,8 @@ class Range:
     size: int = 1
     #: For an area burst: how far away the origin square may be.
     within: int = 10
+    #: "Area burst 1 within 40 (minimum range 10)": no nearer than this. #2737.
+    minimum: int = 0
     #: The other half of a range line that prints two -- "Melee or Ranged
     #: weapon". Seventy-two rows in PHB1 do, across cleric, ranger, rogue
     #: and warlord, and a row that can only hold one of them is declared
@@ -409,9 +413,9 @@ def CloseBlast(n: int, *, from_: str = "") -> Range:
     return Range("close_blast", n, from_=from_)
 
 
-def AreaBurst(n: int, within: int, *, by_weapon: bool = False) -> Range:
+def AreaBurst(n: int, within: int, *, by_weapon: bool = False, minimum: int = 0) -> Range:
     """`by_weapon`: the square may be as far off as the weapon in hand shoots. #2335."""
-    return Range("area_burst", n, within, by_weapon=by_weapon)
+    return Range("area_burst", n, within, by_weapon=by_weapon, minimum=minimum)
 
 
 def Wall(n: int, within: int) -> Range:
@@ -1124,6 +1128,10 @@ class Target:
     #: unprinted rule, so this refuses to guess at it -- see
     #: `pick_targets`. #1294.
     adjacent_to_each_other: bool = False
+    #: "Two different targets within 5 squares of each other." Two of them. #2737.
+    near_each_other: int = 0
+    #: "One minion ally" is `True`, "one nonminion" `False`. #2737.
+    minion: bool | None = None
     #: "Targets enemies in the burst **touching the ground**", "affects only
     #: creatures **in contact with the ground**", and the row printing the
     #: negative -- "a **nonflying** creature's space".
@@ -1258,8 +1266,9 @@ NO_TARGET = Target("self", 0, label="None")
 
 
 def UpTo(n: int, side: str = "enemy", *,
-         adjacent_to_each_other: bool = False) -> Target:
-    return Target(side, n, adjacent_to_each_other=adjacent_to_each_other)
+         adjacent_to_each_other: bool = False, near_each_other: int = 0) -> Target:
+    return Target(side, n, adjacent_to_each_other=adjacent_to_each_other,
+                  near_each_other=near_each_other)
 
 
 def pick_targets(world: World, pool: list[int], want: Target) -> list[int]:
@@ -1292,13 +1301,14 @@ def pick_targets(world: World, pool: list[int], want: Target) -> list[int]:
     """
     if want.everyone:
         return pool
-    if not (want.adjacent_to_each_other and want.count == 2):
+    if not ((want.adjacent_to_each_other or want.near_each_other) and want.count == 2):
         return pool[: want.count]
     from .query import adjacent as _adjacent
 
     for n, first in enumerate(pool):
         for second in pool[n + 1:]:
-            if _adjacent(world, first, second):
+            if (_adjacent(world, first, second) if want.adjacent_to_each_other
+                    else _apart(world, first, second) <= want.near_each_other):
                 return [first, second]
     # No pair stands together, so the printed "one creature" half applies.
     return pool[:1]
@@ -5018,6 +5028,9 @@ def aim_points(world: World, actor: int, p: Power, augment: int = 0,
         # A fresh list, because callers get a mutable one today and
         # `actions.aimed` sorts and slices it. Handing out the cached tuple
         # would make one caller's edit the next caller's answer.
+        if reach.minimum:
+            near = spread(mine, reach.minimum - 1)
+            return [sq for sq in hit if sq not in near]
         return list(hit)
     return []
 
@@ -5579,6 +5592,10 @@ def candidates(
             for word in said
         )
 
+    # "It cannot attack you": the blow would be called off, so it is not offered. #2746.
+    kept_off = [e.bars for e in world.effects.of(actor)
+                if e.bars is not None and not e.suspended] if p.attack is not None else []
+
     # **A creature the caster counts as nearer than it is.** The area is
     # a set of squares and a halving is a fact about a *pair*, so it
     # cannot be folded into the shape -- `area_of` has no target. Only a
@@ -5601,6 +5618,7 @@ def candidates(
         if can_aim(c)
         and uncompelled(c)
         and not refuses(c)
+        and not any(bars(c) for bars in kept_off)
         and (c in after
              or ((squares(world, c) & area or c in nearer)
                  and (shape.kind != "sight" or _within_reach(world, actor, p, c, branch))
@@ -5879,7 +5897,9 @@ def usable(
     # situation it exists for. A trait with no trigger keeps the gate: that
     # one is armed at the start of the fight, and nothing should re-arm it on
     # a creature that cannot move.
-    no_action = p.action is ActionType.NONE and bool(p.triggers)
+    # At that start it is armed whatever state the creature is in, short of dead. #2739.
+    no_action = p.action is ActionType.NONE and (
+        bool(p.triggers) or (world.arming == actor and not is_(world, actor, Condition.DEAD)))
     # **`ignoring` is one named condition the gate looks past**, for the
     # printed line that says so: `p14468` grants an attack *"even if the
     # target is dominated or stunned"*. `query.can_act` has taken the
@@ -6445,6 +6465,8 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
             # is "once *anyone* has used this power on an ally", so the lock
             # belongs to the ally and any caster reads the same answer.
             return False
+    if aim.minion is not None and is_minion(world, target) is not aim.minion:
+        return False
     if aim.affected_by and not any(
         getattr(eff, "by", "") == aim.affected_by and not eff.suspended
         for eff in world.effects.of(target)
@@ -7555,6 +7577,8 @@ def use(
         # on the next use of the same row, so the `finally` asks as well.
         if deferred_here:
             cast.deferring = False
+            cast._spared.clear()
+            cast._moved.clear()
             owed, cast._deferred = list(cast._deferred), []
             for pay in owed:
                 pay()
@@ -7600,10 +7624,14 @@ def use(
             cast.target = t
             cast.result = None
             del cast.swings[:]
+            cast._spared.clear()
+            cast._moved.clear()
             try:
                 p.body_of(branch)(cast)
             except OutOfReach:
                 cast.note(f"{ref}: the move did not bring it into reach")
+            except AttackLost:
+                pass  # said when it was lost
             # **Every swing the body made, not the last one it happened to
             # leave behind.** `cast.result` is written by `Cast.attack`, the
             # single funnel every attack roll goes through, so a body with

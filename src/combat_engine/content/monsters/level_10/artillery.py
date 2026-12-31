@@ -102,7 +102,7 @@ def m417a0(c: Cast) -> None:
     untyped half stays in the header and the necrotic is rolled here."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

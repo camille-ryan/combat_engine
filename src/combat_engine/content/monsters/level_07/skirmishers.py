@@ -701,7 +701,7 @@ def m3000a1(c: Cast) -> None:
     body and the header keeps the printed line that rescales."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -785,9 +785,9 @@ def m3010a0(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
     if c.crit:
-        c.flat(6)
+        c.flat(6, hit=c.result)
     c.ongoing(5)
 
 
@@ -1570,7 +1570,7 @@ def m5009a5(c: Cast) -> None:
     """
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------
@@ -1596,7 +1596,7 @@ def m810a0(c: Cast) -> None:
     resistance reads."""
     if c.strike(plus=2 if c.bloodied() else 0):
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

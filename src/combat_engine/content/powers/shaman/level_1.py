@@ -714,7 +714,7 @@ def p5451(c: Cast) -> None:
         if ev.target not in c.enemies() or not beside_spirit(c, ev.target):
             return
         paid[0] += 1
-        c.flat(c.roll(f"{paid[0]}d6"), on=ev.target)
+        c.damage(f"{paid[0]}d6", on=ev.target, hit=ev)
 
     c.watch(Hit, swell, until=When.ENCOUNTER, on=c.me)
 
@@ -920,7 +920,7 @@ def p9739(c: Cast) -> None:
 
     def arc(ev: Any) -> None:
         if ev.attacker in friends(c) and beside_spirit(c, ev.target):
-            c.flat(c.dex_mod, dtype=DamageType.LIGHTNING, on=ev.target, from_attack=False)
+            c.flat(c.dex_mod, dtype=DamageType.LIGHTNING, on=ev.target, from_attack=False, hit=ev)
 
     c.watch(Hit, arc, until=When.EONT, on=c.me)
 

@@ -81,6 +81,7 @@ from combat_engine.content.monsters.level_07.soldiers_sa import (
     _marked_within_looks_away,
     _marked_within_moves_away,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -228,7 +229,7 @@ def _katar_strike(c: Cast, crit_total: int, *, crit_dtype: DamageType = DamageTy
         if c.crit:
             extra = crit_total - 9
             if extra > 0:
-                c.flat(extra, dtype=crit_dtype)
+                c.flat(extra, dtype=crit_dtype, hit=c.result)
 
 
 def _katar_and_coil(
@@ -249,7 +250,8 @@ def _katar_and_coil(
         extra = crit_total - 9
         if extra > 0:
             c.flat(extra, dtype=crit_dtype)
-    if c.strike(on=victim):
+    # At whoever took the first. #2701.
+    if c.strike(on=c._who(victim) or victim):
         c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, on=victim)
 
 
@@ -511,7 +513,7 @@ def m115836a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None:
-            c.use_power("m115836a1", on=victim, spend=False)
+            c.use_power("m115836a1", on=c.target or victim, spend=False)
 
 
 @power(
@@ -942,12 +944,12 @@ def m1937a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d6", 0, dtype=_chosen_element(c))
+    c.damage("1d6", 0, dtype=_chosen_element(c), hit=c.result)
     c.grab()
     victim = c.target
     if victim is not None:
         c.spend_surge(on=victim)
-    c.heal(5)
+    c.heal(5, on=c.me)
 
 
 @power(
@@ -1374,7 +1376,7 @@ def m4012a1(c: Cast) -> None:
     """After a hit it may drag its captive for a move action until its turn ends. #2415."""
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.FIRE)
+        c.damage("1d4", 0, dtype=DamageType.FIRE, hit=c.result)
         c.grant_action("drag", MOVE, on=c.me, until=When.EOT)
 
 
@@ -1386,7 +1388,7 @@ def m4012a1(c: Cast) -> None:
 def m4012a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.FIRE)
+        c.damage("1d4", 0, dtype=DamageType.FIRE, hit=c.result)
         c.grab()
 
 
@@ -1415,7 +1417,7 @@ def m4012a3(c: Cast) -> None:
 def m4165a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.ACID)
+        c.damage("1d6", 0, dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -1515,34 +1517,37 @@ def m4296a0(c: Cast) -> None:
 @power(
     "m4296a1", level=8, usage=ENCOUNTER, action=STANDARD, reach=CloseBurst(3),
     target=Target(
-        side="enemy", count=99, everyone=True,
+        side="enemy", count=1,
         label="slowed or immobilized creature",
         conditions=frozenset({Condition.SLOWED, Condition.IMMOBILIZED}),
     ),
+    keywords=[Keyword.RELIABLE],
     attack=Attack(vs=FORT, printed=11),
 )
 def m4296a1(c: Cast) -> None:
-    """Buries a creature already slowed or pinned down."""
+    """Buries a creature already slowed or pinned down. One hold and so one save, and only
+    a failed save against that one costs the 5."""
     victim = c.target
-    if victim is None:
+    if victim is None or not c.strike(on=victim):
         return
-    hold = c.effect(f"{c.ref} buried", until=When.SAVE_ENDS, on=victim)
-    if hold is None or not c.strike(on=victim):
+    hold = c.condition(Condition.RESTRAINED, Condition.BLINDED, until=When.SAVE_ENDS,
+                       on=victim, label=f"{c.ref} buried")
+    if hold is None:
         return
-    c.condition(Condition.RESTRAINED, Condition.BLINDED, until=When.SAVE_ENDS, on=victim)
 
     def failed(ev: SavingThrow) -> None:
-        if ev.actor == victim and not ev.saved:
-            c.flat(5, on=victim)
-            c.heal(5)
+        if ev.actor == victim and not ev.saved and ev.against == str(hold):
+            c.flat(5, on=victim, from_attack=False)
+            c.heal(5, on=c.me)
 
-    c.watch(SavingThrow, failed, until=When.SAVE_ENDS, on=c.me, label=f"{c.ref} grind")
+    grind = c.watch(SavingThrow, failed, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} grind")
+    hold.on_end.append(lambda: c.world.effects.end(grind, "the target saved"))
 
     def half_buried() -> None:
         c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS, on=victim)
         c.prone(on=victim)
 
-    hold.on_end.append(half_buried)
+    c.aftereffect(hold, half_buried)
 
 
 @power("m4296a2", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -2347,7 +2352,7 @@ def m5582a4(c: Cast) -> None:
     if not use_result and c.strike(on=victim):
         c.hit(on=victim)
         c.dazed(until=When.SAVE_ENDS, on=victim)
-        c.heal(10)
+        c.heal(10, on=c.me)
 
 
 @power(
@@ -2420,28 +2425,26 @@ def m5594a1(c: Cast) -> None:
     its own failed use rather than from a watch on somebody else's turn."""
     if c.strike():
         c.hit()
-        c.immobilized(until=When.SAVE_ENDS)
-        held = c.ongoing(5, on=c.target, until=When.SAVE_ENDS)
         victim = c.target
+        held = c.condition(Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
+                           ongoing=(5, DamageType.UNTYPED))
         if held is not None and victim is not None:
-            me = c.me
 
             def paid(ev: DamageApplied) -> None:
-                if ev.target != victim or ev.detail != "m5594a1 ongoing":
+                if ev.target != victim or ev.detail != str(held):
                     return
-                mate = next(
-                    (
-                        who
-                        for who in creatures(c.world)
-                        if who != me and (c.is_kind("fey", on=who) or c.is_kind("plant", on=who))
-                        and team(c.world, who) is not team(c.world, victim)
-                    ),
-                    None,
-                )
-                if mate is not None:
-                    c.heal(ev.amount, on=mate)
+                fed = [
+                    who for who in creatures(c.world)
+                    if (c.is_kind("fey", on=who) or c.is_kind("plant", on=who))
+                    and team(c.world, who) is not team(c.world, victim)
+                ]
+                if fed:
+                    c.heal(ev.amount,
+                           on=min(fed, key=lambda who: distance_between(c.world, victim, who)))
 
-            c.watch(DamageApplied, paid, until=When.SAVE_ENDS, on=c.me, label="m5594a1 feed")
+            feed = c.watch(DamageApplied, paid, until=When.ENCOUNTER, on=c.me,
+                           label="m5594a1 feed")
+            held.on_end.append(lambda: c.world.effects.end(feed, "the target saved"))
     else:
         known = c.world.get(c.me, Powers)
         if known is not None:
@@ -2796,24 +2799,7 @@ def m5666a0(c: Cast) -> None:
 
 @power("m5666a1", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m5666a1(c: Cast) -> None:
-    """The same shape `m3533a3` already settled: `Dropped` names the blow,
-    not what struck it, so the finishing damage type is read off the
-    `DamageApplied` immediately before it."""
-    me = c.me
-    c.revives_unless(DamageType.ACID, DamageType.FIRE, on=me)
-    finished = {"yes": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            finished["yes"] = bool({DamageType.ACID, DamageType.FIRE} & set(ev.types()))
-
-    def fall(ev: Dropped) -> None:
-        if ev.actor != me or finished["yes"]:
-            return
-        c.reanimate(on=me, hp=11)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label="m5666a1 last blow")
-    c.watch(Dropped, fall, until=When.ENCOUNTER, on=me, label="m5666a1 rise")
+    gets_back_up(c, 11, DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -3043,7 +3029,7 @@ def m5818a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.is_(Condition.SLOWED, victim):
-            c.damage("1d8", 0, dtype=DamageType.POISON)
+            c.damage("1d8", 0, dtype=DamageType.POISON, hit=c.result)
         spot = _free_square_beside(c, c.me)
         if spot is not None and victim is not None:
             c.slide(1, on=victim, to=spot)
@@ -3208,12 +3194,10 @@ def m5835a5(c: Cast) -> None:
 
 @power(
     "m5858a0", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
-    todo=("c.ignores_charge_lockout()",),
 )
 def m5858a0(c: Cast) -> None:
-    """`actions.py` zeroes `Budget.standard/move/minor` unconditionally
-    once a charge resolves, with no per-creature override a row can reach.
-    Nothing here plays."""
+    """*"Not limited to taking only free actions immediately after a charge."*"""
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power("m5858a1", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -3248,7 +3232,7 @@ def m5858a3(c: Cast) -> None:
         c.hit()
         c.prone()
         if victim is not None and not was_bloodied and c.bloodied(victim):
-            c.temp_hp(5)
+            c.temp_hp(5, on=c.me)
     else:
         c.hit(half=True)
 
@@ -3491,7 +3475,7 @@ def m6020a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if bonus:
-            c.flat(bonus)
+            c.flat(bonus, hit=c.result)
     else:
         c.hit(half=True)
 
@@ -3574,7 +3558,7 @@ def m6068a3(c: Cast) -> None:
     if hits == 2:
         c.use_power("m6068a2", on=victim, spend=False)
         if c.landed:
-            c.flat(5, on=victim)
+            c.flat(5, on=victim, hit=c.swing)
 
 
 @power(
@@ -3752,7 +3736,7 @@ def m6535a2(c: Cast) -> None:
     if c.strike():
         if c.crit:
             c.flat(23)
-            c.damage("1d6", 0, dtype=DamageType.NECROTIC)
+            c.damage("1d6", 0, dtype=DamageType.NECROTIC, hit=c.result)
         else:
             c.hit()
 
@@ -3849,7 +3833,7 @@ def m6546a3(c: Cast) -> None:
     if foe is None:
         return
     if c.basic(on=foe) and c.landed:
-        c.flat(5, on=foe)
+        c.flat(5, on=foe, hit=c.swing)
 
 
 # ==========================================================================
@@ -3869,7 +3853,7 @@ def m919a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.damage("2d12", 0)
+            c.flat(c.roll("2d12"), hit=c.result)
 
 
 @power(
@@ -3884,7 +3868,7 @@ def m919a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.marked(on=victim, by=c.me):
-            c.flat(3, dtype=DamageType.RADIANT)
+            c.flat(3, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(

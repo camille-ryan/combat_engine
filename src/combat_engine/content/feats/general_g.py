@@ -2138,9 +2138,9 @@ def f1101(c: Cast) -> None:
         if ev.power == "p917" and (
             c.feat("cf:ranger-f2") or c.feat("cf:warlock-f2")
         ):
-            c.flat(c.attack_mod, on=ev.target)
+            c.flat(c.attack_mod, on=ev.target, hit=ev)
         elif ev.power == "p1567" and c.marked(on=ev.target, by=me):
-            c.flat(c.cha_mod, on=ev.target)
+            c.flat(c.cha_mod, on=ev.target, hit=ev)
 
     def fumbled(ev: Any) -> None:
         if ev.attacker != me or ev.power != "p997":

@@ -147,7 +147,7 @@ def m2899a0(c: Cast) -> None:
     half stays in the header and the fire is rolled here."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.FIRE)
+        c.damage("2d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -792,7 +792,7 @@ def m762a0(c: Cast) -> None:
     header and the necrotic is rolled here."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.NECROTIC)
+        c.damage("1d8", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

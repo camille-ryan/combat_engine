@@ -47,7 +47,7 @@ def _closed_on_my_ally(world: World, me: int, ev: AdjacencyGained) -> bool:
 def p11077(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(), c.str_mod)
-        c.damage("1d12", dtype=DamageType.FIRE)
+        c.damage("1d12", dtype=DamageType.FIRE, hit=c.result)
     if c.first:
         smoke = c.zone(c.area(), label=c.ref, until=When.EONT)
         c.conceal_in(smoke, side="any")

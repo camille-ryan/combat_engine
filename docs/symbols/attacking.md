@@ -57,7 +57,7 @@ Making an attack, and what the attack turns out to be.
   - Let somebody else make an attack, now, out of turn.
 - `c.grant_basic(self, who: 'int', *, melee: 'bool' = False, attack_bonus: 'int' = 0, damage_bonus: 'int' = 0) -> 'bool | None'`
   - *"The target can make a basic attack"*, at a foe of its own picking. #2340.
-- `c.hit(self, *, on: 'int | None' = None, half: 'bool' = False) -> 'int'`
+- `c.hit(self, *, on: 'int | None' = None, half: 'bool' = False, also: 'Sequence[DamageType]' = ()) -> 'int'`
   - Deal the damage the header declared.
 - `c.hit_becomes(self, hit: 'bool', *, ev: 'Any' = None) -> 'bool'`
   - "The attack misses", or it lands after all.
@@ -69,7 +69,7 @@ Making an attack, and what the attack turns out to be.
   - "Gaining the <weapon>'s proficiency bonus to the attack roll."
 - `c.line_of_sight_from(self, square: 'Square', *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - "Until the end of your next turn, you can determine your line of
-- `c.miss_lands_on(self, *, on: 'int', who: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, kinds: 'tuple[str, ...]' = ('melee', 'ranged'), unless_attacker: 'bool' = True) -> 'Effect | None'`
+- `c.miss_lands_on(self, *, on: 'int', who: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, kinds: 'tuple[str, ...]' = ('melee', 'ranged'), unless_attacker: 'bool' = True, when: 'Callable[[Any], bool] | None' = None) -> 'Effect | None'`
   - "Any melee or ranged attack that misses you hits the target
 - `c.must_take_openings(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - *"You must make every opportunity attack you can."*
@@ -93,6 +93,8 @@ Making an attack, and what the attack turns out to be.
   - "You can see from **both** your location and that spot."
 - `c.strike(self, *, on: 'int | None' = None, advantage: 'bool | None' = None, plus: 'int' = 0, from_: 'int | None' = None, ignore_cover: 'bool' = False, keep: 'str' = '', hand: 'str' = 'main', finisher: 'bool' = False) -> 'AttackResult'`
   - Roll the attack the header declared.
+- `c.swing`
+  - The attack `c.landed` answers for: this row's own, or one it handed on.
 - `c.target: int | None`
   - the target this call is for, or None. Everything defaults here.
 

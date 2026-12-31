@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from combat_engine.content.features.warlock import BOON
+from combat_engine.content.features.warlock import BOON, shadowed
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -77,6 +77,8 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Health, Position
 from combat_engine.engine.events import Bloodied
 from combat_engine.engine.grid import spread
+from combat_engine.engine.query import rolled_with
+from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.triggers import both, struck_bloodied
 
 #: The class feature that lays the curse, and the name its extra damage
@@ -86,9 +88,8 @@ from combat_engine.engine.triggers import both, struck_bloodied
 CURSE = "cf:warlock-f4"
 CURSE_DAMAGE = f"{CURSE} damage"
 
-#: The pact boon, and the class feature that grants concealment.
+#: The pact boon.
 PACT = "cf:warlock-f1"
-SHADOW = "cf:warlock-f3"
 
 #: **The record of which remnants have *been* active, which is a different
 #: question from which can be bargained with.** `#1046`.
@@ -117,26 +118,6 @@ def _cursed(c: Cast, who: int | None) -> bool:
     the warlock has cursed itself and is false forever.
     """
     return who is not None and c.cursed(who)
-
-
-def _shadow_concealed(c: Cast) -> bool:
-    """Concealment **from `cf:warlock-f3`**, not from anywhere.
-
-    `query.concealment_of` answers the wider question and three of these
-    feats print the narrower one. `c.conceal` is a modifier and
-    `c.bonus` labels what it lays `"<ref> <key><amount>"`, so the class
-    feature's own concealment is the one effect on the caster whose
-    label opens that way. The bare ref will not do: `cf:warlock-f3`
-    also arms two watches, and those are effects with the ref as their
-    whole label and last the encounter.
-    """
-    return _shadowed(c.world, c.me)
-
-
-def _shadowed(world: Any, me: int) -> bool:
-    return any(
-        eff.label.startswith(f"{SHADOW} concealment") for eff in world.effects.of(me)
-    )
 
 
 def _warlock_row(ref: str) -> bool:
@@ -628,21 +609,14 @@ def f2085(c: Cast) -> None:
 @power("f2286", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f2286(c: Cast) -> None:
-    """"Any warlock power that uses Constitution for attack rolls" is the
-    header's own `Attack.ability`, so the gate reads the registry rather
-    than a build flag -- a Constitution warlock still carries the odd
-    Charisma row and this must not pay on one."""
+    """Asked of the attack as this warlock rolls it: a warlock with the feat may still have
+    the odd Charisma row, and some rows take the better of the two. #2727."""
     me = c.me
     step = 2 + (c.level >= 11) + (c.level >= 21)
 
     def con_power(ctx: dict[str, Any]) -> bool:
         p = get(ctx.get("power", "") or "")
-        return (
-            p is not None
-            and p.cls == "warlock"
-            and p.attack is not None
-            and p.attack.ability is CON
-        )
+        return p is not None and p.cls == "warlock" and rolled_with(c.world, me, ctx, CON)
 
     c.bonus("damage", step, on=me, until=When.ENCOUNTER, when=con_power)
 
@@ -683,23 +657,29 @@ def f1126(c: Cast) -> None:
     "+1 bonus" with no type word, so untyped."""
     c.bonus(
         "damage", 1, on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: _shadow_concealed(c),
+        when=lambda ctx: shadowed(c.world, c.me),
     )
 
 
 @power("f2082", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, out_of_combat=True)
+       reach=PERSONAL, target=SELF,
+       asks=("Which skill do you get better at?", "Which other skill?"))
 def f2082(c: Cast) -> None:
-    """Two skills chosen at training, +2 to checks with them while the
-    class feature's concealment holds. The whole printed Benefit is a
-    skill bonus, so this is deliberately inert rather than unwritten."""
+    """Two skills, while the class feature conceals you. Nothing for a hero nobody
+    asked. #2448."""
+    one = c.pick(sorted(SKILLS), ask=False)
+    two = c.pick([s for s in sorted(SKILLS) if s != one], nth=2, ask=False)
+    for skill in (one, two):
+        if skill is not None:
+            c.bonus(f"skill:{skill}", 2, on=c.me, until=When.ENCOUNTER,
+                    when=lambda ctx: shadowed(c.world, c.me))
 
 
 @power("f2291", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="an enemy hits you with a melee attack",
        on=Trigger(Hit, lambda w, me, ev: (
-           _melee_hit_on_me(w, me, ev) and _shadowed(w, me)
+           _melee_hit_on_me(w, me, ev) and shadowed(w, me)
        ), "an enemy hits you in melee"))
 def f2291(c: Cast) -> None:
     """The reprisal for being caught in the dark.
@@ -1352,7 +1332,7 @@ def f2084(c: Cast) -> None:
     A trait with `c.watch`, not a declared trigger, so the row is armed
     once at the start of the fight. The card prints plain "concealment or
     total concealment", which is the wide question `query.concealment_of`
-    answers -- not the class feature's own, which `_shadow_concealed`
+    answers -- not the class feature's own, which `shadowed`
     narrows to and which three other feats in this file print instead.
     The 11th- and 21st-level rungs are paragon and out of scope.
     """

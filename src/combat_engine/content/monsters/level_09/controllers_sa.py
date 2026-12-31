@@ -1017,7 +1017,7 @@ def m1585a6(c: Cast) -> None:
 def m1906a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(10, dtype=DamageType.NECROTIC)
+        c.flat(10, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1149,7 +1149,7 @@ def m1906a5(c: Cast) -> None:
 def m2063a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.FORCE)
+        c.damage("1d6", dtype=DamageType.FORCE, hit=c.result)
         c.push(3)
 
 

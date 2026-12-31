@@ -123,7 +123,7 @@ def _once_healed(c: Cast, fn) -> None:  # noqa: ANN001
         fired.append(1)
         fn(ev)
 
-    c.watch(Healed, go, until=When.EOT)
+    c.watch(Healed, go, until=When.EOT, window=Window.BEFORE)
 
 
 # -- healing word, which is p1455 in five of these prerequisites -----------
@@ -274,7 +274,7 @@ def f1547(c: Cast) -> None:
         if ev.source == c.me and ev.target != c.me and c.bloodied(ev.target):
             c.stunned(on=c.me, until=When.EONT)
 
-    c.watch(Healed, more, until=When.ENCOUNTER)
+    c.watch(Healed, more, until=When.ENCOUNTER, window=Window.BEFORE)
     c.watch(DamageApplied, stun, until=When.ENCOUNTER)
 
 
@@ -305,7 +305,7 @@ def f1531(c: Cast) -> None:
         ):
             ev.amount += plus
 
-    c.watch(Healed, more, until=When.ENCOUNTER)
+    c.watch(Healed, more, until=When.ENCOUNTER, window=Window.BEFORE)
 
 
 @power("f1534", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -323,7 +323,7 @@ def f1534(c: Cast) -> None:
         ):
             ev.amount += c.str_mod
 
-    c.watch(Healed, more, until=When.EONT)
+    c.watch(Healed, more, until=When.EONT, window=Window.BEFORE)
 
 
 @power("f2912", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -492,7 +492,7 @@ def f2008(c: Cast) -> None:
             return
         paid.append(1)
         c.flat(max(c.con_mod, c.dex_mod), dtype=DamageType.NECROTIC,
-               on=ev.target)
+               on=ev.target, hit=ev)
 
     c.watch(Hit, on_hit, until=When.EONT)
 

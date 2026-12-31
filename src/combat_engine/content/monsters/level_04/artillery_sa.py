@@ -1408,7 +1408,7 @@ def m3571a0(c: Cast) -> None:
     types, so the second is a `c.damage` and the header keeps the first."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -1445,23 +1445,28 @@ def m3571a2(c: Cast) -> None:
     recharge=5,
     action=STANDARD,
     reach=Ranged(10),
-    target=UpTo(3),
+    target=ONE_CREATURE,
     keywords=[Keyword.LIGHTNING],
     attack=Attack(vs=REF, printed=9),
     damage=Damage("1d12", 4, dtype=DamageType.LIGHTNING, kind=LIMITED, half_on_miss=True),
     no_provoke=True,
-    dropped=("Target.spacing",),
 )
 def m3571a3(c: Cast) -> None:
-    """The printed chain -- the first target within 10 squares of the creature,
-    the second within 10 of the first, the third within 10 of the second -- is
-    a distance measured *between* the chosen targets, and `Target` measures
-    only from the caster. Everything in range is offered instead, which is the
-    looser set."""
-    if c.strike():
-        c.hit()
-    else:
-        c.hit(half=True)
+    """A chain: the first within 10 squares of it, each next one within 10 of the last. So
+    only the first is the header's, and the rest are picked as it jumps."""
+    struck: list[int] = []
+    here = c.target
+    while here is not None and len(struck) < 3:
+        struck.append(here)
+        if c.strike(on=here):
+            c.hit(on=here)
+        else:
+            c.hit(on=here, half=True)
+        here = c.choose(sorted(
+            (e for e in c.enemies() if e not in struck
+             and distance_between(c.world, struck[-1], e) <= 10),
+            key=lambda e: (distance_between(c.world, struck[-1], e), e)),
+            f"{c.ref}: where it jumps next")
 
 
 _M3571_BLOODIED = "it is first bloodied"
@@ -1626,7 +1631,7 @@ def m4116a2(c: Cast) -> None:
 def m4142a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -2996,15 +3001,11 @@ def m6452a1(c: Cast) -> None:
     recharge=4,
     action=STANDARD,
     reach=Ranged(20),
-    target=UpTo(2),
+    target=UpTo(2, near_each_other=5),
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d8", 4, kind=LIMITED),
-    dropped=("Target.spacing",),
 )
 def m6452a2(c: Cast) -> None:
-    """The printed "two different targets **within 5 squares of each other**"
-    is a distance measured between the chosen targets, and `Target` measures
-    only from the caster."""
     if c.strike():
         c.hit()
 
@@ -3106,7 +3107,7 @@ def m6452a3(c: Cast) -> None:
 def m6509a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -3287,7 +3288,7 @@ def m6581a1(c: Cast) -> None:
     caster's -- `When.SOTNT`, not `SONT`."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         c.stunned(until=When.SOTNT)
 
 

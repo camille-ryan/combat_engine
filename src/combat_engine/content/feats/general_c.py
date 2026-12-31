@@ -508,7 +508,7 @@ def f768(c: Cast) -> None:
             return
         if ev.target not in c.suffering("p1831") or c.wis_mod <= 0:
             return
-        c.flat(c.wis_mod, dtypes=ev.types(), on=ev.target)
+        c.flat(c.wis_mod, dtypes=ev.types(), on=ev.target, hit=ev)
 
     c.watch(DamageRolled, paid, until=When.ENCOUNTER, on=me, label=c.ref)
 

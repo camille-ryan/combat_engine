@@ -449,7 +449,7 @@ def p2908(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(3), c.dex_mod)
         if idle:
-            c.damage(c.w(1))
+            c.damage(c.w(1), hit=c.result)
     else:
         c.half_damage(c.w(3), c.dex_mod)
 
@@ -615,7 +615,7 @@ def p4495(c: Cast) -> None:
     if landed and opening and (
         not exhausted or c.may("press the advantage instead", who=c.me)
     ):
-        c.damage(c.w(2))
+        c.damage(c.w(2), hit=c.result)
     elif exhausted and powers is not None:
         back = c.choose(sorted(used), "which one you find you still have")
         if back is not None:

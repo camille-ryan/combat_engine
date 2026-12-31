@@ -80,7 +80,7 @@ def m239a0(c: Cast) -> None:
     if swing:
         c.hit()
         if swing.advantage:
-            c.flat(1)
+            c.flat(1, hit=c.result)
 
 
 _M239_MISSED = "the m239 is missed by an attack"

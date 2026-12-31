@@ -1335,9 +1335,14 @@ def f3029(c: Cast) -> None:
         if getattr(ev, "roll_kind", "") != "attack":
             return
 
+        # That very attack: a boosted miss pays nothing, and nor does the next hit. #2685
+        blow = getattr(ev, "result", None)
+        mate = ev.rolled_by
+        if mate == me or mate not in c.allies():
+            return
+
         def landed(hit: Any) -> None:
-            mate = getattr(hit, "attacker", None)
-            if mate is None or mate == me:
+            if hit.result is not blow:
                 return
             beside = [e for e in c.enemies() if c.adjacent_to(mate, e)]
             victim = c.choose(beside, f"{c.ref}: which enemy beside the ally")

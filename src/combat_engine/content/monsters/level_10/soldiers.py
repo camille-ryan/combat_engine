@@ -73,11 +73,10 @@ from combat_engine.content.monsters.level_08.brutes import (
     _struck_by,
 )
 from combat_engine.content.monsters.level_09.brutes import (
-    CAUTERISING,
-    _dealt,
     _put_beside,
     _volley,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -324,15 +323,8 @@ def m112a2(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m112a3(c: Cast) -> None:
-    """Rough ground costs it nothing.
-
-    The other half -- crossing any solid or liquid surface -- is about what
-    a square is made of, and the grid records passable or not and nothing
-    else, so there is no water to walk on. Noted rather than approximated as
-    a flight speed, which is a different thing.
-    """
     c.ignores_difficult()
-    c.note("m112a3: it can also move across any solid or liquid surface")
+    c.crosses_liquid()
 
 
 # ==========================================================================
@@ -620,46 +612,7 @@ def m1578a1(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1578a2(c: Cast) -> None:
-    """Refusing to die, answered on its own `Dropped`.
-
-    `_check_down` re-reads hit points after the emit, which is what makes a
-    row that heals itself inside that window stay up -- so one point goes
-    back, the body lies there unconscious until the start of its next turn,
-    and it gets up with ten.
-
-    An ordinary blow landing on the body drops it again and puts the point
-    back without laying a second hold: it stays down and still gets up. Acid
-    or fire is the clause that kills, and it kills by this watch declining
-    to catch it, which is the only reading under which "it is destroyed" and
-    "an ordinary attack does not stop it" are both true.
-    """
-    me = c.me
-    down = f"{c.ref} down"
-    # **Declared as well as implemented.** The watch below is the mechanic; this
-    # tells the scorer the body on the floor is going to stand up, which it had no
-    # way to know -- so it priced a troll at 0 hit points as worth nothing and the
-    # fight ran to the round cap. #318.
-    c.revives_unless(*CAUTERISING, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 10:
-            c.heal(10 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me or _dealt(c.world, ev, me, CAUTERISING):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `label=` stays: the guard three lines up reads this hold by
-        # name, so dropping it to the ref would make that test ask about
-        # a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================
@@ -922,7 +875,7 @@ def m2962a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d12"))
+        c.flat(c.roll("1d12"), hit=c.result)
     c.mark(until=When.SAVE_ENDS)
 
     def against_its_friends(ctx: dict[str, Any]) -> bool:
@@ -1530,22 +1483,28 @@ def m4964a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m4964a1(c: Cast) -> None:
-    """The tree the other four rows are about.
+    """The tree the other four rows are about: a conjuration that stands for the whole fight.
 
-    A conjuration rather than a zone, because the printed line gives it a
-    square it occupies -- which is what m4964a3 teleports a creature *into*
-    and what m4964a5 teleports beside. It lasts the fight and costs nothing
-    to keep, so no sustain.
-
-    Not written: the m4964 having superior cover while inside it, and the
-    tree counting as an ally for flanking. Cover is computed from two
-    positions at the moment of the attack and nothing grants it; flanking
-    counts creatures, and a conjuration deliberately is not one. See the
-    report.
+    It holds the other side of a foe for the m4964 alone, and not for its friends.
     """
-    if _tree_of(c.world, c.me) is None:
+    world, me = c.world, c.me
+    if _tree_of(world, me) is None:
         c.conjure(label=_M4964_TREE, until=When.ENCOUNTER, sustain=None)
-    c.note("m4964a1: it has superior cover in the tree and flanks with it")
+
+    def rooted() -> frozenset[Square]:
+        tree = _tree_of(world, me)
+        return frozenset() if tree is None else squares(world, tree)
+
+    def between(ctx: dict[str, Any]) -> bool:
+        foe, at = ctx.get("target"), rooted()
+        if foe is None or not at or not c.adjacent(foe):
+            return False
+        there = squares(world, foe)
+        return any(world.grid.flanks(a, b, there) for a in squares(world, me) for b in at)
+
+    c.cover(superior=True, on=me, until=When.ENCOUNTER,
+            when=lambda _ctx: bool(rooted() & squares(world, me)))
+    c.gains_advantage(between, on=me)
 
 
 @power(

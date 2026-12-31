@@ -99,7 +99,7 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -117,6 +117,10 @@ _CACHE: dict[str | int, dict[int, Fraction]] = {}
 _DICE = re.compile(r"\s*(\d*)d(\d+)\s*(?:([+-])\s*(\d+))?\s*$")
 
 
+#: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
+Line = tuple[str, str | int, int | Fraction, int, bool, str | int]
+
+
 class Way(NamedTuple):
     """One way an attack can go, and what it deals then."""
 
@@ -130,6 +134,9 @@ class Way(NamedTuple):
     #: For each hit, how often its roll is a critical: above 0 where it was one, below
     #: where it was an ordinary hit. #2544.
     crits: tuple[float, ...] = ()
+    #: The lines each attack roll led to, a roll at a time: what is resisted comes off
+    #: every hit and not off the average. `spread` and `burning` read one. #2722.
+    blows: tuple[tuple[Line, ...], ...] = ()
 
     def at(self, live: float, base: float) -> float:
         """How likely this way is where a roll hits `live` of the time, and not `base`.
@@ -302,8 +309,9 @@ class Ledger(Cast):
         self._at = 0
         #: The kinds of ongoing damage it has laid on its target.
         self.laid_burns: set[DamageType] = set()
-        #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
-        self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
+        self.lines: list[Line] = []
+        #: How many attack rolls had been made when each of them was written down.
+        self.after: list[int] = []
         #: Whose damage is written down. None for everybody but itself.
         self.only: Collection[int] | None = None
         #: While a roll is being announced: what it needs, and if two dice are counted.
@@ -555,8 +563,7 @@ class Ledger(Cast):
             hand=getattr(self, "_swung_hand", "") if swung else "",
         )
 
-    def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
-                                           str | int]) -> None:
+    def _dealt(self, who: int, line: Line) -> None:
         """Write a line down, unless it is a price this creature pays itself. #2013.
 
         In the notes of the row being run. A row tried before it may still be answering its
@@ -565,24 +572,41 @@ class Ledger(Cast):
         into = _RUNNING[-1] if _RUNNING and _RUNNING[-1].me == self.me else self
         if who != into.me if into.only is None else who in into.only:
             into.lines.append(line)
+            into.after.append(into._at)
             if into is not self:
                 from .events import Note
 
                 # `watch(once=True)` asks the log whether its answer did anything.
                 self.world.bus.emit(Note(text=f"{self.ref} answers"))
 
+    def _tell(self, who: int, *, dtype: DamageType = DamageType.UNTYPED,
+              dtypes: Sequence[DamageType] = (), from_attack: bool | None = None,
+              **_kw: Any) -> None:
+        """Somebody's extra damage may be waiting to hear the type of this hit. #2706."""
+        from .resolve import Met
+
+        if from_attack is not False and self.result is not None and self.result.hit \
+                and self.result.target == who:
+            met = self.result.met = self.result.met or Met()
+            met.dealt(self.world, who, tuple(dict.fromkeys(dtypes)) or self._typed(dtype))
+
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
         who = self._who(on)
         if who is None:
             return 0
-        extra = self._riders(who, crit=self.crit, swung=True, **kw)
-        plus = self._enhancement() + self._grip(dice)
+        # A later part of a hit: the bonuses went on with the first. #2702.
+        later = kw.get("hit") is not None
+        if not later:
+            self._tell(who, **kw)
+        extra = Fraction(0) if later else self._riders(who, crit=self.crit, swung=True, **kw)
+        plus = 0 if later else self._enhancement() + self._grip(dice)
+        keen = 0 if later or not self.crit else self._high_crit_dice()
         if self._halves(who, crit=self.crit, swung=True, **kw):
             whole = Fraction(bonus + plus) + extra
             if self.crit:
-                self._dealt(who, ("flat", 0, (most(dice) + whole + mean(
-                    self._high_crit_dice())) // 2, 0, False, 0))
+                self._dealt(who, ("flat", 0, (most(dice) + whole + mean(keen)) // 2,
+                                  0, False, 0))
             elif whole.denominator == 1:
                 self._dealt(who, ("half", dice, int(whole), 0, False, 0))
             else:
@@ -595,8 +619,7 @@ class Ledger(Cast):
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self._dealt(who, ("full", dice, bonus, plus, self.crit,
-                          self._high_crit_dice() if self.crit else 0))
+        self._dealt(who, ("full", dice, bonus, plus, self.crit, keen))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.
         return int(mean(dice)) + bonus + 1
@@ -622,7 +645,9 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return 0
-        total = amount + self._riders(who, **kw)
+        if kw.get("hit") is None:
+            self._tell(who, **kw)
+        total = amount + (0 if kw.get("hit") is not None else self._riders(who, **kw))
         self._dealt(who, ("flat", 0, total // 2 if self._halves(who, **kw) else total,
                           0, False, 0))
         return amount
@@ -656,12 +681,15 @@ class Ledger(Cast):
         if who is None:
             return None
         self._dealt(who, ("ongoing", 0, int(amount), 0, False, 0))
+        settle.burns(self.world, who, tuple(kw.get("dtypes") or ()) or _a[:1] or (
+            kw.get("dtype", DamageType.UNTYPED),))
         if who == self.target:
             self.laid_burns.update(kw.get("dtypes") or _a[:1] or (
                 kw.get("dtype", DamageType.UNTYPED),))
         return None
 
-    def hit(self, *, on: int | None = None, half: bool = False) -> int:
+    def hit(self, *, on: int | None = None, half: bool = False,
+            also: Sequence[DamageType] = ()) -> int:
         """The header's declared damage, routed through the recorders above."""
         from .dsl import get
 
@@ -670,9 +698,12 @@ class Ledger(Cast):
         if d is None:
             raise ValueError(f"{self.ref} declared no damage")
         dice, bonus = self._converted(d), self._bonus_of(d.bonus)
+        primary = d.dtype if isinstance(d.dtype, DamageType) else (
+            next(iter(d.dtype)) if d.dtype else DamageType.UNTYPED)
         if half:
-            return self.half_damage(dice, bonus, on=on)
-        return self.damage(dice, bonus, on=on)
+            return self.half_damage(dice, bonus, on=on, dtype=primary, dtypes=d.dtypes)
+        self._second_amount(also)
+        return self.damage(dice, bonus, on=on, dtype=primary, dtypes=d.dtypes)
 
 
 #: How many times ongoing damage is expected to tick, from the printed save
@@ -697,7 +728,34 @@ class Ledger(Cast):
 ONGOING_TICKS = Fraction(20, 11)
 
 
-def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]],
+def spread(lines: Sequence[Line]) -> dict[Fraction, Fraction]:
+    """What these lines deal together at once, as value -> probability. #2722."""
+    out = {Fraction(0): Fraction(1)}
+    for kind, dice, bonus, enh, crit, hc in lines:
+        if kind == "ongoing":
+            continue
+        if kind == "half":
+            one = [((v + int(bonus)) // 2, p) for v, p in dist(dice).items()]
+        elif kind == "flat":
+            one = [(bonus, Fraction(1))]
+        elif crit:
+            one = [(most(dice) + bonus + enh + v, p) for v, p in dist(hc).items()]
+        else:
+            one = [(v + bonus + enh, p) for v, p in dist(dice).items()]
+        nxt: dict[Fraction, Fraction] = {}
+        for had, q in out.items():
+            for v, p in one:
+                nxt[had + v] = nxt.get(had + v, Fraction(0)) + p * q
+        out = nxt
+    return out
+
+
+def burning(lines: Sequence[Line]) -> list[float]:
+    """The ongoing damage these lines lay, a tick of each."""
+    return [float(bonus) for kind, _, bonus, *_ in lines if kind == "ongoing"]
+
+
+def worth(lines: list[Line],
           ticks: Fraction = ONGOING_TICKS) -> Fraction:
     """Expected damage of one recorded path, exactly."""
     total = Fraction(0)
@@ -817,6 +875,9 @@ def expected(world: Any, me: int, ref: str, target: int, *,
 
     summed: dict[tuple, tuple[int, int, bool]] = {}
 
+    #: The lines of the last path run, a roll at a time.
+    blows: list[tuple[Line, ...]] = []
+
     def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any, int]:
         """One run of the body. Either a value, or the roll it asked for; and `_saved`.
 
@@ -831,10 +892,12 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         # points, and the Ledger's own `damage` records rather than calling
         # `deal_damage`, so nothing here is counted twice.
         foreign: list[int] = []
+        then: list[int] = []        # how many rolls had been made by then
         sub = world.bus.on(
             DamageApplied,
             # Not what it does to itself: a price paid for hitting is not dealt.
-            lambda ev: (foreign.append(ev.amount) if ev.source == me and (
+            lambda ev: ((foreign.append(ev.amount), then.append(c._at))
+                        if ev.source == me and (
                 ev.target != me if only is None else ev.target in only) else None),
         )
         was, world.rng = world.rng, _Mean(world.rng)
@@ -864,6 +927,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 burns.update(c.laid_burns)
                 for e in left:
                     burns.update(e.ongoing_types or (e.ongoing[1],))
+            if paths is not None:
+                told: dict[int, list[Line]] = {}
+                for n, line in (*zip(c.after, c.lines, strict=True),
+                                *((n, ("flat", 0, got, 0, False, 0))
+                                  for n, got in zip(then, foreign, strict=True)),
+                                *((c._at, ("ongoing", 0, e.ongoing[0], 0, False, 0))
+                                  for e in left)):
+                    told.setdefault(n, []).append(line)
+                blows[:] = [tuple(told[n]) for n in sorted(told)]
             return (worth(c.lines, ticks) + sum(foreign)
                     + ticks * sum(e.ongoing[0] for e in left)), None, c._saved
         finally:
@@ -899,6 +971,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 live.clear()
                 live.update(world.effects.live)
         value, rolled, low = once(prefix)
+        dealt = tuple(blows)        # before any other path is run
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
@@ -911,7 +984,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix)
                 paths.append(Way(float(odds), hits, len(prefix) - hits - len(near),
-                                 float(value), near, crit_odds))
+                                 float(value), near, crit_odds, dealt))
             return rest + share * (value or 0)
         if len(prefix) >= cap:
             return rest

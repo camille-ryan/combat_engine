@@ -34,6 +34,7 @@ from combat_engine.engine import (
     AREA_OR_CLOSE,
     AT_WILL,
     ENCOUNTER,
+    FORT,
     FREE,
     MOVE,
     NO_TARGET,
@@ -56,6 +57,7 @@ from combat_engine.engine import (
     Ranged,
     When,
     World,
+    by_melee_only,
     power,
 )
 from combat_engine.engine.events import AttackDeclared, Dropped, Hit, Miss, TurnStart
@@ -430,14 +432,32 @@ def m4732a1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("spec.subtype_block()",),
 )
 def m5092a0(c: Cast) -> None:
-    """The card names three different sub-templates -- vulture, boar,
-    drake -- sharing this one ref, and nothing in the loaded numbers (no
-    fly speed, no distinguishing stat) says which one this particular
-    creature is. Granting any of the three clauses unconditionally would
-    be wrong for whichever templates it is not."""
+    """It was made of one of three beasts, and the card leaves open which. A die says."""
+    me = c.me
+    beast = ("vulture", "boar", "drake")[c.roll("1d3") - 1]
+    c.note(f"{c.ref}: {beast}")
+    if beast == "vulture":
+        c.mode("fly", 6, on=me, until=When.ENCOUNTER)
+        for d in (AC, FORT, REF, WILL):
+            c.bonus(d, 5, on=me, until=When.ENCOUNTER, kind="untyped",
+                    when=lambda ctx: bool(ctx.get("opportunity")))
+        return
+    if beast == "boar":
+        for what in ("attack", "damage"):
+            c.bonus(what, 3, on=me, until=When.ENCOUNTER, kind="untyped",
+                    when=lambda ctx: bool(ctx.get("charge")))
+
+    def struck(ev: Hit) -> None:
+        if ev.attacker != me or not by_melee_only(c.world, me, ev):
+            return
+        if beast == "boar":
+            c.push(2, on=ev.target)
+        else:
+            c.mark(on=ev.target, until=When.EONT)
+
+    c.watch(Hit, struck, until=When.ENCOUNTER, on=me, waits=True, label=c.ref)
 
 
 @power(
@@ -493,7 +513,7 @@ def m5300a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.flat(1)
+            c.flat(1, hit=c.result)
 
 
 @power("m5300a1", level=6, usage=AT_WILL, action=MOVE, reach=PERSONAL, target=NO_TARGET)
@@ -709,7 +729,7 @@ def m6431a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if has_combat_advantage(c.world, c.me, c.target):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -744,7 +764,7 @@ def m6676a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if any(is_(c.world, c.target, cnd) for cnd in _PINNED_FOUR):
-            c.flat(3)
+            c.flat(3, hit=c.result)
 
 
 @power(

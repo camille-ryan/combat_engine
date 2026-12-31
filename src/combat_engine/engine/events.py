@@ -1008,6 +1008,10 @@ class DamageRolled(Decision):
     ctx: dict[str, Any] = field(default_factory=dict, repr=False,
                                 kw_only=True)
 
+    #: The attack this belongs to, `None` for a burn or a fall. Extra damage set off by the
+    #: damage is part of the same hit: `c.damage(..., hit=ev)`. #2714.
+    result: Any = field(default=None, repr=False, kw_only=True)
+
     def types(self) -> tuple[DamageType, ...]:
         """Every type this blow is, whether it is one or several."""
         return tuple(self.dtypes) if self.dtypes else (self.dtype,)
@@ -1056,6 +1060,10 @@ class DamageApplied(Event):
     #: was not halved. Resistance comes off afterwards, so `amount` may be less. #2210.
     halved: int = 0
 
+    #: The attack this belongs to, `None` for a burn or a fall. Extra damage set off by the
+    #: damage is part of the same hit: `c.damage(..., hit=ev)`. #2714.
+    result: Any = field(default=None, repr=False, kw_only=True)
+
     def types(self) -> tuple[DamageType, ...]:
         """Every type this blow was, whether it was one or several."""
         return tuple(self.dtypes) if self.dtypes else (self.dtype,)
@@ -1092,6 +1100,8 @@ class Healed(Decision):
     #: *"Regains hit points equal to the maximum possible result of the
     #: healing effect"* -- `i1525p1`, the one card that reads it. #1487.
     most: int = 0
+    #: What was lost for being at full already. Known once the hit points are on.
+    over: int = 0
 
 
 @dataclass

@@ -46,6 +46,7 @@ from combat_engine.engine import (
     distance,
     get,
     power,
+    settle,
 )
 from combat_engine.engine.events import (
     Hit,
@@ -62,6 +63,7 @@ from combat_engine.engine.query import (
     has_combat_advantage,
     swung,
     swung_by,
+    takes_extra,
     team,
 )
 
@@ -202,7 +204,7 @@ def pay_extra(c: Cast, label: str, dice: str, *, on: int,
     Answers whether it paid, so a row offering the choice can tell "you
     had already used it" from "there was nothing to add".
     """
-    if c.latched(label, per_turn=per_turn):
+    if not takes_extra(hit) or c.latched(label, per_turn=per_turn):
         return False
     c.latch(label, per_turn=per_turn)
     rolled = c.dice_for(label, dice, {**(hit.ctx if hit else {}), "target": on})
@@ -210,6 +212,7 @@ def pay_extra(c: Cast, label: str, dice: str, *, on: int,
     # the roll because afterwards the number is already summed. #606.
     rolled = _forgo(c, label, rolled, on)
     c.damage(rolled, c.total(f"{label} damage"), on=on, detail=label, hit=hit)
+    settle.or_else(c.world, on, lambda: c.unlatch(label))
     return True
 
 

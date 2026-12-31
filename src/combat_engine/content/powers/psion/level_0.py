@@ -15,6 +15,7 @@ from combat_engine.engine import (
     NO_TARGET,
     ONE_CREATURE,
     STANDARD,
+    ActionType,
     Cast,
     CloseBurst,
     Keyword,
@@ -22,6 +23,8 @@ from combat_engine.engine import (
     When,
     power,
 )
+from combat_engine.engine.components import Position
+from combat_engine.engine.events import ActionSpent
 from combat_engine.engine.query import hindering_at
 
 PSIONIC = [Keyword.PSIONIC]
@@ -89,24 +92,30 @@ def p11268(c: Cast) -> None:
     keywords=PSIONIC_CONJURATION,
 )
 def p13300(c: Cast) -> None:
-    """"The fragment occupies its square, and you and your allies can move
-    through it" is the printed opt-in to `solid=True`: a conjuration lets
-    everybody through by default, and this one only lets a side through.
-    The engine's solidity has no side, so enemies and allies are both
-    stopped; the allied half is the loss and is named in the report.
+    """It goes when anything hurts it, and your own powers may start from its square.
 
-    "You can see, hear and use psion powers as if you were in its space" is
-    `from_=` on one attack at a time, not a standing property, so it is not
-    written. Nor is "if it takes any damage it disappears": nothing takes a
-    conjuration off the board early.
+    It moves with a move action of yours, whatever you do with that action yourself.
     """
-    c.endable(c.conjure(
-        label=c.ref,
-        until=When.ENCOUNTER,
-        sustain=None,
-        speed=c.speed_of(),
-        solid=True,
-    ))
+    world, me = c.world, c.me
+    shard = c.conjure(label=c.ref, until=When.ENCOUNTER, sustain=None, defences_of=me)
+    if not shard:
+        return
+    c.endable(shard)
+    c.blocks_entry(on=shard)
+    c.cast_from(shard, optional=True, melee=True, blast=True, burst=True,
+                only=(("psion",),), until=When.ENCOUNTER)
+
+    def follows(ev: ActionSpent) -> None:
+        spot = world.get(shard, Position)
+        if ev.actor != me or ev.cost is not ActionType.MOVE or spot is None:
+            return
+        free = [sq for sq in world.reachable_squares(shard, c.speed_of())
+                if world.grid.occupant(sq) is None]
+        if free:
+            spot.square = world.decide(
+                me, "move", [spot.square, *sorted(free)], f"{c.ref}: where the fragment goes")
+
+    c.watch(ActionSpent, follows, until=When.ENCOUNTER, on=me, label=f"{c.ref} follows")
 
 
 @power(

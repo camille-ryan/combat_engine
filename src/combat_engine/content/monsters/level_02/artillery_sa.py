@@ -291,7 +291,7 @@ def m1655a0(c: Cast) -> None:
     header that holds one `Damage`."""
     if c.strike():
         c.hit()
-        c.damage("1d4", dtype=DamageType.COLD)
+        c.damage("1d4", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -308,7 +308,7 @@ def m1655a0(c: Cast) -> None:
 def m1655a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -622,7 +622,7 @@ def m4113a3(c: Cast) -> None:
 def m4178a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -994,7 +994,7 @@ def m4611a3(c: Cast) -> None:
 def m5428a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.ACID)
+        c.damage("1d8", dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -1105,7 +1105,7 @@ def m5441a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(5, dtype=DamageType.FORCE)
+            c.flat(5, dtype=DamageType.FORCE, hit=c.result)
             c.prone()
 
 
@@ -1469,7 +1469,7 @@ def m6599a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if uncovered:
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 # --------------------------------------------------------------------------
@@ -1535,7 +1535,7 @@ def m6623a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if uncovered:
-            c.damage("1d6", dtype=DamageType.PSYCHIC)
+            c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 # --------------------------------------------------------------------------

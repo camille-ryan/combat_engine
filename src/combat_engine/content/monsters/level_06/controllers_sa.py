@@ -49,6 +49,7 @@ from combat_engine.content.monsters.level_03.brutes_sa import (
 )
 from combat_engine.content.monsters.level_06.controllers import DEFENCES, _all_defences
 from combat_engine.content.monsters.pack import kin_charges
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -126,6 +127,7 @@ from combat_engine.engine.triggers import (
     both,
     by_melee,
     can_be_charged,
+    save_ends_on_me,
     targets_me,
 )
 from combat_engine.engine.types import Relation
@@ -1588,7 +1590,7 @@ def m1528a4(c: Cast) -> None:
 def m1680a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.NECROTIC)
+        c.damage("1d4", 0, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1900,7 +1902,7 @@ def m2241a2(c: Cast) -> None:
     if c.strike():
         if c.crit:
             c.hit()
-            c.flat(6, dtype=DamageType.NECROTIC)
+            c.flat(6, dtype=DamageType.NECROTIC, hit=c.result)
         else:
             c.hit()
         victim = c.target
@@ -1959,7 +1961,7 @@ def m2241a4(c: Cast) -> None:
 def m2539a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.COLD)
+        c.damage("1d4", 0, dtype=DamageType.COLD, hit=c.result)
         c.immobilized()
 
 
@@ -2183,7 +2185,7 @@ def m3255a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it is subjected to an effect that a save can end",
-    on=Trigger(EffectApplied, targets_me, "an effect a save can end lands on it"),
+    on=Trigger(EffectApplied, save_ends_on_me, "an effect a save can end lands on it"),
 )
 def m3255a4(c: Cast) -> None:
     _shake_off_latest_hold(c)
@@ -2651,7 +2653,7 @@ def m3761a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="it suffers an effect that a save can end",
-    on=Trigger(EffectApplied, targets_me, "an effect a save can end lands on it"),
+    on=Trigger(EffectApplied, save_ends_on_me, "an effect a save can end lands on it"),
 )
 def m3761a4(c: Cast) -> None:
     _shake_off_latest_hold(c)
@@ -2676,7 +2678,7 @@ def m3761a4(c: Cast) -> None:
 def m4252a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.RADIANT)
+        c.damage("1d6", 0, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -2826,31 +2828,7 @@ def m5087a2(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m5087a3(c: Cast) -> None:
-    """The false-death shape `docs/AUTHORING.md` points at: `DamageApplied`
-    is read for the killing blow's type and `Dropped` for the fall, with the
-    rise deferred to the creature's own next turn rather than paid at once,
-    which is the printed difference from `m3533a3`."""
-    me = c.me
-    last: dict[str, bool] = {"lethal": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["lethal"] = any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types())
-
-    def drop(ev: Dropped) -> None:
-        if ev.actor == me and not last["lethal"]:
-            c.prone(on=me)
-
-    def rise(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost or last["lethal"]:
-            return
-        health = c.world.get(me, Health)
-        if health is not None and health.hp <= 0:
-            c.reanimate(on=me, hp=5)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, drop, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls", waits=False)
-    c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
+    gets_back_up(c, 5, DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -3112,7 +3090,7 @@ def m5409a0(c: Cast) -> None:
 def m5409a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.FORCE)
+        c.damage("1d8", 0, dtype=DamageType.FORCE, hit=c.result)
         c.slide(1)
 
 
@@ -4088,7 +4066,7 @@ def m6447a1(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.damage("1d6", 0)
+        c.damage("1d6", 0, hit=c.result)
     c.immobilized(until=When.EONT)
 
 

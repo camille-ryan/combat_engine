@@ -588,7 +588,7 @@ def m5412a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.flat(1)
+            c.flat(1, hit=c.result)
 
 
 @power(
@@ -702,7 +702,7 @@ def m6607a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied():
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 _M6607_SHIFT = "a bloodied enemy adjacent to the creature shifts"

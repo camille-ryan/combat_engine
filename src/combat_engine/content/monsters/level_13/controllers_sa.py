@@ -107,7 +107,7 @@ from combat_engine.content.monsters.level_11.controllers import (
     _ends_its_turn_in,
     _held_and_softened,
 )
-from combat_engine.content.monsters.level_13.controllers import _reach_of
+from combat_engine.content.monsters.level_13.controllers import _reach_of, caged
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -957,25 +957,9 @@ def m1176a0(c: Cast) -> None:
     damage=Damage("1d6", 4),
 )
 def m1176a1(c: Cast) -> None:
-    """The cage, which holds and bleeds under one saving throw.
-
-    "Save ends both" is one effect carrying the hold and the burn; applied
-    separately the victim would get two throws against a thing the card says
-    it saves against once. The cage itself has hit points and gives cover,
-    and there is no destructible terrain -- `c.zone` has no hit points and a
-    conjuration cannot be attacked -- so both are noted rather than
-    invented.
-    """
-    if not c.strike():
-        return
-    c.hit()
-    victim = c.target
-    if victim is None:
-        return
-    _held_and_softened(
-        c, victim, conditions=(Condition.RESTRAINED,), ongoing=(5, DamageType.UNTYPED)
-    )
-    c.note(f"{c.ref}: the cage gives cover and can be cut down (25 hit points, resist 10)")
+    if c.strike():
+        c.hit()
+        caged(c, 5)
 
 
 @power(
@@ -2186,7 +2170,7 @@ def m1970a0(c: Cast) -> None:
     so it is a second roll rather than something `Damage` can hold."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC, detail=c.ref)
+        c.damage("1d6", dtype=DamageType.NECROTIC, detail=c.ref, hit=c.result)
 
 
 @power(
@@ -3444,7 +3428,7 @@ def m3940a0(c: Cast) -> None:
     is a second roll rather than something `Damage` can hold."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref)
+        c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref, hit=c.result)
         c.penalty(AC, 2, until=When.EONT)
 
 
@@ -3473,7 +3457,7 @@ def m3940a1(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref)
+    c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref, hit=c.result)
     burn = c.ongoing(5, DamageType.FIRE, on=victim, until=When.ENCOUNTER)
     if burn is None:
         return
@@ -3826,16 +3810,9 @@ def m4329a0(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=16),
     damage=Damage("2d12", 5, dtype=DamageType.PSYCHIC, kind=LIMITED),
-    dropped=("c.stand_costs(ActionType)",),
 )
 def m4329a1(c: Cast) -> None:
-    """Two recharge sentences, both armed on top of the die the header rolls.
-
-    "Until the end of its next turn the target must take a **standard**
-    action to stand up" is the dropped clause: `c.grant_action` makes an
-    ordinary thing cost *less*, and nothing makes one cost more -- standing
-    is priced in `actions.legal` and there is no modifier on it.
-    """
+    """Two recharge sentences, both armed on top of the die the header rolls."""
     me = c.me
     if c.first:
         _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
@@ -3844,6 +3821,7 @@ def m4329a1(c: Cast) -> None:
         c.hit()
         c.slide(3)
         c.prone()
+        c.stands_as_standard(until=When.EOTNT)
 
 
 @power(
@@ -4699,7 +4677,7 @@ def m5711a2(c: Cast) -> None:
     c.hit()
     victim = c.target
     if victim is not None and c.cursed(victim):
-        c.damage("1d10", dtype=DamageType.PSYCHIC, detail=c.ref)
+        c.damage("1d10", dtype=DamageType.PSYCHIC, detail=c.ref, hit=c.result)
     c.immobilized(until=When.EONT)
 
 

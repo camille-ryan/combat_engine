@@ -1123,7 +1123,7 @@ def m659a2(c: Cast) -> None:
     if c.strike(plus=2 if hard else 0):
         c.hit()
         if hard:
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -1188,7 +1188,7 @@ def m731a0(c: Cast) -> None:
     can read cannot ride along inside an untyped one."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.FIRE)
+        c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

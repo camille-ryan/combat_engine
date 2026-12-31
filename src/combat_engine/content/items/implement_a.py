@@ -165,6 +165,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Companion
 from combat_engine.engine.query import (
     adjacent,
+    saving_from,
     types_in,
     types_of,
 )
@@ -874,16 +875,14 @@ def i1951p1(c: Cast) -> None:
     target=SELF,
 )
 def i1975p1(c: Cast) -> None:
-    """"Against one effect until that effect ends" is one saving throw's
-    worth, which is `once=True`."""
-    c.bonus(
-        "save",
-        c.enhancement,
-        kind="power",
-        on=_pick(c, 5),
-        until=When.ENCOUNTER,
-        once=True,
-    )
+    """"Until that effect ends", so every throw against it, and no throw against another."""
+    borne = [e for a in (c.me, *c.within(5, side="ally"))
+             for e in c.world.effects.of(a) if e.when is When.SAVE_ENDS]
+    against = c.choose(borne, f"{c.ref}: which effect to shake off")
+    if against is None:
+        return
+    c.bonus("save", c.enhancement, kind="power", on=against.owner,
+            until=When.ENCOUNTER, when=saving_from(against))
 
 
 @power(
@@ -2156,7 +2155,7 @@ def i577x1(c: Cast) -> None:
 def i577p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.flat(5, dtype=DamageType.FIRE, on=foe)
+        c.flat(5, dtype=DamageType.FIRE, on=foe, hit=c.trigger)
 
 
 @power(
@@ -2274,7 +2273,9 @@ def i1162x1(c: Cast) -> None:
             return
         if ev.source != c.me or ev.condition not in _HOLDS:
             return
-        c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True)
+        c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER, once=True,
+                  when=lambda ctx, held=ev.condition: held in ctx.get("conditions", ())
+                  and getattr(ctx.get("effect"), "source", None) == c.me)
 
     c.watch(ConditionApplied, held, until=When.ENCOUNTER)
 
@@ -2653,7 +2654,7 @@ def i1656p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    c.damage("1d8", dtype=DamageType.ACID, on=foe)
+    c.damage("1d8", dtype=DamageType.ACID, on=foe, hit=c.trigger)
     c.penalty("attack", 2, on=foe, until=When.EONT)
 
 
@@ -3096,7 +3097,7 @@ def i1832x1(c: Cast) -> None:
         from combat_engine.engine.query import squares as _squares
 
         if _squares(c.world, ev.target) & set(origin):
-            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, in_the_origin, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -3505,7 +3506,7 @@ def i1967p1(c: Cast) -> None:
     ev = c.trigger
     if ev is not None:
         ev.vs = WILL
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         c.bonus(WILL, 4, on=c.me, until=When.EONT)
 
 
@@ -3544,7 +3545,7 @@ def i1970x1(c: Cast) -> None:
 )
 def i1970p1(c: Cast) -> None:
     c.shift(c.int_mod)
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         c.restore_use(c.ref)
 
 
@@ -4189,11 +4190,13 @@ def i2442x1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    out_of_combat=True,
 )
 def i2603x1(c: Cast) -> None:
     """Skill and ability checks, and the line says outright that it is not
-    Strength-based attacks."""
+    Strength-based attacks. What is underfoot is asked as each is rolled."""
+    for what in ("skill:athletics", "ability:str"):
+        c.bonus(what, 2, on=c.me, until=When.ENCOUNTER, kind="item",
+                when=lambda _ctx: c.surface("earth", "stone"))
 
 
 @power(
@@ -4232,7 +4235,7 @@ def i2603p1(c: Cast) -> None:
 def i2621p1(c: Cast) -> None:
     """The augment widens the radius rather than adding a second effect, so
     one loop covers both readings."""
-    radius = 3 if c.points_spent(c.ref) >= 1 else 1
+    radius = 3 if c.augment_with(1) else 1
     for foe in c.within(radius, side="enemy"):
         c.grants_advantage(on=foe, until=When.SAVE_ENDS, to="me")
 
@@ -4476,7 +4479,7 @@ def i2645x1(c: Cast) -> None:
 )
 def i2645p1(c: Cast) -> None:
     n = c.enhancement
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         for d in (AC, FORT, REF, WILL):
             c.bonus(d, n, on=c.me, until=When.SONT)
     else:
@@ -4549,7 +4552,7 @@ def i2759p1(c: Cast) -> None:
     if foe is None or not (c.basic(on=foe) and c.landed):
         return
     if c.marked(on=foe):
-        c.flat(c.roll("1d10"), on=foe)
+        c.flat(c.roll("1d10"), on=foe, hit=c.swing)
 
 
 @power(

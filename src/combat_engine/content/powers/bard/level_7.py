@@ -168,7 +168,7 @@ def p14466(c: Cast) -> None:
     creature the event is about, and on a `Hit` that is the ally who swung."""
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
-        c.damage("1d12", on=foe)
+        c.damage("1d12", on=foe, hit=c.trigger)
 
 
 @power(

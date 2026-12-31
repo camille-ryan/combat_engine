@@ -99,6 +99,7 @@ from combat_engine.content.monsters.level_11.skirmishers_sc import (
 )
 from combat_engine.content.monsters.level_12.controllers_sa import _saves_against_prone
 from combat_engine.content.monsters.level_12.skirmishers import _either_swing
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -128,6 +129,8 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
+    ConditionApplied,
+    ConditionEnded,
     Damage,
     DamageApplied,
     DamageRolled,
@@ -141,6 +144,7 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Moved,
+    Movement,
     MoveStart,
     Powers,
     Ranged,
@@ -382,7 +386,7 @@ def m1102a0(c: Cast) -> None:
     )
     c.hit()
     if already:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
     c.immobilized(until=When.SAVE_ENDS)
 
 
@@ -531,7 +535,6 @@ def m1140a3(c: Cast) -> None:
 _M1593_SWINGS = {"m1593a0": 3, "m1593a1": 2}
 
 _M1593_BLOODIED_ONE = "the m1593's attack bloodied an enemy"
-_M1593_FELL = "the m1593 drops to 0 hit points"
 
 
 @power(
@@ -729,40 +732,9 @@ def m1593a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    trigger=_M1593_FELL,
 )
 def m1593a5(c: Cast) -> None:
-    """It gets back up unless the blow was acid or fire.
-
-    `c.revives_unless` implements nothing -- it records the fact so the AI
-    policy stops writing off a body that is going to stand -- so the body
-    does the work: a `DamageApplied` watch remembers what the last blow was,
-    because `Dropped` says who struck it and not with what, and a `Dropped`
-    watch heals inside that window.
-
-    The printed "on its next turn" is not kept. `Effects.bereave` clears
-    everything a corpse is the source of the instant `Dropped` is announced,
-    so a hold waiting a turn on the dead creature is swept away before it can
-    pay -- healing inside the window is the only moment there is.
-    """
-    me = c.me
-    c.revives_unless(DamageType.ACID, DamageType.FIRE, on=me)
-    last: list[bool] = []
-
-    def struck(ev: DamageApplied) -> None:
-        if ev.target == me and ev.amount > 0:
-            last.append(any(d in (DamageType.ACID, DamageType.FIRE) for d in ev.types()))
-            del last[:-1]
-
-    def fell(ev: Dropped) -> None:
-        if ev.actor != me or (last and last[-1]):
-            return
-        health = c.world.get(me, Health)
-        if health is not None and health.hp < 10:
-            c.heal(10 - max(0, health.hp), on=me)
-
-    c.watch(DamageApplied, struck, until=When.ENCOUNTER, on=me, label=f"{c.ref} blow")
-    c.watch(Dropped, fell, until=When.ENCOUNTER, on=me, label=c.ref)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -967,7 +939,7 @@ def m1908a2(c: Cast) -> None:
     whole blow."""
     if c.strike():
         c.hit()
-        c.damage("1d12", dtype=DamageType.NECROTIC)
+        c.damage("1d12", dtype=DamageType.NECROTIC, hit=c.result)
     else:
         c.hit(half=True)
         c.half_damage("1d12", dtype=DamageType.NECROTIC)
@@ -1410,7 +1382,7 @@ def m2257a0(c: Cast) -> None:
     if not swing:
         return
     c.hit()
-    c.damage("1d6", dtype=DamageType.PSYCHIC)
+    c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
     if swing.advantage:
         c.shift(3)
 
@@ -1431,7 +1403,7 @@ def m2257a1(c: Cast) -> None:
     with c.either_side("shift 3 squares", lambda: c.shift(3), early=False):
         if c.strike():
             c.hit()
-            c.damage("1d6", dtype=DamageType.PSYCHIC)
+            c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
             c.dazed(until=When.EONT)
 
 
@@ -2671,7 +2643,7 @@ def m3936a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d12"))
+        c.flat(c.roll("1d12"), hit=c.result)
 
 
 @power(
@@ -3121,7 +3093,7 @@ def m4356a0(c: Cast) -> None:
     if not swing:
         return
     c.hit()
-    c.damage("1d6", 3, dtype=DamageType.FIRE)
+    c.damage("1d6", 3, dtype=DamageType.FIRE, hit=c.result)
     if not swing.advantage:
         c.prone(held=When.EONT)
 
@@ -3169,7 +3141,7 @@ def m4356a2(c: Cast) -> None:
     if not swing:
         return
     c.hit()
-    c.damage("2d6", 3, dtype=DamageType.FIRE)
+    c.damage("2d6", 3, dtype=DamageType.FIRE, hit=c.result)
     if not swing.advantage:
         c.prone()
 
@@ -4644,12 +4616,31 @@ def m6610a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.slowed(mode=)",),
 )
 def m6610a1(c: Cast) -> None:
-    """The whole row narrows a condition to one way of moving. Being slowed
-    caps a creature's speed outright and there is no per-mode form of it, so
-    there is nothing here that half-lands."""
+    """The same line as `m6609a1`: walking is not slowed, flying is. `c.waive` lifts the
+    cap off its speed, and the fly mode is capped here while it lasts."""
+    me = c.me
+    saved: dict[str, int] = {}
+    c.waive(Condition.SLOWED, "speed_cap", on=me, until=When.ENCOUNTER)
+
+    def slowed_on(ev: ConditionApplied) -> None:
+        if ev.target != me or ev.condition is not Condition.SLOWED or "fly" in saved:
+            return
+        moves = c.world.get(me, Movement)
+        if moves is not None and "fly" in moves.modes:
+            saved["fly"] = moves.modes["fly"]
+            moves.modes["fly"] = min(moves.modes["fly"], 2)
+
+    def slowed_off(ev: ConditionEnded) -> None:
+        if ev.target != me or ev.condition is not Condition.SLOWED or "fly" not in saved:
+            return
+        moves = c.world.get(me, Movement)
+        if moves is not None:
+            moves.modes["fly"] = saved.pop("fly")
+
+    c.watch(ConditionApplied, slowed_on, until=When.ENCOUNTER, on=me, label=f"{c.ref} on")
+    c.watch(ConditionEnded, slowed_off, until=When.ENCOUNTER, on=me, label=f"{c.ref} off")
 
 
 @power(

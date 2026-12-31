@@ -81,6 +81,7 @@ from combat_engine.content.monsters.level_09.brutes import _put_beside, _volley
 from combat_engine.content.monsters.level_11.skirmishers import _release_earlier
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
 from combat_engine.content.monsters.opening import hides_at_the_start
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -254,7 +255,7 @@ def m115829a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.marked():
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -562,34 +563,7 @@ def m1589a5(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1589a6(c: Cast) -> None:
-    """It gets back up unless acid or fire put it down.
-
-    `c.revives_unless` implements nothing -- it is the declaration that stops
-    the AI policy writing the body off -- so the watches below are what
-    actually stand it up. `Dropped` says who struck the blow and not what
-    with, so the type is taken off the `DamageApplied` immediately before it.
-    The rise is taken in the same window rather than deferred to a move
-    action on its next turn: nothing owes a body an action, and a body that
-    waits a round has already been written off.
-    """
-    me = c.me
-    c.revives_unless(DamageType.ACID, DamageType.FIRE, on=me)
-    last: dict[str, bool] = {"finished": False}
-    risen: dict[str, int] = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            kinds = ev.types()
-            last["finished"] = DamageType.ACID in kinds or DamageType.FIRE in kinds
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["finished"] or risen["count"]:
-            return
-        risen["count"] += 1
-        c.reanimate(on=me, hp=10)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -1615,9 +1589,9 @@ def m2640a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d10", dtype=DamageType.PSYCHIC)
+    c.damage("1d10", dtype=DamageType.PSYCHIC, hit=c.result)
     if c.is_(Condition.IMMOBILIZED):
-        c.damage("2d10", dtype=DamageType.PSYCHIC)
+        c.damage("2d10", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -1765,7 +1739,7 @@ def m2643a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d6"))
+            c.flat(c.roll("1d6"), hit=c.result)
         c.slowed(until=When.EONT)
 
 
@@ -1873,9 +1847,9 @@ def m2654a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d10", dtype=DamageType.PSYCHIC)
+    c.damage("1d10", dtype=DamageType.PSYCHIC, hit=c.result)
     if c.is_(Condition.IMMOBILIZED):
-        c.damage("2d10", dtype=DamageType.PSYCHIC)
+        c.damage("2d10", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -2174,7 +2148,7 @@ def m4167a0(c: Cast) -> None:
     is rolled beside it, because a `Damage` holds one type."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.ACID)
+        c.damage("2d6", dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -2327,7 +2301,7 @@ def m4463a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("4d8"))
+            c.flat(c.roll("4d8"), hit=c.result)
         c.mark(until=When.EONT)
 
 
@@ -2341,33 +2315,22 @@ def m4463a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=18),
     damage=Damage("2d8", 5),
-    dropped=("c.restrict_shift()",),
 )
 def m4463a1(c: Cast) -> None:
-    """A mark that lasts until the target gets away from it.
-
-    The duration is not one `When` can say -- "until it ends its turn in a
-    square that is not adjacent" -- so the mark is laid for the encounter
-    and a `TurnEnd` watch takes it off at exactly the printed moment.
-
-    Dropped: nothing restricts *where* a shift may end. `c.cannot_shift`
-    forbids the step outright, which is a different and harsher sentence,
-    and would keep the target beside the m4463 rather than letting it leave
-    the only way the card allows.
-    """
+    """A mark that lasts until the target ends a turn away from it."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    held = c.mark(until=When.ENCOUNTER, on=victim)
-    if held is None:
-        return
+    held = [c.mark(until=When.ENCOUNTER, on=victim),
+            c.shifts_only_beside(on=victim, until=When.ENCOUNTER)]
 
     def away(ev: TurnEnd) -> None:
-        if ev.ghost or ev.actor != victim:
+        if ev.ghost or ev.actor != victim or c.adjacent(victim):
             return
-        if not c.adjacent(victim):
-            c.world.effects.end(held, "it got clear")
+        for eff in held:
+            if eff is not None and not eff.ended:
+                c.world.effects.end(eff, "it got clear")
 
     c.watch(TurnEnd, away, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} clear")
 
@@ -2699,7 +2662,7 @@ def m4610a0(c: Cast) -> None:
     )
     c.hit()
     if already:
-        c.damage("1d8")
+        c.damage("1d8", hit=c.result)
     c.immobilized(until=When.SAVE_ENDS)
 
 
@@ -2961,8 +2924,8 @@ def m5213a2(c: Cast) -> None:
     """The mark is an Effect line, so it lands whether or not the blow did.
     The cold is a second printed packet beside the header's."""
     if c.strike():
-        c.hit()
-        c.damage("1d8", dtype=DamageType.COLD)
+        c.hit(also=[DamageType.COLD])
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
     c.mark(until=When.EONT)
 
 
@@ -3287,7 +3250,7 @@ def m5465a2(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.FIRE)
+        c.flat(5, dtype=DamageType.FIRE, hit=c.result)
 
     def swung(ev: AttackDeclared) -> None:
         if ev.attacker != victim:
@@ -3779,7 +3742,7 @@ def m5903a1(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.flat(10, dtype=DamageType.COLD)
+    c.flat(10, dtype=DamageType.COLD, hit=c.result)
     c.condition(Condition.SLOWED, Condition.CANNOT_SHIFT, until=When.EONT)
 
 

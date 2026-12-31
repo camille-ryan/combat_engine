@@ -81,6 +81,8 @@ from combat_engine.content.monsters.level_11.lurkers import _extra_against_the_u
 from combat_engine.content.monsters.level_13.artillery import EVERY_DEFENCE
 from combat_engine.content.monsters.level_13.soldiers import _burn_and_hold
 from combat_engine.content.monsters.payback import pay_back
+from combat_engine.content.monsters.rising import gets_back_up
+from combat_engine.content.monsters.thrown import thrown_down
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -112,7 +114,6 @@ from combat_engine.engine import (
     DamageApplied,
     DamageType,
     Defences,
-    Dropped,
     Effect,
     Health,
     Hit,
@@ -132,10 +133,11 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
+from combat_engine.engine.events import ObjectTaken
 from combat_engine.engine.grid import neighbours
 from combat_engine.engine.monster_math import LIMITED, MINION
 from combat_engine.engine.query import alive, distance_between, scenery, squares, team
-from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
+from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me, took_back
 
 #: The three kinds of movement somebody else makes happen. "Willingly moves"
 #: is every other kind, which is what `Forced` spells its steps with.
@@ -570,7 +572,7 @@ def m2651a0(c: Cast) -> None:
     holds the untyped blow and the die of psychic is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.PSYCHIC)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -667,7 +669,7 @@ def m2715a0(c: Cast) -> None:
     so the trait is not paid twice."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.COLD)
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
         c.slide(1)
 
 
@@ -965,20 +967,19 @@ def m4126a0(c: Cast) -> None:
 @power(
     "m4126a1",
     level=13,
-    usage=AT_WILL,
+    usage=Usage.RECHARGE,
+    recharge=0,
     action=STANDARD,
     reach=Ranged(3, long=6),
     target=ONE_CREATURE,
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=20),
     damage=Damage("2d8", 6),
-    dropped=("c.retrieve()",),
+    recharge_when=Trigger(ObjectTaken, took_back("m4126a1"), "m4126 retrieves it"),
 )
 def m4126a1(c: Cast) -> None:
-    """The printed Effect names a row belonging to another stat block and is plainly about
-    this one; having to pick the thrown weapon up again is the dropped half, because a
-    stat block carries no gear, nothing lands on the ground and `c.forbid` would need a
-    duration the card does not print."""
+    """Thrown, it lies where its target stood until it is picked up again, hit or miss."""
+    thrown_down(c)
     if c.strike():
         c.hit()
 
@@ -1829,7 +1830,7 @@ def m6057a4(c: Cast) -> None:
     which is the same blow either way."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("1d10", on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)
 
 
 # ==========================================================================
@@ -1943,49 +1944,30 @@ def m6120a4(c: Cast) -> None:
         c.no_healing(until=When.SAVE_ENDS)
 
 
-_M6120_FELLED = "it drops to 0 hit points"
 
 
 @power(
     "m6120a5",
     level=13,
     usage=ENCOUNTER,
-    action=FREE,
+    action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    trigger=_M6120_FELLED,
-    on=Trigger(Dropped, about_me, _M6120_FELLED),
 )
 def m6120a5(c: Cast) -> None:
-    """Off the board and then back on it whole.
+    """What others laid on her ends. Her own traits do not: they are what she is."""
+    def leave() -> None:
+        for eff in list(c.world.effects.of(c.me)):
+            if eff.source != c.me:
+                c.world.effects.end(eff, "she is gone")
 
-    The return is paid by `c.reanimate` and not by `c.heal`: the creature is
-    already down, and a heal cannot give a corpse a square again. The hit
-    points it comes back with are its printed maximum, which is a column, so
-    they are read rather than written.
+    def returns() -> None:
+        c.teleport(5, who=c.me)
+        c.restore_use("m6120a4", on=c.me)
 
-    "All effects on her end" is run before the removal, so the removal is not
-    one of the effects it ends. The relocation waits for the turn the card
-    waits for.
-    """
-    me = c.me
-    health = c.world.get(me, Health)
-    whole = health.max_hp if health is not None else 1
-    for eff in list(c.world.effects.of(me)):
-        c.world.effects.end(eff, "she is gone")
-    c.condition(Condition.REMOVED, until=When.SONT, on=me)
-
-    def returns(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost:
-            return
-        if not alive(c.world, me):
-            c.reanimate(on=me, hp=whole, until=When.ENCOUNTER)
-        else:
-            c.heal(whole, on=me)
-        c.teleport(5, who=me)
-        c.restore_use("m6120a4", on=me)
-
-    c.watch(TurnStart, returns, until=When.SONT, on=me, once=True, label=c.ref)
+    health = c.world.get(c.me, Health)
+    gets_back_up(c, health.max_hp if health is not None else 1, times=1, gone=True,
+                 falls=leave, returns=returns)
 
 
 # ==========================================================================

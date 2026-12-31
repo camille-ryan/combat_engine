@@ -54,6 +54,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
+from combat_engine.content.features.warlock import shadowed
 from combat_engine.content.monsters.level_11.skirmishers_sc import _through_them
 from combat_engine.content.powers.avenger.oath import oath_target
 from combat_engine.content.powers.druid.forms import in_beast_form
@@ -86,7 +87,6 @@ from combat_engine.engine import (
     Attack,
     AttackDeclared,
     AttackRolled,
-    Augment,
     Cast,
     CloseBurst,
     Condition,
@@ -140,9 +140,9 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Defences
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import Bloodied, Event, ForcedMove
-from combat_engine.engine.grid import spread
+from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import stand as get_up
-from combat_engine.engine.query import types_of
+from combat_engine.engine.query import squares, types_of
 from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.zones import Zone
 
@@ -796,7 +796,7 @@ def i1198x1(c: Cast) -> None:
 def i1198p1(c: Cast) -> None:
     """Augment 1 buys half your speed instead of the printed square."""
     c.cure(Condition.IMMOBILIZED, on=c.me)
-    c.shift(c.speed_of() // 2 if c.spend_points(1) else 1)
+    c.shift(c.speed_of() // 2 if c.augment_with(1) else 1)
 
 
 @power("i1212p1", level=2, cls=ITEM, usage=DAILY, action=FREE,
@@ -819,7 +819,7 @@ def i1212p1(c: Cast) -> None:
        keywords=[Keyword.AUGMENTABLE])
 def i1423p1(c: Cast) -> None:
     c.conceal(on=c.me, until=When.EONT)
-    if c.spend_points(1):
+    if c.augment_with(1):
         c.restore_use(c.ref)
 
 
@@ -1359,7 +1359,7 @@ def i1055p1(c: Cast) -> None:
     that was hit is the whole of the effect and only that event says
     which. Augment 1 raises the bonus to +5."""
     hit = getattr(c.trigger, "vs", AC)
-    c.bonus(hit, 5 if c.spend_points(1) else 2, on=c.me, until=When.SONT)
+    c.bonus(hit, 5 if c.augment_with(1) else 2, on=c.me, until=When.SONT)
 
 
 @power("i1061p1", level=3, cls=ITEM, usage=DAILY, action=ActionType.NONE,
@@ -1469,7 +1469,7 @@ def i1558p1(c: Cast) -> None:
 def i1654p1(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:
-        c.damage("1d10" if c.spend_points(2) else "1d6", on=foe)
+        c.damage("1d10" if c.augment_with(2) else "1d6", on=foe)
 
 
 @power("i1727p1", level=3, cls=ITEM, usage=DAILY, action=INTERRUPT,
@@ -1643,7 +1643,7 @@ def i2460p1(c: Cast) -> None:
     hold ends itself when it reaches nothing."""
     _erode(
         c,
-        c.bonus(AC, 4 if c.spend_points(1) else 2, on=c.me,
+        c.bonus(AC, 4 if c.augment_with(1) else 2, on=c.me,
                 until=When.ENCOUNTER),
         AttackDeclared,
         _enemy_attacks_me,
@@ -1731,7 +1731,7 @@ def i2870p1(c: Cast) -> None:
     """"Against enemies more than 2 squares away" is a gate on the
     attacker, which the attack context does carry."""
     c.conceal(
-        on=c.me, until=When.EONT, total=bool(c.spend_points(1)),
+        on=c.me, until=When.EONT, total=bool(c.augment_with(1)),
         when=lambda ctx: ctx.get("attacker") is not None
         and c.distance(to=ctx["attacker"]) > 2,
     )
@@ -2069,7 +2069,7 @@ def i1175x1(c: Cast) -> None:
        keywords=[Keyword.AUGMENTABLE])
 def i1175p1(c: Cast) -> None:
     c.insubstantial(on=c.me, until=When.EONT)
-    if c.spend_points(1):
+    if c.augment_with(1):
         c.phasing(on=c.me, until=When.EONT)
 
 
@@ -2096,7 +2096,7 @@ def i1181p1(c: Cast) -> None:
        on=Trigger(PowerUsed, _my_power_with(Keyword.PSYCHIC, other_than="i1258p1"),
                   "you use a psychic power"))
 def i1258p1(c: Cast) -> None:
-    spent = c.spend_points(4) or c.spend_points(2)
+    spent = c.augment_with(4, 2)
     dice = "3d6" if spent >= 4 else "2d6" if spent >= 2 else "1d6"
     for who in c.within(1):
         if who == c.me:
@@ -2113,7 +2113,7 @@ def i1258p1(c: Cast) -> None:
 def i1324p1(c: Cast) -> None:
     """`EffectApplied` rather than `ConditionApplied`: a hold that carries
     only ongoing damage imposes no condition and would never announce."""
-    c.save(on=c.me, bonus=c.enhancement if c.spend_points(1) else 0)
+    c.save(on=c.me, bonus=c.enhancement if c.augment_with(1) else 0)
 
 
 @power("i1352x1", level=4, cls=ITEM, action=ActionType.NONE,
@@ -2224,7 +2224,7 @@ def i1392p1(c: Cast) -> None:
        on=Trigger(SurgeSpent, about_me, "you spend a healing surge"),
        keywords=[Keyword.AUGMENTABLE])
 def i1674p1(c: Cast) -> None:
-    times = 3 if c.spend_points(1) else 2
+    times = 3 if c.augment_with(1) else 2
     for mate in c.within(1, side="ally"):
         c.temp_hp(times * c.enhancement, on=mate)
 
@@ -2375,18 +2375,15 @@ def i2046x1(c: Cast) -> None:
 
 
 @power("i2046p1", level=4, cls=ITEM, usage=DAILY, action=REACTION,
-       reach=CloseBurst(1), target=EACH_ENEMY, keywords=[Keyword.PSYCHIC, Keyword.AUGMENTABLE],
+       reach=CloseBurst(1), target=NO_TARGET, keywords=[Keyword.PSYCHIC, Keyword.AUGMENTABLE],
        trigger="an enemy attack hits your Will",
-       on=Trigger(AttackRolled, _hit_my_will, "an attack hits your Will"),
-       augments=(Augment(1, reach=CloseBurst(2)),))
+       on=Trigger(AttackRolled, _hit_my_will, "an attack hits your Will"))
 def i2046p1(c: Cast) -> None:
-    """**Re-pointed, and written in the header.** `c.augment_area()` named a
-    body verb for something that is declared data: `Augment` carries
-    `reach`, and `dsl.reach_of(branch, augment)` is what the aiming asks,
-    so the wider burst is in place *before* targets are chosen rather than
-    a step too late. `battlemind/level_7.py` already widens one this way."""
-    c.flat(3 + c.enhancement, dtype=DamageType.PSYCHIC)
-    c.penalty("attack", 2, until=When.EONT, when=_against(c.me))
+    """The burst is taken in the body: a row that waits for a trigger is never offered
+    the augments in its header. #2699."""
+    for foe in c.within(2 if c.augment_with(1) else 1, side="enemy"):
+        c.flat(3 + c.enhancement, dtype=DamageType.PSYCHIC, on=foe)
+        c.penalty("attack", 2, on=foe, until=When.EONT, when=_against(c.me))
 
 
 @power("i2088p1", level=4, cls=ITEM, usage=AT_WILL, action=STANDARD,
@@ -2780,7 +2777,7 @@ def i530p1(c: Cast) -> None:
         return
     c.end_effect(on=c.me, against="i530x1")
     c.resist(5, kind, until=When.ENCOUNTER)
-    if c.spend_points(1):
+    if c.augment_with(1):
         c.resist(5, kind, until=When.EONT)
 
 
@@ -3007,7 +3004,7 @@ def i2124p1(c: Cast) -> None:
        on=Trigger(DamageApplied, targets_me, "you take damage"),
        keywords=[Keyword.AUGMENTABLE])
 def i2445p1(c: Cast) -> None:
-    if c.spend_points(1):
+    if c.augment_with(1):
         c.conceal(on=c.me, until=When.EONT, total=True)
         mate = c.whom(c.within(3, side="ally"), "who else is hidden", to="guard")
         if mate is not None:
@@ -3954,7 +3951,7 @@ def i689x1(c: Cast) -> None:
        on=Trigger(Miss, targets_me, "an enemy misses you"))
 def i689p1(c: Cast) -> None:
     c.teleport(2 + c.enhancement)
-    if c.spend_points(1):
+    if not c.points_spent(c.ref) and c.augment_with(1):
         c.restore_use(c.ref)
 
 
@@ -4338,28 +4335,19 @@ def i1729x1(c: Cast) -> None:
 @power("i2444x1", level=10, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i2444x1(c: Cast) -> None:
-    """The gate was thought unsayable and is not. `c.conceal` is
-    `c.bonus`, so the concealment `cf:warlock-f3` grants is a hold wearing
-    that feature's ref as its label -- which is what tells it from
-    concealment out of a spell, a zone or the dark. The modifier itself
-    records no source; the hold that carries it does.
-
-    Laid on `AttackDeclared` rather than as a standing relation because
+    """Laid on `AttackDeclared` rather than as a standing relation because
     both halves come and go within a turn and `c.grants_advantage` takes
     no `when=`. `once=True`, so the grant is spent on the attack that
     asked for it."""
 
-    def shadowed(ev: AttackDeclared) -> None:
+    def dared(ev: AttackDeclared) -> None:
         if ev.attacker != c.me or not c.cursed(ev.target):
             return
-        if not any(
-            e.label.startswith("cf:warlock-f3") and not e.ended
-            for e in c.world.effects.of(c.me)
-        ):
+        if not shadowed(c.world, c.me):
             return
         c.grants_advantage(on=ev.target, to=c.me, until=When.EONT, once=True)
 
-    c.watch(AttackDeclared, shadowed, until=When.ENCOUNTER, on=c.me,
+    c.watch(AttackDeclared, dared, until=When.ENCOUNTER, on=c.me,
             window=Window.BEFORE)
 
 
@@ -4465,12 +4453,13 @@ def i3484p1(c: Cast) -> None:
        trigger="an enemy hits you",
        on=Trigger(Hit, targets_me, "an enemy hits you"))
 def i550p1(c: Cast) -> None:
-    """The augment moves the neighbours too, and `share=True` is what
-    carries them along."""
-    if c.spend_points(1):
-        c.teleport(5, share=True)
+    beside = [ally for ally in c.allies() if c.adjacent(ally)]
+    along = c.augment_with(1) > 0
+    if not c.teleport(5) or not along:
         return
-    c.teleport(5)
+    for ally in beside:
+        c.teleport(10, who=ally, into=lambda sq: min(
+            distance(sq, mine) for mine in squares(c.world, c.me)) == 1)
 
 
 @power("i962x1", level=10, cls=ITEM, action=ActionType.NONE,

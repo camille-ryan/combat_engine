@@ -577,7 +577,7 @@ def p1758(c: Cast) -> None:
             # "If you roll a natural 15 or higher when using this exploit
             # against an undead enemy, your attack deals extra damage
             # equal to your Strength modifier."
-            c.flat(c.str_mod, on=c.target)
+            c.flat(c.str_mod, on=c.target, hit=c.result)
     c.damage(c.w(2 if c.level >= 21 else 1))
 
     # **The gear read sits INSIDE the branch, and that is not tidiness.**
@@ -612,7 +612,7 @@ def p1758(c: Cast) -> None:
             gear = c.world.get(c.me, Gear)
             weapon = gear.main if gear is not None else None
             if weapon is not None:
-                c.flat(weapon.proficiency, on=c.target)
+                c.flat(weapon.proficiency, on=c.target, hit=c.result)
     elif arena == "f985" and c.wielding("shield"):
         with c.credit("f985"):
             c.bonus(AC, 1, on=c.me, until=When.EONT, kind="feat")
@@ -623,7 +623,7 @@ def p1758(c: Cast) -> None:
             # `c.target`, and reads the bus log rather than a remembered
             # set -- which is why this branch can live here at all. See the
             # docstring.
-            c.flat(c.wis_mod, on=c.target)
+            c.flat(c.wis_mod, on=c.target, hit=c.result)
 
 
 def _has_shield(world: object, eid: int) -> bool:

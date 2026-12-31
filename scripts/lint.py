@@ -780,7 +780,7 @@ _CONTEXT_OF = {
 #: *not* present in the context the gate actually got (#380), which is the
 #: exact miss this check exists to prevent, happening to the check itself.
 _GATE_CONTEXT = {
-    "resist": "damage",
+    "resist": "resist",
     # **Added in the same commit as the verbs.** #747 gave
     # `c.insubstantial` and `c.no_miss_damage` a `when=`, and a verb with
     # a gate that is not listed here is outside this check entirely -- the
@@ -877,6 +877,8 @@ def _context_keys(which: str = "") -> frozenset[str]:
     homes = {
         "attack": ("resolve.py",),
         "damage": ("resolve.py",),
+        # The damage one and what `resist_ctx` adds to it.
+        "resist": ("resolve.py",),
         "save": ("cast.py", "durations.py"),
         # `query.has_combat_advantage`'s `ca_ctx`. `#1245`.
         "advantage": ("query.py",),
@@ -944,6 +946,8 @@ def _context_keys(which: str = "") -> frozenset[str]:
             # attack one; narrowing by name is what lets a `when=` on a
             # damage bonus be checked against the smaller set.
             if which == "damage" and target != "dmg_ctx":
+                continue
+            if which == "resist" and target not in ("dmg_ctx", "resist_ctx"):
                 continue
             if which == "attack" and target == "dmg_ctx":
                 continue

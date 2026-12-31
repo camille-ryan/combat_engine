@@ -533,7 +533,7 @@ def p6989(c: Cast) -> None:
         return
     if c.strike():
         c.damage(c.w(1), c.wis_mod)
-        c.damage("1d10", dtype=DamageType.THUNDER)
+        c.damage("1d10", dtype=DamageType.THUNDER, hit=c.result)
     else:
         c.half_damage(c.w(1), c.wis_mod)
         c.half_damage("1d10", dtype=DamageType.THUNDER)

@@ -23,7 +23,7 @@ The 27 `Condition` members and the states next to them. Every writer takes a dur
   - "On a save, you don't fall prone" -- the edge save's consequence.
 - `c.one_action_only(self, *, until: 'When' = <When.EONT: "end of source's next turn">, on: 'int | None' = None) -> 'Effect | None'`
   - *"...can take only a single standard action on its turn."*
-- `c.prone(self, *, on: 'int | None' = None, held: 'When | None' = None) -> 'Effect | None'`
+- `c.prone(self, *, on: 'int | None' = None, held: 'When | None' = None, dc: 'int' = 0) -> 'Effect | None'`
   - Knocked prone. It lasts until the creature stands up, not until a
 - `c.sides_with_nobody(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - "You treat all allies as enemies." -- the side, not a filter.

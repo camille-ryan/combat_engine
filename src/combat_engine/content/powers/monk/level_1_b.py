@@ -299,7 +299,7 @@ def p7449(c: Cast) -> None:
     if c.strike():
         c.damage("1d10", c.dex_mod)
         if owed:
-            c.flat(c.wis_mod)
+            c.flat(c.wis_mod, hit=c.result)
 
 
 @power(
@@ -375,7 +375,7 @@ def p7454(c: Cast) -> None:
     if c.strike():
         c.damage("2d10", c.dex_mod)
         if untouched:
-            c.flat(c.roll("1d10"))
+            c.damage("1d10", hit=c.result)
 
 
 @power(

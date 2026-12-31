@@ -815,7 +815,7 @@ def p12380(c: Cast) -> None:
         return
     c.damage("2d8", c.attack_mod, dtype=DamageType.PSYCHIC)
     if getattr(c.result, "critical", False):
-        c.flat(10, dtype=DamageType.PSYCHIC)
+        c.flat(10, dtype=DamageType.PSYCHIC, hit=c.result)
         c.dazed(until=When.EONT)
 
 
@@ -2457,7 +2457,7 @@ def p16695(c: Cast) -> None:
         return
     c.use_power(ref, on=c.target)
     if c.landed:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.swing)
     else:
         c.damage("1d6", on=c.me)
 

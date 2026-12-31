@@ -431,31 +431,15 @@ def m1153a6(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("resolve.ctx(from_attack=)",),
 )
 def m115743a0(c: Cast) -> None:
-    """Ten points off anything thrown from a distance.
-
-    A flat `Defences.resist` entry has nowhere to hang the distance, so the
-    gated form is used: `c.resist(when=)` lays a modifier that
-    `resolve.deal_damage` reads after the flat ones. The dealer comes off that
-    gate's `source`, and the distance is measured where it stands when the
-    blow lands, which is the only position anything records.
-
-    "From **attacks**" is the dropped half. The gated-resist reader builds its
-    own smaller context -- `source`, `power`, `dtype`, `dtypes`,
-    `opportunity`, `charge` -- and `from_attack` is not in it, so asking for
-    it is silently false and shrugs off nothing at all. Without it a burn or a
-    tick of ongoing damage whose owner happens to be standing five squares off
-    is resisted too, which is a little stronger than print.
-    """
+    """Asked as the blow lands, of where whoever dealt it stands then."""
     me = c.me
 
     def from_afar(ctx: dict[str, Any]) -> bool:
         source = ctx.get("source")
-        if source is None or source < 0 or source == me:
-            return False
-        return distance_between(c.world, source, me) >= 5
+        return (bool(ctx.get("by_attack")) and source is not None and source >= 0
+                and source != me and distance_between(c.world, source, me) >= 5)
 
     c.resist(10, until=When.ENCOUNTER, on=me, when=from_afar)
 
@@ -738,29 +722,23 @@ def m1829a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("resolve.prone_penalty",),
 )
 def m1829a4(c: Cast) -> None:
-    """An extra die against whatever m1829a2 is holding down.
-
-    A gated modifier rather than a hold put on and taken off as victims come
-    and go: the gate is asked as the damage is dealt, which is the moment the
-    printed sentence is measured. `c.suffering` names everyone carrying an
-    effect this creature applied under that row's label.
-
-    The waiver half is dropped. `conditions.Rules` gives prone `grants_ca`
-    and an attack penalty of its own and nothing that penalises *shooting* a
-    prone creature, so there is no penalty here to waive.
-    """
+    """Whoever is caught in m1829a2's net. A creature lying down has +2 to its defences
+    against a shot from afar, so +2 on the roll takes that away."""
     me = c.me
 
     def tangled(ctx: dict[str, Any]) -> bool:
         victim = ctx.get("target")
         return victim is not None and victim in c.suffering("m1829a2")
 
-    c.bonus(
-        "damage", 0, dice="1d6", until=When.ENCOUNTER, on=me, kind="untyped", when=tangled
-    )
+    def shot_while_down(ctx: dict[str, Any]) -> bool:
+        return (tangled(ctx) and ctx.get("reach") == "ranged"
+                and c.is_(Condition.PRONE, on=ctx["target"])
+                and not c.adjacent(ctx["target"]))
+
+    c.bonus("damage", 0, dice="1d6", until=When.ENCOUNTER, on=me, kind="untyped", when=tangled)
+    c.bonus("attack", 2, until=When.ENCOUNTER, on=me, kind="untyped", when=shot_while_down)
 
 
 @power(
@@ -1212,7 +1190,7 @@ def m4143a0(c: Cast) -> None:
     target's fire resistance on its own."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -1927,7 +1905,7 @@ def m899a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d6"))
+            c.flat(c.roll("2d6"), hit=c.result)
 
 
 @power(

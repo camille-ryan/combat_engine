@@ -511,7 +511,7 @@ def m4981a2(c: Cast) -> None:
     Effect line, so a miss exposes too."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.NECROTIC)
+        c.damage("2d6", dtype=DamageType.NECROTIC, hit=c.result)
     if c.bloodied():
         c.expose("x5_41")
 

@@ -86,12 +86,14 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
+    ConditionEnded,
     Damage,
     DamageType,
     Effect,
     Health,
     Keyword,
     Melee,
+    Powers,
     Ranged,
     Relation,
     Target,
@@ -119,7 +121,14 @@ from combat_engine.engine.events import (
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import alive, distance_between, moving_as
+from combat_engine.engine.query import (
+    adjacent,
+    alive,
+    allies,
+    distance_between,
+    enemies,
+    moving_as,
+)
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -1496,13 +1505,30 @@ def m4632a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("events.Stood",),
 )
 def m5079a0(c: Cast) -> None:
-    """Getting up off the floor is announced as a `Note` and nothing else --
-    `actions.perform` ends the hold and writes a line in the log -- so there is
-    no moment at which this row could reach for `c.provoke`. The two-of-us
-    half is askable and the trigger is not, which leaves nothing to arm."""
+    """Every one of them carries the line, so the first of those standing beside it
+    speaks for all and the attacks are not given twice.
+
+    Standing up ends the prone hold with `why="stood up"`."""
+    me, ref = c.me, c.ref
+
+    def stood(ev: ConditionEnded) -> None:
+        foe = ev.target
+        if ev.condition is not Condition.PRONE or ev.why != "stood up":
+            return
+        if foe not in enemies(c.world, me):
+            return
+        beside = [who for who in (me, *allies(c.world, me))
+                  if alive(c.world, who) and adjacent(c.world, who, foe)]
+        pack = [who for who in beside
+                if (known := c.world.get(who, Powers)) is not None and ref in known.all]
+        if len(pack) < 2 or min(pack) != me:
+            return
+        for who in beside:
+            c.provoke(who, on=foe)
+
+    c.watch(ConditionEnded, stood, until=When.ENCOUNTER, on=me, label=ref)
 
 
 @power(
@@ -1784,7 +1810,7 @@ def m5952a1(c: Cast) -> None:
     header's expression: the two are resisted separately."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -2754,7 +2780,7 @@ def m6627a4(c: Cast) -> None:
 def m816a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

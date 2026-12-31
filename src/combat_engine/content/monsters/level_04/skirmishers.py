@@ -75,7 +75,6 @@ from combat_engine.engine import (
     DamageType,
     Effect,
     Health,
-    Initiative,
     Keyword,
     Melee,
     Movement,
@@ -183,7 +182,7 @@ def _charge_rider(c: Cast, dice: str, *, prone: bool = False) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not getattr(ev, "charge", False):
             return
-        c.damage(dice, on=ev.target, detail=ref)
+        c.damage(dice, on=ev.target, detail=ref, hit=ev)
         if prone:
             c.prone(on=ev.target)
 
@@ -1623,32 +1622,19 @@ def m491a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m491a2(c: Cast) -> None:
-    """A solo acting twice a round: a second slot in the initiative order.
+    """At 10 above its own count it charges or bites, and that is all: not a second turn,
+    which this was. #2738."""
 
-    The printed line gives it a free action at that count rather than a
-    whole turn, and there is no way to hand out a turn with one action in
-    it; `c.extra_turn` is what the engine has for a creature that acts
-    again, and the slot is where the card puts it.
+    def act() -> None:
+        near = [f for f in c.enemies() if c.distance(f) <= c.reach("m491a4")]
+        ways = (["m491a4"] if near else []) + (["charge"] if c.chargeable(c.me) else [])
+        way = c.choose(ways, f"{c.ref}: bite or charge") if ways else None
+        if way == "charge":
+            c.charge_one()
+        elif way:
+            c.use_power(way, spend=False)
 
-    The second sentence is answered on the turn boundary rather than only on
-    that slot, because nothing tells the two slots apart: if it cannot act
-    for being stunned or dominated, the thing stopping it ends instead. That
-    is a round early on its ordinary turn, and m491a3 would have ended them
-    at the close of that turn anyway.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=init.rolled + 10)
-
-    def instead(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost:
-            return
-        for effect in list(c.world.effects.of(me)):
-            if set(effect.conditions) & {Condition.STUNNED, Condition.DOMINATED}:
-                c.world.effects.end(effect, "m491a2")
-
-    c.watch(TurnStart, instead, until=When.ENCOUNTER, on=me, label="m491a2")
+    c.acts_at(10, act)
 
 
 @power(

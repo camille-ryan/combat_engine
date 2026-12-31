@@ -1953,7 +1953,7 @@ def p16441(c: Cast) -> None:
 def p16562(c: Cast) -> None:
     """A bare `"skill"` modifier is the one `skills.check` adds to every
     skill, which is what "skill checks" with no list printed means."""
-    c.flat(5, on=c.trigger.target)
+    c.flat(5, on=c.trigger.target, hit=c.trigger)
     c.bonus("attack", 2, kind="power", on=c.me, until=When.EONT)
     c.bonus("skill", 2, kind="power", on=c.me, until=When.EONT)
 

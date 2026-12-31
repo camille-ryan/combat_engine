@@ -45,6 +45,7 @@ from random import Random
 from typing import Any, Protocol
 
 from combat_engine import chargen
+from combat_engine.chargen.ready import draw_ready
 from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.cast import Cast
@@ -558,7 +559,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         sheet.kept_back.clear()
         sheet.gripped = ""
     party.rest(extended=True)
-    return replace(
+    onward = replace(
         campaign,
         module=module.id, scene=module.start, ended="", party=party,
         past=[*campaign.past,
@@ -574,6 +575,8 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
         # The time between two adventures is longer than the dead can wait.
         dead=[], caught=[], left=[],
     )
+    _new_day(onward)
+    return onward
 
 
 def _stream(campaign: Campaign, scene: Scene, what: str = "") -> Random:
@@ -4245,6 +4248,15 @@ def still_hurt(world: World, eid: int, hp: int) -> None:
         health.hp = min(health.hp, hp)
 
 
+def _new_day(campaign: Campaign) -> None:
+    """Whoever nobody asks makes other spells ready. The player's own heroes are asked, on
+    the page. Each night has its own dice, so a story played again draws the same. #2581."""
+    for slot, sheet in enumerate(campaign.party.sheets):
+        if campaign.controls(slot) != "human" and not sheet.down:
+            draw_ready(sheet, Random(
+                f"{campaign.seed}:{campaign.module}:ready:{campaign.rests}:{slot}"))
+
+
 def they_sleep_too(campaign: Campaign) -> None:
     """The party's night is a night for whoever got away as well. #2100."""
     for away in campaign.fled.values():
@@ -6267,6 +6279,7 @@ def _sleep(campaign: Campaign, module: Module, here: Scene, made: Step, *,
         they_sleep_too(campaign)
         campaign.encounters = 0
         campaign.rests += 1
+        _new_day(campaign)
         campaign.told_worn = False
         _illness(campaign, here, made)
         if not campaign.party.sheets:
@@ -6951,6 +6964,7 @@ def step(
             #: rather than derived from `visited`, because deriving it would
             #: need the module to ask which of those scenes were extended.
             campaign.rests += 1
+            _new_day(campaign)
             campaign.told_worn = False
         if not refused and not denied:
             # The refusal note above already says what the party got, so
@@ -7256,6 +7270,7 @@ def _beaten(campaign: Campaign, module: Module, scene: Scene, made: Step, *,
     nights = (page.nights if page else 0) or dice.randint(1, away_mod.PRISONER_NIGHTS)
     campaign.party.rest(extended=True)
     campaign.rests += nights
+    _new_day(campaign)
     campaign.woke_fresh = True
     campaign.camps.append([len(campaign.visited), 1])
     if scene.id not in campaign.left:

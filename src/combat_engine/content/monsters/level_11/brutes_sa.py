@@ -80,7 +80,6 @@ from combat_engine.content.monsters.level_08.brutes import (
 )
 from combat_engine.content.monsters.level_09.brutes import (
     CAUTERISING,
-    _dealt,
     _put_beside,
     _volley,
 )
@@ -89,6 +88,7 @@ from combat_engine.content.monsters.level_09.skirmishers import (
     _holding_label,
 )
 from combat_engine.content.monsters.level_10.brutes import _same_stock
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -540,7 +540,7 @@ def m1438a0(c: Cast) -> None:
     half scales as data and the cold half is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d10", dtype=DamageType.COLD)
+        c.damage("1d10", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -870,29 +870,7 @@ def m1582a2(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1582a3(c: Cast) -> None:
-    """Back up unless acid or fire put it down.
-
-    `Dropped` says who struck the blow and not what with, so the type comes
-    off the `DamageApplied` immediately before it -- the blow that crossed
-    the line, and the only one that can be. `c.revives_unless` is the
-    declaration that stops the policy writing the body off; the watch is what
-    stands it up.
-
-    Taken in the same window rather than deferred to its next turn as a move
-    action: nothing in the engine owes a corpse an action, and a body that
-    waits a round is one `threat_removed` has already discounted.
-    """
-    me = c.me
-    risen: dict[str, int] = {"count": 0}
-    c.revives_unless(*CAUTERISING, on=me)
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or risen["count"] or _dealt(c.world, ev, me, CAUTERISING):
-            return
-        risen["count"] += 1
-        c.reanimate(on=me, hp=10)
-
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=c.ref)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -1619,7 +1597,7 @@ def m3337a0(c: Cast) -> None:
     half scales as data and the five is a flat packet of lightning."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.LIGHTNING)
+        c.flat(5, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -3556,7 +3534,7 @@ def m6643a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.flat(5, dtype=DamageType.POISON)
+    c.flat(5, dtype=DamageType.POISON, hit=c.result)
     _m6643_step(c, victim, 0, 0)
 
 

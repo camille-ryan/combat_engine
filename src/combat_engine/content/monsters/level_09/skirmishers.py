@@ -256,7 +256,7 @@ def m104a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.is_(Condition.PRONE):
-            c.damage("2d6")
+            c.damage("2d6", hit=c.result)
 
 
 @power(
@@ -534,7 +534,7 @@ def m165a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if alone:
-            c.flat(5)
+            c.flat(5, hit=c.result)
 
 
 @power(

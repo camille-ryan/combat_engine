@@ -85,6 +85,7 @@ from combat_engine.content.monsters.level_11.controllers import (
 )
 from combat_engine.content.monsters.level_12.controllers import _is_charm, _stood_still
 from combat_engine.content.monsters.opening import hides_at_the_start
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -111,7 +112,6 @@ from combat_engine.engine import (
     AttackDeclared,
     AttackRolled,
     Bloodied,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -127,6 +127,7 @@ from combat_engine.engine import (
     EnterSquare,
     Healed,
     Hit,
+    Ident,
     Initiative,
     Keyword,
     Melee,
@@ -229,35 +230,6 @@ def _shrugs_off_the_mind(c: Cast, *, save_ends_only: bool = False) -> None:
                 c.world.effects.end(eff, c.ref)
 
     c.watch(TurnEnd, shrug, until=When.ENCOUNTER, on=me, label=c.ref)
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType) -> None:
-    """It gets back up unless one of those types put it down.
-
-    `Dropped` names who struck the blow and not what with, so the type is
-    taken off the `DamageApplied` immediately before it -- the blow that
-    crossed the line, and the only one that can be. `c.revives_unless` is
-    the declaration that stops the policy writing the body off as finished;
-    this watch is what actually stands it up.
-    """
-    me = c.me
-    c.revives_unless(*types, on=me)
-    last: dict[str, bool] = {"doused": False}
-    risen: dict[str, int] = {"count": 0}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            last["doused"] = bool(set(ev.types()) & set(types))
-
-    def rise(ev: Dropped) -> None:
-        if ev.actor != me or last["doused"] or risen["count"]:
-            return
-        risen["count"] += 1
-        c.reanimate(on=me, hp=hp)
-        c.prone(on=me)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 def _per_square(c: Cast, zone: int, amount: int, dtype: DamageType) -> Effect:
@@ -601,52 +573,24 @@ def m1155a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    todo=("c.resume_regeneration(before_tick=)",),
 )
 def m1155a4(c: Cast) -> None:
-    """*"A creature of its own kind within 2 squares (excluding itself)
-    regenerates normally at the beginning of its turn even if it took fire
-    or acid damage any time since its last turn."*
+    """The hold a burn lays on its regeneration is lifted as its turn begins, before the
+    healing asks for it: hence `Window.BEFORE`."""
+    me = c.me
+    mine = c.world.need(me, Ident).ref
 
-    **Two premises corrected and the row still refused, so here is all of
-    it measured.**
+    def heals_all_the_same(ev: TurnStart) -> None:
+        who = c.world.get(ev.actor, Ident)
+        if (ev.actor == me or ev.ghost or who is None or who.ref != mine
+                or not alive(c.world, me)):
+            return
+        if distance_between(c.world, me, ev.actor) <= 2:
+            c.resume_regeneration(on=ev.actor)
 
-    The old note said *"this stat block prints six rows and none of them is
-    a regeneration line, so the clause modifies something the creature has
-    not got"*, and referred the card up. That is false. The regeneration is
-    not a row, it is a **column** -- which is how this project models every
-    printed stat-block number. `monster.regeneration` is 10 here with
-    `regen_unless_damaged_by` holding acid and fire, and
-    `loader._lay_regeneration` lays it on every spawn through the same
-    `c.regeneration` the 62 content call sites use. Measured on the audit
-    board: with no fire damage the creature heals **10** at its turn start,
-    and four regeneration effects stand (two creatures, two holds each).
-    Looking for a row rather than a column is what hid it.
+    c.watch(TurnStart, heals_all_the_same, until=When.ENCOUNTER, on=me,
+            window=Window.BEFORE, label=c.ref)
 
-    `c.undouse()` was the wrong symbol too. `c.resume_regeneration(on=)`
-    exists and is documented as *"the other side of `c.regeneration`'s
-    `unless_damaged_by=`"*: the exception lays a hold the next tick
-    consumes, and the verb ends it early. Measured: fire damage lays the
-    hold, the verb clears it and answers True.
-
-    **What actually blocks the row is ORDER, and it is worth stating
-    precisely.** Both the regeneration tick and any row that would clear
-    the suppression are `TurnStart` watchers, and the tick is laid at
-    **spawn** -- before any trait arms at `Encounter.start` -- so it is
-    earlier in the subscriber list and runs first. It sees the hold,
-    returns without healing, and a clear laid by this row arrives after the
-    tick it was meant to enable. Written that way and driven, the row heals
-    nobody: hp 101 -> 101 with the row armed and with it absent alike.
-
-    So the gap is a way to resume **before the tick reads it** -- an
-    ordering guarantee, not a new verb. Three shapes were considered and
-    none is right to guess at: a `before_tick=` on the verb, clearing the
-    hold when the damage lands (order-independent, but it measures the
-    2-square distance at damage time rather than at the turn start the card
-    names), or giving `loader`'s tick a later subscription so traits can
-    get in front of it -- which touches every one of the 69 creatures that
-    print a regeneration.
-    """
 
 @power(
     "m1155a5",
@@ -658,14 +602,7 @@ def m1155a4(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1155a5(c: Cast) -> None:
-    """It gets back up with 10 hit points unless acid or fire finished it.
-
-    Stood up inside the blow that felled it rather than on its next turn:
-    nothing in the engine owes a corpse an action, and a body that waits a
-    round is one `threat_removed` has already written off. The reading
-    m3533a3 settled at level 2.
-    """
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -696,72 +633,17 @@ def m115683a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115683a1(c: Cast) -> None:
-    """Acting once more at ten over its own check, and only to swing.
+    """At 10 above its own count it uses m115683a5, which then gives nobody an opening. It
+    isn't a turn. #2738."""
 
-    **The marker here said `c.extra_turn(script=)` and refused the whole
-    row, and that was wrong by a sibling.** It reasoned that `c.extra_turn`
-    hands back a whole ordinary turn and not one scripted free action, so a
-    solo given the slot would be a different creature from the one on the
-    card. True about the verb, and `m495a1` settled the shape nine levels
-    down: splice the slot, script the printed line on the *first* of its
-    turns each round -- the spliced one always sorts above its own, because
-    it is ten higher -- and then spend the budget out, so what the slot
-    actually buys is the free action the card prints and nothing else.
-    `m5879a2` writes the same family one level up and still carries a marker
-    for only this half.
+    def act() -> None:
+        quiet = c.no_provoke(until=When.ENCOUNTER, on=c.me)
+        try:
+            c.use_power("m115683a5", spend=False)
+        finally:
+            c.world.effects.end(quiet, "the attack is over")
 
-    The round is counted in a closure rather than asked of the board: both
-    slots belong to the same creature and carry the same `Initiative`, so
-    nothing on a `TurnStart` tells them apart except which came first.
-
-    **Spending the budget out does not leave an action point as a hole.**
-    `actions._action_points` is offered off the pool rather than off the
-    budget, so the policy could reach for one inside a slot this row has
-    emptied -- but it is capped at one a round for everybody
-    (`pool.spent_round == world.round`), so the extra action lands in one
-    slot or the other and the round's total is the same either way. A solo
-    with two points therefore still gets one a round, which is the printed
-    rule and not this row's doing.
-
-    "This attack does not provoke opportunity attacks" is laid before the
-    swing rather than after it, since `c.no_provoke` is an interrupt on the
-    opportunity window and a window that has already opened is past it.
-
-    The last printed sentence is the alternative, not an addition: a
-    dominating or stunning hold ends *instead of* the attack, so the two
-    branches exclude each other. m115683a0 ends the same holds at the end of
-    each of its turns, which is a different moment and leaves this one with
-    work to do -- a hold laid during somebody else's turn is standing when
-    this slot comes round.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=init.rolled + 10)
-    slots: dict[int, int] = {}
-
-    def instinct(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        slots[c.world.round] = slots.get(c.world.round, 0) + 1
-        if slots[c.world.round] != 1:
-            return
-        gripped = [
-            eff
-            for eff in c.world.effects.of(me)
-            if set(eff.conditions) & {Condition.STUNNED, Condition.DOMINATED}
-        ]
-        if gripped:
-            for eff in gripped:
-                c.world.effects.end(eff, c.ref)
-        else:
-            c.no_provoke(until=When.EOT, on=me)
-            c.use_power("m115683a5")
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.standard = budget.move = budget.minor = 0
-
-    c.watch(TurnStart, instinct, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.acts_at(10, act)
 
 
 @power(
@@ -1215,7 +1097,7 @@ def m115844a3(c: Cast) -> None:
 def m115844a4(c: Cast) -> None:
     """The splash is tied to the burn ticking, which is a `DamageApplied`
     whose `detail` carries the effect that dealt it -- `Effects._on_turn_start`
-    stamps `str(eff)` there, and the label inside it is this row's ref. The
+    stamps `str(eff)` there, and that is what is compared. The
     listener hangs on the burn's own `subs`, so it dies with the burn rather
     than drifting on a clock of its own.
 
@@ -1230,10 +1112,10 @@ def m115844a4(c: Cast) -> None:
     burn = c.ongoing(5, DamageType.NECROTIC, on=victim)
     if burn is None:
         return
-    ref, me = c.ref, c.me
+    me = c.me
 
     def splash(ev: DamageApplied) -> None:
-        if ev.target != victim or ref not in ev.detail:
+        if ev.target != victim or ev.detail != str(burn):
             return
         for mate in c.within(1, of=victim):
             if mate != victim and team(c.world, mate) is team(c.world, victim):
@@ -2102,16 +1984,11 @@ def m1599a2(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d6", 5, dtype=DamageType.NECROTIC),
-    dropped=("c.prone(dc=)",),
 )
 def m1910a0(c: Cast) -> None:
-    """The prone plays; what is dropped is the check standing in the way of
-    getting up. `c.prone` lasts until the creature stands and takes a
-    duration, not a difficulty -- standing up is a move action and nothing
-    puts a roll in front of it."""
     if c.strike():
         c.hit()
-        c.prone()
+        c.prone(dc=20)
 
 
 @power(
@@ -2419,7 +2296,7 @@ def m2070a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if bloodied:
-            c.flat(5, dtype=DamageType.THUNDER)
+            c.flat(5, dtype=DamageType.THUNDER, hit=c.result)
     else:
         c.hit(half=True)
         if bloodied:
@@ -2483,7 +2360,7 @@ def m2090a0(c: Cast) -> None:
     one is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.FIRE)
+        c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
         c.ongoing(5, DamageType.FIRE)
 
 
@@ -2507,7 +2384,7 @@ def m2090a1(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d8", dtype=DamageType.FIRE)
+    c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
     c.ongoing(5, DamageType.FIRE)
     first = c.target
     if first is None:
@@ -4127,7 +4004,7 @@ def m3796a1(c: Cast) -> None:
 
     The pack closes in when the burn bites, which is a `DamageApplied` whose
     `detail` carries the effect that dealt it -- `Effects._on_turn_start`
-    stamps `str(eff)` there and the label inside it is this row's ref. The
+    stamps `str(eff)` there, and that is what is compared. The
     listener lives on the burn's own `subs` so it dies with the burn.
 
     Each ally steps for itself, which `c.shift(who=)` is; `_step_toward` moves
@@ -4142,10 +4019,10 @@ def m3796a1(c: Cast) -> None:
     burn = c.ongoing(5, DamageType.NECROTIC, on=victim)
     if burn is None:
         return
-    me, ref = c.me, c.ref
+    me = c.me
 
     def close_in(ev: DamageApplied) -> None:
-        if ev.target != victim or ref not in ev.detail:
+        if ev.target != victim or ev.detail != str(burn):
             return
         for mate in c.allies():
             if distance_between(c.world, mate, victim) <= 3:
@@ -4245,11 +4122,7 @@ def m3796a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m3796a4(c: Cast) -> None:
-    """It falls and gets back up with 10 hit points unless acid or fire
-    finished it, and it is stood up inside the blow that felled it: nothing in
-    the engine owes a corpse an action, and a body that waits a round is one
-    `threat_removed` has already written off. The prone is the printed one."""
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================
@@ -5076,7 +4949,7 @@ def m4641a0(c: Cast) -> None:
     cold one is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         c.slowed(until=When.EONT)
 
 
@@ -5094,7 +4967,7 @@ def m4641a0(c: Cast) -> None:
 def m4641a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -6613,42 +6486,22 @@ def m6537a4(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.COLD, Keyword.FIRE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=13),
-    dropped=("Damage(bonus_if=)",),
+    damage=Damage("2d6", 8, dtype=DamageType.COLD, dtypes=(DamageType.COLD, DamageType.FIRE),
+                  kind=LIMITED, half_on_miss=True),
 )
 def m6537a5(c: Cast) -> None:
-    """Two numbers for one blow -- "+8, or +15 if the target is slowed or
-    immobilized" -- so the whole line stays in the body.
-
-    **Re-pointed.** `Damage` carries the whole type now, which was the old
-    marker, and the types here are right. What a header still cannot hold is
-    a *conditional bonus*: one `Damage` has one `bonus`, and this card prints
-    two for the same blow depending on the target. Until that exists the line
-    cannot move up, and with it in the body the blow is not MM3-convertible
-    and the policy cannot forecast it.
-
-    **Re-spelled from `Damage(bonus= conditional)`, which read as arrived.**
-    That clause is prose inside a parameter list, and `blocked._params_ok`
-    takes the text before the `=` -- so it asked "does `Damage` accept
-    `bonus`", which it does, and `todo.py` called this row finishable. The
-    gap the paragraph above describes is untouched; only the spelling was
-    wrong, and `bonus_if=` is a keyword that can actually arrive. #849.
-
-    The flight is an Effect and happens whatever the attack did, once for the
-    whole use -- `c.first` is where a once-per-power line goes.
-    """
-    victim = c.target
-    if victim is None:
-        return
-    kinds = (DamageType.COLD, DamageType.FIRE)
-    stuck = c.is_(Condition.SLOWED, on=victim) or c.is_(
-        Condition.IMMOBILIZED, on=victim
-    )
-    bonus = 15 if stuck else 8
-    if c.strike(on=victim):
-        c.damage("2d6", bonus, dtypes=kinds, on=victim, detail=c.ref)
-    else:
-        c.half_damage("2d6", bonus, dtypes=kinds, on=victim)
+    """"Or 2d6 + 15 if the target is slowed or immobilized": 7 more. The flight is an
+    Effect, once for the whole use."""
     if c.first:
+        c.bonus("damage", 7, on=c.me, until=When.EOT, kind="untyped", when=lambda ctx: (
+            ctx.get("power") == "m6537a5" and ctx.get("target") is not None
+            and any(c.is_(held, on=ctx["target"])
+                    for held in (Condition.SLOWED, Condition.IMMOBILIZED))))
+    if c.strike():
+        c.hit()
+    else:
+        c.hit(half=True)
+    if c.last:
         c.no_provoke(until=When.EOT, on=c.me)
         c.move(10, at="fly")
 
@@ -6938,7 +6791,7 @@ def m983a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if stunned:
-            c.damage("2d8", dtype=DamageType.NECROTIC)
+            c.damage("2d8", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 def _strips_resistance(c: Cast, victim: int, dtype: DamageType) -> None:

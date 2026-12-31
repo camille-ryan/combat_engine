@@ -250,7 +250,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every item block's printed category, by **block** ref.
 - `query.can_flank(world: 'World', eid: 'int') -> 'bool'`
   - May this companion stand in the far square and count?
-- `query.deals_damage(ref: 'str') -> 'bool'`
+- `query.deals_damage(ref: 'str', *, over_time: 'bool' = True) -> 'bool'`
   - Does this power *normally* deal damage -- from either of the two
 - `query.deals_half(world: 'World', eid: 'int') -> 'bool'`
   - (no docstring)
@@ -268,10 +268,14 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Does standing next to this conjuration make a creature grant combat
 - `query.has_combat_advantage(world: 'World', attacker: 'int', target: 'int', power: 'str' = '', hand: 'str' = '', mode: 'str' = '', weapon: 'str' = '') -> 'bool'`
   - Does `attacker` have combat advantage against `target`.
+- `query.rolled_with(world: 'World', eid: 'int', by: 'Any', ability: 'Ability') -> 'bool'`
+  - Does this creature make that attack with this ability?
 - `query.shield_bonus(world: 'World', eid: 'int') -> 'int'`
   - What this creature's shield adds to AC and Reflex. 0 for none.
 - `query.struck_with(world: 'World', eid: 'int', by: 'Any', *words: 'str', hands: 'int' = 0, prop: 'str' = '', implement: 'bool' = False) -> 'bool'`
   - Was this attack made with a weapon of one of those groups?
+- `query.takes_extra(hit: 'Any') -> 'bool'`
+  - "An effect that deals no damage cannot deal extra damage": may this hit be added to?
 - `query.takes_half(world: 'World', eid: 'int', dtypes: 'frozenset[DamageType]' = frozenset(), ctx: 'dict[str, Any] | None' = None) -> 'bool'`
   - Insubstantial: everything that reaches this creature is halved.
 - `query.types_in(ctx: 'dict[str, Any]') -> 'tuple[DamageType | str, ...]'`
@@ -335,6 +339,10 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every standing refusal of a free attack: `c.no_provoke`'s and `c.no_openings`'s.
 - `query.rideable_by(world: 'World', mount: 'int') -> 'frozenset[str]'`
   - Which rider sizes this creature may carry **despite the size rule**.
+- `query.saving_from(effect: 'Any') -> 'Callable[[dict[str, Any]], bool]'`
+  - A gate for a save bonus or penalty: only a throw against this very effect. #2686
+- `query.saving_from_row(ref: 'str', source: 'int') -> 'Callable[[dict[str, Any]], bool]'`
+  - The same, for anything that creature laid with that power. Burns too, whose label
 - `query.steed(world: 'World', rider: 'int') -> 'int | None'`
   - The friendly mount this creature sits on, whose legs it goes by. #2598.
 - `query.swung(world: 'World', eid: 'int', ctx: 'dict[str, Any]') -> 'Weapon | None'`
@@ -384,6 +392,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every swing this creature has **missed** with since its turn began.
 - `query.resting(world: 'World', eid: 'int | None' = None) -> 'bool'`
   - Is the party between fights, having rested?
+- `query.sees_bloodied(world: 'World', asker: 'int', eid: 'int') -> 'bool'`
+  - Is `eid` bloodied as far as `asker` is concerned, whatever its hit points?
 - `query.shaped(world: 'World', eid: 'int') -> 'bool'`
   - Has this creature taken a shape that is not its own?
 - `query.since_turn_began(world: 'World', eid: 'int') -> 'list[Any]'`

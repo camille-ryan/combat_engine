@@ -10,7 +10,8 @@ available on the wizard's.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .components import (
@@ -23,7 +24,7 @@ from .components import (
     Trap,
 )
 from .conditions import rules
-from .durations import When
+from .durations import When, asked
 from .events import (
     ActionSpent,
     ConditionApplied,
@@ -103,7 +104,11 @@ def arm_traits(world: World, eid: int) -> None:
             # and arming it at the start would fire it once, out of
             # nowhere, and never again.
             if p is not None and p.action is ActionType.NONE and not p.triggers:
-                use(world, eid, ref, spend=True)
+                before, world.arming = world.arming, eid
+                try:
+                    use(world, eid, ref, spend=True)
+                finally:
+                    world.arming = before
     # **The riders of a superior implement, once, after the passes.**
     # Outside the loop for `#1182`'s reason -- being inside meant every
     # pass after the first ran every body again -- and idempotent by label
@@ -201,6 +206,72 @@ def arm_afflictions(world: World, eid: int) -> None:
         use(world, eid, ref, spend=False, board=True)
 
 
+@dataclass
+class _AtCount:
+    """An act at a count that is nobody's turn, and the last round it was played."""
+
+    eid: int
+    at: int
+    act: Callable[[], None]
+    round: int = 0
+
+
+def death_save(world: World, eid: int) -> bool:
+    """One death saving throw, and what comes of it: at the end of a dying creature's turn,
+    or when a card makes it. Did it save? #2737."""
+    health = world.need(eid, Health)
+    roll = world.rng.d20()
+    # **`bonus=0` was written straight in**, so `c.bonus("save", ...)`
+    # was unreadable here while `Effects.roll_saves` has always read
+    # it -- a death save was the one throw in the game no modifier
+    # could reach, and it is the one most rows print a bonus to. Four
+    # rows across three feat files were laying one into the void.
+    #
+    # `against="death"` goes into the context as the label, so
+    # "a +2 bonus to death saving throws" is a gate rather than a
+    # blanket save bonus.
+    from .components import Mods
+
+    mods = world.get(eid, Mods)
+    ctx = (
+        # **`when_` is `"end"` here because the EVENT already says so**,
+        # and the two disagreeing about one throw is the bug this
+        # closes. `SavingThrow.when_` defaults to `"end"`, so a watcher
+        # has always seen a death save as an end-of-turn throw -- which
+        # is right, print makes it one -- while this context omitted the
+        # key, so a *modifier* gated on "a saving throw made at the end
+        # of your turn" read False on the same throw a trigger read
+        # True. `granted_via`/`granted_by`/`effect` are the honest
+        # nothings: a death save is nobody's grant and against no
+        # effect. #1391.
+        {"actor": eid, "label": "death", "conditions": frozenset(),
+         "ongoing": False, "dtype": None, "dtypes": (),
+         "keywords": frozenset(), "effect": None, "when_": "end",
+         "granted_via": "", "granted_by": -1}
+    )
+    bonus = mods.total("save", ctx) if mods is not None and mods.items else 0
+    saved = roll.total + bonus >= 10
+    rolled = world.bus.emit(
+        asked(SavingThrow(
+            actor=eid, against="death", natural=roll.total,
+            bonus=bonus, saved=saved,
+        ), ctx)
+    )
+    saved = rolled.saved
+    if saved:
+        if roll.total == 20:
+            world.heal(eid, eid, surge_value(world, eid))
+        return True
+    health.failures += 1
+    # `Health.dies_at_failures`, not a literal 3: one card moves the
+    # threshold to 2 for an encounter, and this is the read that kills.
+    if health.failures >= health.dies_at_failures:
+        from .resolve import _die
+
+        _die(world, eid)
+    return False
+
+
 def _acts(world: World, eid: int) -> bool:
     """Is this slot a turn, or a dead creature's ghost?
 
@@ -239,6 +310,10 @@ class Encounter:
         world.encounter = self
         self.order: list[int] = []
         self.index = 0
+        #: What somebody does at a count of its own, outside its turn. `acts_at`. #2738.
+        self.counts: list[_AtCount] = []
+        #: The count being played now, 0 for none. `_turn_stamp`.
+        self._at_count = 0
         self.started = False
         self.finished = False
         #: How many actions are under way, one inside another. `actions.perform`.
@@ -325,7 +400,8 @@ class Encounter:
         # Whoever joined just now and goes first moved the cursor on, as though a turn
         # were under way, and the creature it moved to then lost its first turn. #2251.
         self.index = 0
-        self._begin(self.order[0])
+        self._play_counts(self.order[0])
+        self._begin(self.order[self.index])
 
     def _end_surprise(self) -> None:
         """The surprise round is over; everybody is in the fight now."""
@@ -630,6 +706,32 @@ class Encounter:
         """
         return self._splice(eid, at)
 
+    def acts_at(self, eid: int, at: int, act: Callable[[], None]) -> None:
+        """"On an initiative of 10 + its check, it can use a free action to": `act`, once
+        a round when the order comes to that count. It isn't a turn: nothing that counts
+        turns hears of it. #2738."""
+        gone = 0
+        if self.started and self.index < len(self.order):
+            now = self.world.get(self.order[self.index], Initiative)
+            if now is not None and now.rolled < at:
+                gone = self.world.round
+        self.counts.append(_AtCount(eid, at, act, gone))
+        self.counts.sort(key=lambda one: -one.at)
+
+    def _play_counts(self, nxt: int) -> None:
+        """Everything due before `nxt` has its turn."""
+        below = self.world.get(nxt, Initiative)
+        for n, one in enumerate(list(self.counts), 1):
+            if (one.round >= self.world.round or below is None or one.at <= below.rolled
+                    or self.over):
+                continue
+            one.round = self.world.round
+            self._at_count = n
+            try:
+                one.act()
+            finally:
+                self._at_count = 0
+
     def _splice(self, eid: int, rolled: int) -> int:
         """Insert a slot by initiative, keeping the current turn's place."""
         where = len(self.order)
@@ -733,6 +835,10 @@ class Encounter:
                 self._end_surprise()
                 self.world.round += 1
                 self.world.bus.emit(RoundStart(round=self.world.round))
+            self._play_counts(self.order[self.index])
+            if self.over:
+                self.finish()
+                return None
             nxt = self.order[self.index]
             if _acts(self.world, nxt):
                 self._begin(nxt)
@@ -950,7 +1056,10 @@ class Encounter:
         # solo with a second turn holds two, and looking the eid up gave
         # both of them the same stamp -- so its opportunity action never
         # refreshed on the second one.
-        return self.world.round * 1000 + self.index
+        #
+        # An act at a count of its own comes between two turns, and is neither.
+        return self.world.round * 1000 + (500 + self._at_count if self._at_count
+                                          else self.index)
 
     # -- dying ---------------------------------------------------------------
 
@@ -1038,56 +1147,7 @@ class Encounter:
         # every other reader should go on treating them as dying. #1074.
         if is_(self.world, ev.actor, Condition.STABLE):
             return
-        health = self.world.need(ev.actor, Health)
-        roll = self.world.rng.d20()
-        # **`bonus=0` was written straight in**, so `c.bonus("save", ...)`
-        # was unreadable here while `Effects.roll_saves` has always read
-        # it -- a death save was the one throw in the game no modifier
-        # could reach, and it is the one most rows print a bonus to. Four
-        # rows across three feat files were laying one into the void.
-        #
-        # `against="death"` goes into the context as the label, so
-        # "a +2 bonus to death saving throws" is a gate rather than a
-        # blanket save bonus.
-        from .components import Mods
-
-        mods = self.world.get(ev.actor, Mods)
-        bonus = mods.total(
-            "save",
-            # **`when_` is `"end"` here because the EVENT already says so**,
-            # and the two disagreeing about one throw is the bug this
-            # closes. `SavingThrow.when_` defaults to `"end"`, so a watcher
-            # has always seen a death save as an end-of-turn throw -- which
-            # is right, print makes it one -- while this context omitted the
-            # key, so a *modifier* gated on "a saving throw made at the end
-            # of your turn" read False on the same throw a trigger read
-            # True. `granted_via`/`granted_by`/`effect` are the honest
-            # nothings: a death save is nobody's grant and against no
-            # effect. #1391.
-            {"actor": ev.actor, "label": "death", "conditions": frozenset(),
-             "ongoing": False, "dtype": None, "dtypes": (),
-             "keywords": frozenset(), "effect": None, "when_": "end",
-             "granted_via": "", "granted_by": -1},
-        ) if mods is not None and mods.items else 0
-        saved = roll.total + bonus >= 10
-        rolled = self.world.bus.emit(
-            SavingThrow(
-                actor=ev.actor, against="death", natural=roll.total,
-                bonus=bonus, saved=saved,
-            )
-        )
-        saved = rolled.saved
-        if saved:
-            if roll.total == 20:
-                self.world.heal(ev.actor, ev.actor, surge_value(self.world, ev.actor))
-            return
-        health.failures += 1
-        # `Health.dies_at_failures`, not a literal 3: one card moves the
-        # threshold to 2 for an encounter, and this is the read that kills.
-        if health.failures >= health.dies_at_failures:
-            from .resolve import _die
-
-            _die(self.world, ev.actor)
+        death_save(self.world, ev.actor)
 
     def _on_death(self, ev: Died) -> None:
         if ev.actor in self.order and self.world.turn == ev.actor:

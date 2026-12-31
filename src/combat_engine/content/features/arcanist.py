@@ -250,7 +250,7 @@ def rogue_tactic_bludgeon(c: Cast) -> None:
 
     def bludgeoning_and_rattling(ctx: dict[str, Any]) -> bool:
         declared = get(ctx.get("power") or "")
-        if declared is None or Keyword.RATTLING not in declared.keywords:
+        if declared is None or Keyword.RATTLING not in c.keywords_of(declared):
             return False
         weapon = _weapon_swung(c.world, me, ctx)
         return weapon is not None and weapon.ref in _CLUBS

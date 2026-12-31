@@ -141,7 +141,7 @@ def p12616(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(3), c.wis_mod)
         if hurt:
-            c.flat(5 * len(hurt))
+            c.flat(5 * len(hurt), hit=c.result)
     else:
         c.half_damage(c.w(3), c.wis_mod)
 

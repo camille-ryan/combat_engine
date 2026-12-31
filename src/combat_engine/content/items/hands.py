@@ -131,6 +131,7 @@ from combat_engine.engine.components import Scenery as _Scenery
 from combat_engine.engine.grid import neighbours as _neighbours
 from combat_engine.engine.query import (
     deals_damage,
+    saving_from_row,
     struck_with,
     types_in,
 )
@@ -2088,7 +2089,8 @@ def i1597x1(c: Cast) -> None:
         if ev.attacker != c.me or not _has_keyword(ev.power, Keyword.ILLUSION):
             return
         if c.had_advantage(ev):
-            c.penalty("save", 2, on=ev.target, until=When.SAVE_ENDS)
+            c.penalty("save", 2, on=ev.target, until=When.ENCOUNTER,
+                      when=saving_from_row(ev.power, c.me))
 
     c.watch(Hit, landed, until=When.ENCOUNTER, on=c.me)
 
@@ -2440,7 +2442,7 @@ def i1380p1(c: Cast) -> None:
 def i1380p2(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:
-        c.flat(10, dtype=DamageType.RADIANT, on=foe)
+        c.flat(10, dtype=DamageType.RADIANT, on=foe, hit=c.trigger)
 
 
 @power("i2691p1", level=10, cls=ITEM, usage=DAILY, action=FREE,

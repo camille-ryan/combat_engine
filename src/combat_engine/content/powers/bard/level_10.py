@@ -230,8 +230,9 @@ def p2828(c: Cast) -> None:
     and a bonus added after it would be read by nothing.
     """
     mate = c.target
+    eased = None
     if mate is not None and c.cha_mod > 0:
-        c.bonus(
+        eased = c.bonus(
             "save",
             c.cha_mod,
             on=mate,
@@ -243,6 +244,9 @@ def p2828(c: Cast) -> None:
             ),
         )
     c.save()
+    # "That saving throw", so a throw it doesn't help leaves nothing for the next.
+    if eased is not None and not eased.ended:
+        c.end_effect(eased, why="used")
 
 
 @power(

@@ -1849,6 +1849,17 @@ def room_to_stand(world: World, eid: int) -> list[Square] | None:
             and not cuts_corner(world, eid, pos.squares, standing_at(pos, sq))]
 
 
+def rises(world: World, eid: int) -> bool:
+    """"Prone until it succeeds on a DC 20 Strength check to stand up": the check. #2737."""
+    from .components import Mods
+    from .skills import ability_check
+    from .types import Ability
+
+    mods = world.get(eid, Mods)
+    dc = mods.total("stand_dc", {}) if mods is not None and mods.items else 0
+    return dc <= 0 or bool(ability_check(world, eid, Ability.STR, dc, purpose="stand"))
+
+
 def stand(world: World, eid: int) -> bool:
     """Get up, stepping out of a shared space. False if it could not.
 
@@ -2148,7 +2159,7 @@ def _into_hindering(
     False on a failure, and the creature enters -- whatever the terrain
     does to it then is the zone's own business. #1545.
     """
-    from .durations import When
+    from .durations import When, asked
     from .events import SavingThrow
     from .falling import SAVE_BEATS
     from .query import hindering_at
@@ -2161,22 +2172,22 @@ def _into_hindering(
         # and nothing is rolled on clear ground.
         return False
     natural = world.rng.roll("1d20").total
-    plus = _mods(
-        world, target, "save",
+    ctx = (
         # The same keys `catches_itself` passes, and for the reason its
         # note gives: a gate subscripting an absent key raises inside the
         # kernel. A terrain save is against no effect.
         {"actor": target, "label": "hindering", "conditions": frozenset(),
          "ongoing": False, "dtype": None, "dtypes": (),
          "keywords": frozenset(), "effect": None,
-         "when_": "edge", "granted_via": power, "granted_by": -1},
+         "when_": "edge", "granted_via": power, "granted_by": -1}
     )
+    plus = _mods(world, target, "save", ctx)
     saved = world.bus.emit(
-        SavingThrow(
+        asked(SavingThrow(
             actor=target, against="hindering terrain", natural=natural,
             bonus=plus, saved=natural + plus >= SAVE_BEATS, when_="edge",
             granted_via=power, keywords=(),
-        )
+        ), ctx)
     ).saved
     if saved and prone and not _keeps_its_feet(world, target):
         # **Prone, which is the printed success.** The creature is left at

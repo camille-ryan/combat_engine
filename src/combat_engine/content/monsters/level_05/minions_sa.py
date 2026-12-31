@@ -505,7 +505,7 @@ def m5589a1(c: Cast) -> None:
         return
     c.hit()
     if c.is_(Condition.PRONE):
-        c.flat(2)
+        c.flat(2, hit=c.result)
     if c.result is not None and c.result.advantage:
         c.prone()
 
@@ -826,7 +826,7 @@ def m820a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied():
-            c.flat(1, dtype=DamageType.NECROTIC)
+            c.flat(1, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

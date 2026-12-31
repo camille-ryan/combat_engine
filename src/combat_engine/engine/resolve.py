@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
+from . import lost as lost_
 from . import settle as settle_
 from .ammunition import hurl, nock, spend_load
 from .components import (
@@ -85,25 +86,65 @@ class Met:
     "Extra damage" is part of the hit it is added to, but a striker's is dealt
     by a watcher of its own, before or after the blow. Each part takes off only
     what the parts before it left. #2515.
+
+    **A resistance counts once for the hit, and each has its own damage to meet.** "Any time
+    you take fire damage, you reduce that damage by 5" is said of the fire, so resist 5 cold
+    and resist 5 fire take 5 from each. Resist 5 to everything takes 5 from the whole. #2707.
     """
     blow: bool = False
     vulnerable: int = 0
-    could: int = 0
-    most: int = 0
-    shrugged: int = 0
+    #: What each resistance could have taken, the most it takes and what it took: by the
+    #: kind it is to, `None` for everything, `"more"` for what a card adds on top.
+    spent: dict[object, list[int]] = field(default_factory=dict)
+    #: The type or types of the hit's own damage, untyped being one of them. Empty until
+    #: it is dealt, and extra damage that names no type waits for it. #2706.
+    kinds: tuple[DamageType, ...] = ()
+    #: What the hit's own line deals beside that, in an amount of its own.
+    also: tuple[DamageType, ...] = ()
+
+    def dealt(self, world: World, target: int, kinds: tuple[DamageType, ...]) -> None:
+        """The hit's own damage is of these types: what waited for that is dealt now."""
+        self.kinds = self.kinds or tuple(dict.fromkeys((*kinds, *self.also)))
+        settle_.dealt(world, target, self.kinds)
 
     def vuln(self, worst: int) -> int:
         more = max(0, worst - self.vulnerable)
         self.vulnerable += more
         return more
 
-    def shrug(self, live: list[list[int]]) -> int:
-        self.could += sum(min(v, r) for v, r in live)
-        self.most = max(self.most, *(r for _, r in live))
-        now = min(self.could, self.most) - self.shrugged
-        now = max(0, min(now, sum(v for v, _ in live)))
-        self.shrugged += now
-        return now
+    def shrug(self, live: list[tuple[int, Resisted]]) -> int:
+        left = [v for v, _ in live]
+        took = 0
+        for more in (False, True):      # what is added comes off what the highest left
+            mine: dict[object, list[int]] = {}
+            for i, (_, r) in enumerate(live):
+                mine.setdefault("more" if more else r.kind, []).append(i)
+            for key, parts in mine.items():
+                worth = [live[i][1].more if more else live[i][1].amount for i in parts]
+                tally = self.spent.setdefault(key, [0, 0, 0])
+                tally[0] += sum(min(left[i], w) for i, w in zip(parts, worth, strict=True))
+                tally[1] = max(tally[1], *worth)
+                now = min(tally[0], tally[1]) - tally[2]
+                now = max(0, min(now, sum(left[i] for i in parts)))
+                tally[2] += now
+                took += now
+                for i in parts:
+                    off = min(left[i], now)
+                    left[i] -= off
+                    now -= off
+        return took
+
+
+class Resisted(NamedTuple):
+    """The highest resistance one type of damage meets, and what is added to it."""
+    amount: int
+    kind: DamageType | None = None      # `None`: it is the one to everything
+    more: int = 0
+
+    def less(self, by: int) -> Resisted:
+        """With the first `by` points of it walked through."""
+        rest = max(0, self.amount - by)
+        return Resisted(rest, self.kind, max(0, self.more - max(0, by - self.amount)))
 
 
 @dataclass
@@ -115,6 +156,9 @@ class AttackResult:
     target_defence: int = 0
     advantage: bool = False
     cancelled: bool = False
+    #: Why it came to nothing: a card stopped it, or an interrupt made it impossible.
+    #: Neither a hit nor a miss, and `""` for every other attack. #2694, #2698.
+    lost: str = field(default="", repr=False, compare=False)
     #: Set by a row that says an attack simply hits -- "a close or area
     #: attack targeting you automatically hits". The outcome is recomputed
     #: from the die after the interrupt window, so a listener setting `hit`
@@ -777,6 +821,8 @@ def attack(
     finisher: bool = False,
     instinctive: bool = False,
     origin: frozenset[Square] = frozenset(),
+    area: frozenset[Square] = frozenset(),
+    gone: set[int] | None = None,
 ) -> AttackResult:
     """Roll one attack. `bonus` is everything the attacker brings to it;
     everything the *situation* brings is added here."""
@@ -784,6 +830,9 @@ def attack(
     brought, bonus = shares_of(bonus), int(bonus)
     result = AttackResult()
     result.finisher = finisher
+    # How it gets to its target, for an interrupt that makes that impossible. #2694.
+    way = lost_.Way(attacker, power, branch, augment, area, among, set() if gone is None else gone)
+    result.way = way  # ty: ignore[unresolved-attribute]
     # The weapon of record, stamped once at the top so every rider that
     # pays out inside this attack reads the same answer. See the field.
     result.weapon = weapon
@@ -1214,6 +1263,10 @@ def attack(
         # Forty-six gated one-shots in the tree were permanent bonuses.
         rolled.ctx = ctx
         world.bus.emit(rolled)
+        if result.lost:
+            declared.cancel(rolled.reason)
+            world.effects.given_away(attacker)
+            return
 
         # The defence is read **again**, after the roll has been announced.
         # An immediate interrupt fires in that window, and the whole point
@@ -1393,6 +1446,10 @@ def attack(
         for _ in range(3):
             was = result.hit
             world.bus.emit(landed, confirm)
+            if result.lost:
+                settle_.undone(world, landed)
+                declared.cancel(landed.reason)
+                break
             if not landed.cancelled and result.hit == was:
                 break
             settle_.undone(world, landed)
@@ -1434,9 +1491,14 @@ def attack(
     announced.granted_via = granted_via
     announced.action_point = bought
     announced.ammo = drawn
+    if way.gone and lost_.left_already(world, way, target):
+        lost_.lose(world, announced, "out of reach")
+        return result
     declared = world.bus.emit(announced, roll)
     if declared.cancelled:
         result.cancelled = True
+        # Never made, so not a miss: nothing is paid for one. #2698.
+        result.lost = result.lost or declared.reason or "cancelled"
     return result
 
 
@@ -1724,25 +1786,41 @@ def _rescale(
     return [(parts[0][0], total - sum(v for _, v in rest)), *rest]
 
 
-def _resists(
+def _met_by(
     world: World, target: int, dtype: DamageType, defences: Defences, ctx: dict
-) -> int:
-    """How much of one type of damage the target shrugs off.
+) -> Resisted:
+    """The highest resistance one type of damage meets, and which one it is.
 
     "Resistances against the same damage type are not cumulative. Only the highest
     resistance applies." So: the highest of "resist 5 to all" and "resist 5 cold", each
     with a condition (`c.resist(when=)`, a modifier) or without (`Defences`). `more` is
     what a card adds on top: "increase that resistance by 5", "the damage is reduced
     by 3". #2455.
+
+    Only a resistance to everything reaches untyped damage, and that is how it is told
+    from one to this type alone. Of two that are equal it is the one to everything. #2707.
     """
     ctx = {**ctx, "dtype": dtype.value}
-    return max(
-        defences.resist.get(dtype, 0),
+    stands = defences.resist.get(dtype, 0)
+    every = max(
+        min(stands, defences.resist.get(DamageType.UNTYPED, 0)),
         _mods(world, target, "resist", ctx),
-        _mods(world, target, f"resist {dtype.value}", ctx),
-    ) + sum(
-        _mods(world, target, what, ctx) for what in ("resist more", f"resist more {dtype.value}")
     )
+    # "Increase that resistance by 5" belongs to the resistance it names.
+    amount = max(
+        stands, every, _mods(world, target, f"resist {dtype.value}", ctx)
+    ) + _mods(world, target, f"resist more {dtype.value}", ctx)
+    return Resisted(
+        amount, dtype if amount > every else None, _mods(world, target, "resist more", ctx)
+    )
+
+
+def _resists(
+    world: World, target: int, dtype: DamageType, defences: Defences, ctx: dict
+) -> int:
+    """How much of one type of damage, by itself, the target shrugs off."""
+    met = _met_by(world, target, dtype, defences, ctx)
+    return met.amount + met.more
 
 
 def _ignored_resist(
@@ -2182,6 +2260,13 @@ def deal_damage(
     #: is no damage roll of its own: the blow has the bonuses. #2515.
     result: AttackResult | None = None,
     rider: bool = False,
+    #: Extra damage whose card names no type: it is "of the same type or types as that
+    #: damage", the hit's own. #2706.
+    as_hit: bool = False,
+    #: Extra damage that is a part of the row's own hit line.
+    own: bool = False,
+    #: It has waited for the hit's own damage already.
+    waited: bool = False,
 ) -> int:
     """Apply damage, honouring weakened, resistance, vulnerability and temp hp.
 
@@ -2200,6 +2285,32 @@ def deal_damage(
     health = world.get(target, Health)
     if health is None or not alive(world, target):
         return 0
+
+    if (rider and not waited and result is not None and result.hit
+            and result.target == target):
+        known = result.met = result.met or Met()
+        blow = settle_.struck(world)
+        if known.kinds:
+            dtypes = known.kinds if as_hit else dtypes
+        elif blow is not None:
+            # Dealt before the hit's own damage, as a watcher's is. Rolled already; it
+            # lands just ahead of that damage, or not at all if there is none.
+            by = world.effects.crediting()
+
+            def land(kinds: tuple[DamageType, ...]) -> None:
+                with world.effects.credited(by):
+                    deal_damage(
+                        world, source, target, amount, dtype, detail,
+                        from_attack=from_attack, opportunity=opportunity, charge=charge,
+                        granted_by=granted_by, granted_via=granted_via, miss=miss, crit=crit,
+                        finisher=finisher,
+                        dtypes=(known.kinds or kinds or dtypes) if as_hit else dtypes,
+                        unpreventable=unpreventable, weapon=weapon, hand=hand, roll=roll,
+                        reprice=reprice, by_attack=by_attack, branch=branch,
+                        half_as=half_as, result=result, rider=True, waited=True)
+
+            blow.extra.append(settle_.Extra(target, land, own))
+            return 0
 
     # Duplicates dropped rather than kept: "cold and cold" is cold, and a
     # repeated type would have `min(resist)` and `all(immune)` read the
@@ -2313,7 +2424,7 @@ def deal_damage(
         # Empty for a one-type blow, so a listener that retypes by setting
         # `dtype` alone -- which is every one of them in the tree -- keeps
         # meaning what it has always meant.
-        dtypes=types if len(types) > 1 else (),
+        dtypes=types if len(types) > 1 else (), result=result,
     )
     announce.credit = credited  # ty: ignore[missing-attribute]
     # The context these mods were read with, for the same reason the attack
@@ -2425,6 +2536,10 @@ def deal_damage(
         # attack deals cold" is speaking about the attack, not about the
         # fire rider a feat hung off it.
         parts = [(types, parts[0][1]), *parts[1:]]
+    if not rider and result is not None and result.met is met:
+        met.dealt(world, target, types)
+        if not alive(world, target):
+            return 0
     # Read back off the event, the way the attack reads its target back. A
     # listener may move the blow onto somebody else -- one creature stepping
     # in front of another -- and everything below this line used the local.
@@ -2498,22 +2613,19 @@ def deal_damage(
         # damage in a fight. The entry existed and was never consulted,
         # which reads exactly like a working defence.
         #
-        # **Resistance and vulnerability are each spent once per blow**,
-        # which is why the per-part figures are capped at the largest one
-        # rather than summed. A creature with resist 5 to everything, hit
-        # for 10 with a sword and 5 with a fire rider, shrugs off five
-        # points and not ten: it has one resistance, not one per part.
-        # Vulnerability is the printed version of the same rule -- only the
-        # highest applies.
-        live: list[list[int]] = []
-        worst_vuln = 0
+        # **One resistance is spent once per hit, and so is vulnerability.** With resist 5
+        # to everything, a hit of 10 with a fire rider of 5 loses five points and not ten.
+        # Two resistances to two types are two, and each meets its own part: `Met.shrug`.
+        live: list[tuple[int, Resisted]] = []
+        worst_vuln, weakest = 0, 0
         # Parts an immunity removed outright. Counted into `resisted` with
         # the rest: the printed rows asking about it say "if the damage is
         # reduced", and an immunity reduces it the hardest.
         ignored = 0
         # The whole damage context, with `dtype` as a **string**: the gates on
         # `c.resist(when=)` were written against that.
-        resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types}
+        resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types,
+                      "by_attack": by_attack or result is not None}
         for part_types, value in parts:
             floor = 0
             if all(t in defences.immune for t in part_types):
@@ -2530,29 +2642,29 @@ def deal_damage(
                 floor = becomes
             # Each type by itself, then the weakest: walking through 5 of fire helps a blow of
             # cold and fire against a creature that resists 10 fire and 30 cold. #2388.
-            resist = min(
-                max(0, max(floor, _resists(world, target, t, defences, resist_ctx))
-                    - _ignored_resist(world, source, (t,), dmg_ctx))
-                for t in part_types
-            )
-            worst_vuln = max(
-                worst_vuln,
+            met_by = []
+            for t in part_types:
+                has = _met_by(world, target, t, defences, resist_ctx)
+                if floor > has.amount + has.more:
+                    has = Resisted(floor, t)
+                met_by.append(has.less(_ignored_resist(world, source, (t,), dmg_ctx)))
+            vuln = max(
                 max(defences.vulnerable.get(t, 0) for t in part_types),
                 _scoped_vuln(world, target, part_types, dmg_ctx),
             )
-            live.append([value, resist])
+            if vuln > worst_vuln:
+                worst_vuln, weakest = vuln, len(live)
+            live.append((value, min(met_by, key=lambda r: r.amount + r.more)))
         resisted += ignored
         if not live:
             amount = 0
         else:
             # Vulnerability goes on before resistance comes off, which is
-            # the printed order, and it goes on the power's own part so
-            # that a single-part blow -- every blow in the tree that has
-            # no typed rider -- lands on exactly the arithmetic this did
-            # before parts existed.
+            # the printed order, and it goes on the part it is to: vulnerable 5 fire
+            # is not for resist 10 cold to take off. #2707.
             weak = met.vuln(worst_vuln)
             made.append(Share(weak, "vulnerable"))
-            live[0][0] += weak
+            live[weakest] = (live[weakest][0] + weak, live[weakest][1])
             shrugged = met.shrug(live)
             amount = max(0, sum(v for v, _ in live) - shrugged)
             resisted += shrugged
@@ -2635,7 +2747,9 @@ def deal_damage(
             _destroy_conjuration(world, target, _conj, source)
         return 0
 
-    absorbed = min(health.temp, amount)
+    # "Damage from this attack ignores temporary hit points." #2737.
+    absorbed = (0 if health.temp and _mods(world, source, "past temp hp", dmg_ctx)
+                else min(health.temp, amount))
     health.temp -= absorbed
     landed = amount - absorbed
 
@@ -2652,7 +2766,7 @@ def deal_damage(
         detail=detail,
         dtypes=types if len(types) > 1 else (),
         resisted=resisted,
-        halved=before_half,
+        halved=before_half, result=result,
     )
     landed_ev.credit = credited  # ty: ignore[missing-attribute]
     # **The same provenance on the applied event**, because that is the one
@@ -2678,7 +2792,8 @@ def deal_damage(
         crossed = Bloodied(actor=target, source=source, power=detail)
         crossed.weapon = weapon  # ty: ignore[missing-attribute]
         world.bus.emit(crossed)
-    _check_down(world, target, health, source, crit, detail, weapon, was_up=was_up)
+    _check_down(world, target, health, source, crit, detail, weapon, was_up=was_up,
+                attacked=by_attack or result is not None)
     return landed
 
 
@@ -2701,17 +2816,21 @@ def heal(
     # first and announce after, which left a row like that clawing the
     # surplus back off `Health` -- the total came out right and the number
     # in the log did not.
+    # AFTER hears it once they are on, so "no longer bloodied" is true by then. #2742.
     offered = Healed(
         source=source, target=target, amount=amount, hp=health.hp,
         power=power, most=most,
     )
-    if world.bus.emit(offered).cancelled:
-        return 0
-    before = health.hp
-    health.hp = min(health.max_hp, health.hp + max(0, offered.amount))
-    offered.amount = health.hp - before
-    offered.hp = health.hp
-    return health.hp - before
+
+    def put_back(ev: Healed) -> None:
+        before = health.hp
+        asked = max(0, ev.amount)
+        health.hp = min(health.max_hp, before + asked)
+        ev.amount = health.hp - before
+        ev.over = asked - ev.amount
+        ev.hp = health.hp
+
+    return 0 if world.bus.emit(offered, put_back).cancelled else offered.amount
 
 
 def spend_surge(
@@ -2845,7 +2964,7 @@ def temp_hp(
 def _check_down(world: World, eid: int, health: Health,
                 source: int | None = None, crit: bool = False,
                 power: str = "", weapon: str = "",
-                silent: bool = False, was_up: bool = True) -> None:
+                silent: bool = False, was_up: bool = True, attacked: bool = False) -> None:
     from .query import is_
 
     if health.hp > 0:
@@ -2879,6 +2998,8 @@ def _check_down(world: World, eid: int, health: Health,
     # the `Effect.by` precedent, which is also why `Bloodied` does it this
     # way. #698.
     went_down.weapon = weapon  # ty: ignore[missing-attribute]
+    # Did an attack do it, by a hit or by what its miss pays? Off the wire too. #2732.
+    went_down.attacked = attacked  # ty: ignore[missing-attribute]
     # Somebody already at 0 or fewer does not drop again. #2414.
     if was_up:
         world.bus.emit(went_down)

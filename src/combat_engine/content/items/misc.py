@@ -150,10 +150,12 @@ from combat_engine.engine.movement import overrun
 from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.query import (
     concealment_of,
+    familiar_of,
     types_in,
     types_of,
     unseen_by,
 )
+from combat_engine.engine.triggers import would_land
 from combat_engine.engine.types import Cover
 
 ITEM = "item"
@@ -2264,12 +2266,15 @@ def i3518p1(c: Cast) -> None:
     if not c.strike():
         return
     held = c.cannot_attack(until=When.SAVE_ENDS)
+    if held is None:
+        return
 
     def swung_at(ev: AttackDeclared) -> None:
         if ev.target == foe:
             c.end_effect(held)
 
-    c.watch(AttackDeclared, swung_at, until=When.SAVE_ENDS, once=True)
+    watcher = c.watch(AttackDeclared, swung_at, until=When.ENCOUNTER)
+    held.on_end.append(lambda: c.world.effects.end(watcher, "the target is free"))
 
 
 @power("i686x1", level=4, cls=ITEM, action=ActionType.NONE,
@@ -2782,7 +2787,7 @@ def i3446p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
         return
-    c.damage("1d6", dtype=DamageType.LIGHTNING, on=foe)
+    c.damage("1d6", dtype=DamageType.LIGHTNING, on=foe, hit=c.trigger)
     for other in c.within(1, of=foe, side="enemy"):
         if other != foe:
             c.damage("1d6", dtype=DamageType.THUNDER, on=other)
@@ -2832,7 +2837,7 @@ def i1226x1(c: Cast) -> None:
 def i1226p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
-        c.damage("1d6", dtype=DamageType.FIRE, on=foe)
+        c.damage("1d6", dtype=DamageType.FIRE, on=foe, hit=c.trigger)
         c.ongoing(5, DamageType.FIRE, on=foe)
 
 
@@ -3180,7 +3185,7 @@ def i1704x1(c: Cast) -> None:
 def i1704p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
-        c.damage("1d6", dtype=DamageType.POISON, on=foe)
+        c.damage("1d6", dtype=DamageType.POISON, on=foe, hit=c.trigger)
 
 
 @power("i1742x1", level=7, cls=ITEM, action=ActionType.NONE,
@@ -3698,9 +3703,8 @@ def i740x1(c: Cast) -> None:
 @power("i865p1", level=8, cls=ITEM, usage=ENCOUNTER, action=INTERRUPT,
        reach=PERSONAL, target=SELF,
        trigger="an attack hits your familiar",
-       on=Trigger(Hit, lambda w, me, ev: (
-           getattr(ev, "target", None) is not None
-           and getattr(ev, "target", None) != me),
+       on=Trigger(AttackRolled, lambda w, me, ev: (
+           would_land(w, me, ev) and ev.target == familiar_of(w, me)),
            "an attack hits your familiar"))
 def i865p1(c: Cast) -> None:
     fam = c.familiar()

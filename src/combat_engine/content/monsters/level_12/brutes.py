@@ -519,7 +519,7 @@ def m2826a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.damage("1d10")
+            c.damage("1d10", hit=c.result)
 
 
 @power(
@@ -566,7 +566,7 @@ def m2826a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.damage("1d10")
+            c.damage("1d10", hit=c.result)
         c.push(2)
         c.prone()
 
@@ -1535,7 +1535,7 @@ def m5004a5(c: Cast) -> None:
         _recharge_on(c, DamageApplied, lambda ev: _psychic_on_me(c.world, c.me, ev))
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("2d8", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("2d8", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 # ==========================================================================

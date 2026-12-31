@@ -312,92 +312,12 @@ def f3424(c: Cast) -> None:
 
 @power("f3425", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       dropped=("c.cannot_target(me)",),
        trigger="you drop an enemy you have cursed to 0 hit points",
        on=Trigger(Dropped, both(by_me, cursed_by_me),
                   "you drop an enemy you have cursed", creature=True))
 def f3425(c: Cast) -> None:
-    """`Dropped` carries `source` as well as `actor`, so `by_me` reads the
-    killer and `cursed_by_me` the creature going down -- which is the two
-    halves of the printed sentence and the reason both are declared.
-
-    **This row's gap is permanent, and the sentence that used to say so
-    got its evidence wrong.** It read *"its two siblings print one and it
-    arrived as refs"*. Measured against `compendium.sqlite`, **none** of
-    the three pages carries an Associated Powers section and all three
-    link **zero** powers -- so the siblings are not the contrast this
-    claimed, and the three differ in what they *need* rather than in what
-    their pages hold. #1481.
-
-    What is true is the conclusion: this page says *"any power associated
-    with this feat"* and lists none, so there is nothing to extract and
-    no parser closes it. The symbol is therefore its **own**, not the one
-    `f1962` waits on -- sharing it would make `todo.py` report this row
-    ready the day that store lands, which is the exact fault one symbol
-    serving two needs produces.
-
-    **And no marker actually fits this**, which is parked on Camille as
-    `#1482`: `dropped=` promises a symbol that can never arrive, `defect=`
-    drops a working row, and `declined_clause=` records a decision nobody
-    made. `dropped=` with a per-ref symbol is the least wrong of the six
-    until that is ruled on.
-
-    ## Camille supplied the list, so the gap is no longer permanent
-
-    Asked on `#1610`, 2026-11-27, Camille named the six associated
-    powers. Resolved against `compendium.sqlite` and checked against the
-    build:
-
-    | ref | level | in `game.db` | declared |
-    |---|---|---|---|
-    | `p661` | 3 | yes | yes |
-    | `p1351` | 7 | yes | yes |
-    | compendium `Power` 4189 | 13 | no | no |
-    | compendium `Power` 1466 | 17 | no | no |
-    | compendium `Power` 426 | 23 | no | no |
-    | compendium `Power` 4298 | 27 | no | no |
-
-    **The last four are written as source ids and not as refs, because
-    they are not refs.** A `pNNNN` ref is a thing in *this* tree, and an
-    above-ceiling compendium row has none -- so citing them that way
-    claimed something false, and `refs.py` was right to refuse it: *"4
-    refs named in prose resolving to nothing"*. The ids are kept because
-    they are the only record of which powers the page omits.
-
-    **Two are in band and already declared.** The other four are paragon
-    and epic, so they are absent by the level ceiling rather than by any
-    fault -- the same split a corpus-wide count found for every feat: 737
-    associated-power references in the compendium, 478 edges in
-    `game.db`, and all 259 lost ones paragon or epic with **zero** heroic
-    among them.
-
-    So *"this row's gap is permanent"*, above, is **false** as of that
-    answer, and `compendium.associated_powers(f3425)` is the wrong
-    symbol: the page does lack the block, and it no longer matters,
-    because the list is known and a hand-written edge list is how this
-    tree records a printed fact an import cannot supply.
-
-    **What is genuinely left is one verb.** The clause is *"when you hit
-    an enemy with an associated power augmented by this feat, the target
-    cannot include you as a target in its attacks until the start of your
-    next turn."* The augment half needs nothing -- `c.spend_charge` on
-    `features.warlock.FELL`, as the paragraph below already says. What has
-    no reader is the restriction: nothing excludes one creature from
-    another's target pool. `c.cannot_act` and `c.cannot_approach` are the
-    near neighbours and neither says it.
-
-    Re-pointed to that verb, so the symbol names something that can
-    arrive, and the clause goes into `p661` and `p1351` the day it does.
-    #1610.
-
-    **The augment marker is gone from this row too, and it was never its
-    gap.** `c.augment_with(resource)` named nothing missing -- the spend is
-    `c.spend_charge` on `features.warlock.FELL` and the other six of these
-    feats are written (#630) -- so carrying it here said the clause was
-    waiting on a verb when it is waiting on a column. One marker, one gap:
-    with no Associated Powers list there is no power to write the clause
-    into, which `feat.associated_powers` already says.
-    """
+    """The boost is in the two powers it names that a hero can have, `p661` and `p1351`:
+    Camille supplied the list on #1610, for the page prints none."""
     c.shift(3 + c.int_mod)
 
 

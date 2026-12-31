@@ -447,14 +447,28 @@ def p7260(c: Cast) -> None:
         for sq in spread(theirs, 1) - theirs
     )
     if walled:
-        c.flat(c.roll(c.w(1)), on=victim)
+        c.damage(c.w(1), on=victim, hit=c.result)
 
 
-def _ally_hurt_within(radius: int, *, weapon: bool = False):  # noqa: ANN202
+def _ally_hit_within(radius: int):  # noqa: ANN202
+    """An enemy within `radius` has just hit an ally of mine, by hand or from afar."""
+
+    def check(world: World, me: int, ev: Event) -> bool:
+        struck, foe = getattr(ev, "target", None), getattr(ev, "attacker", None)
+        return (struck is not None and foe is not None and struck != me
+                and team(world, struck) is team(world, me)
+                and team(world, foe) is not team(world, me)
+                and distance_between(world, me, foe) <= radius
+                and (by_melee(world, me, ev) or by_ranged(world, me, ev)))
+
+    return check
+
+
+def _ally_hurt_within(radius: int):  # noqa: ANN202
     """An enemy within `radius` has just damaged an ally of mine.
 
-    Declared on `DamageRolled` rather than on the printed `Hit`: both rows
-    below move or reduce the damage, and by the time a `Hit` is announced
+    Declared on `DamageRolled` rather than on the printed `Hit`: the row
+    below reduces the damage, and by the time a `Hit` is announced
     the only thing left to change is a number that has not been made yet.
     """
 
@@ -469,9 +483,7 @@ def _ally_hurt_within(radius: int, *, weapon: bool = False):  # noqa: ANN202
             return False
         if team(world, foe) is team(world, me):
             return False
-        if distance_between(world, me, foe) > radius:
-            return False
-        return not weapon or by_melee(world, me, ev) or by_ranged(world, me, ev)
+        return distance_between(world, me, foe) <= radius
 
     return check
 
@@ -491,24 +503,17 @@ _ALLY_STRUCK_AT_TEN = "an enemy within 10 squares hits your ally with a melee or
     attack=Attack(STR, vs=AC),
     trigger=_ALLY_STRUCK_AT_TEN,
     on=Trigger(
-        DamageRolled,
-        when=_ally_hurt_within(10, weapon=True),
+        Hit,
+        when=_ally_hit_within(10),
         text=_ALLY_STRUCK_AT_TEN,
     ),
 )
 def p7261(c: Cast) -> None:
-    """"Hits you instead of the ally" is the damage moving, which is what
-    `c.absorb` does -- an attack that hits for nothing is not stepped in
-    front of, because there is nothing to take.
-
-    The row is declared with no target and finds the enemy on the event:
-    a `DamageRolled` names its attacker `source`, which the dispatcher's
-    own targeting does not read.
-    """
-    foe = getattr(c.trigger, "source", None)
+    """All of the hit moves, not only its damage. #2730."""
+    foe = getattr(c.trigger, "attacker", None)
     if foe is None:
         return
-    c.absorb()
+    c.redirect(to=c.me)
     landing = _beside(c, c.me)
     if landing:
         c.pull(

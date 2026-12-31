@@ -661,7 +661,7 @@ def m4759a2(c: Cast) -> None:
         if c.use_power(ref, on=foe) and c.landed:
             landed += 1
     if landed == 2:
-        c.flat(4, on=foe)
+        c.flat(4, on=foe, hit=c.swing)
 
 
 @power(

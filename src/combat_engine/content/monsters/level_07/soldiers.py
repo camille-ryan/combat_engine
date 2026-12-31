@@ -57,7 +57,6 @@ from combat_engine.engine import (
     DamageType,
     Defense,
     Effect,
-    Initiative,
     Keyword,
     Melee,
     Powers,
@@ -73,7 +72,6 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.components import Budget
 from combat_engine.engine.dsl import use
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -1392,47 +1390,15 @@ def m494a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m494a1(c: Cast) -> None:
-    """A solo acting twice a round: a second slot in the initiative order.
+    """At 10 above its own count it bites or claws. It isn't a turn, so nothing that runs
+    until its next one is over. #2738."""
 
-    The printed line buys a free action at that count rather than a whole
-    turn, and there is no way to hand out a turn with one action in it --
-    `c.extra_turn` is what the engine has for a creature that acts again, so
-    the rest of that turn's budget is spent once the attack is made.
+    def act() -> None:
+        ref = c.choose(["m494a2", "m494a3"], "m494a1: which attack")
+        if ref:
+            c.use_power(ref, spend=False)
 
-    The spliced slot always sorts above its own, being ten higher, so the
-    *first* of its turns each round is that one, which is how the two are
-    told apart. Whichever attack it makes there is a real choice and is
-    offered as one. If it is being held by a stun or a domination, that ends
-    instead of the attack happening, as printed.
-    """
-    me = c.me
-    slots: dict[int, int] = {}
-
-    def strike(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        slots[c.world.round] = slots.get(c.world.round, 0) + 1
-        if slots[c.world.round] != 1:
-            return
-        gripped = [
-            eff
-            for eff in c.world.effects.of(me)
-            if any(cond in HELD_FAST for cond in eff.conditions)
-        ]
-        if gripped:
-            for eff in gripped:
-                c.world.effects.end(eff, "m494a1")
-            return
-        ref = c.choose(["m494a2", "m494a3"], "m494a1: which attack") or "m494a2"
-        use(c.world, me, ref)
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.standard = budget.move = budget.minor = 0
-
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(init.rolled + 10)
-    c.watch(TurnStart, strike, until=When.ENCOUNTER, on=me, label="m494a1")
+    c.acts_at(10, act)
 
 
 @power(

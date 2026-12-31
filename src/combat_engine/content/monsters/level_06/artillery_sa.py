@@ -1079,7 +1079,7 @@ def m3314a5(c: Cast) -> None:
 def m3826a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -1393,14 +1393,12 @@ def m4120a4(c: Cast) -> None:
     usage=Usage.RECHARGE,
     recharge=5,
     action=STANDARD,
-    reach=AreaBurst(1, 40),
+    reach=AreaBurst(1, 40, minimum=10),
     target=EACH_ENEMY,
     attack=Attack(vs=AC, printed=15),
     damage=Damage("4d6", 0, kind=LIMITED),
-    dropped=("Range(minimum=)",),
 )
 def m4145a0(c: Cast) -> None:
-    """"Minimum range 10" has nowhere to go -- `Range` has no such field."""
     if c.strike():
         c.hit()
 
@@ -1611,10 +1609,12 @@ def m4771a4(c: Cast) -> None:
         if saved_ev.actor == victim and saved_ev.saved and saved_ev.against == str(held):
             c.restore_use(ref, on=me)
 
-    c.watch(
-        SavingThrow, recharged, until=When.SAVE_ENDS, on=me, once=True,
+    # The save is told before it ends the burn, so this still hears it.
+    watcher = c.watch(
+        SavingThrow, recharged, until=When.ENCOUNTER, on=me, once=True,
         label=f"{ref} recharge",
     )
+    held.on_end.append(lambda: c.world.effects.end(watcher, "the burn ended"))
 
 
 @power(

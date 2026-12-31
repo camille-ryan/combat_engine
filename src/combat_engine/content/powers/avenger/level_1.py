@@ -449,7 +449,7 @@ def p11038(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.damage(c.w(1), c.wis_mod)
-    c.damage("1d6", dtype=DamageType.LIGHTNING)
+    c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
     spent: list[int] = []
 
     def echo(ev: DamageApplied) -> None:
@@ -459,7 +459,7 @@ def p11038(c: Cast) -> None:
         if declared is None or declared.attack is None:
             return
         spent.append(1)
-        c.flat(c.roll("1d6"), dtype=DamageType.THUNDER, on=victim)
+        c.damage("1d6", dtype=DamageType.THUNDER, on=victim, hit=ev)
 
     c.watch(DamageApplied, echo, until=When.SONT, on=c.me, label=f"{c.ref} echo")
 

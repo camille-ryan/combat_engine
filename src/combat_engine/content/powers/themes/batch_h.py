@@ -163,11 +163,12 @@ def _mod_of(c: Cast, ref: str) -> int:
     """"The ability modifier used in the triggering attack", read off the row
     that rolled it. A monster's line names no ability and answers 0."""
     row = get(ref) if ref else None
-    ability = getattr(getattr(row, "attack", None), "ability", None)
-    if ability is None:
-        return 0
+    line = getattr(row, "attack", None)
     stats = c.world.get(c.me, Stats)
-    return stats.mod(ability) if stats is not None else 0
+    if line is None or line.ability is None or stats is None:
+        return 0
+    # A line may offer two abilities. #2724.
+    return stats.mod(line.ability_for(c.world, c.me, ref))
 
 
 def _next_ally(
@@ -1150,7 +1151,7 @@ def p14171(c: Cast) -> None:
     foe = getattr(ev, "target", None)
     if foe is None:
         return
-    c.flat(_mod_of(c, getattr(ev, "power", "")), on=foe, from_attack=False)
+    c.flat(_mod_of(c, getattr(ev, "power", "")), on=foe, from_attack=False, hit=c.trigger)
     c.prone(on=foe)
 
 
@@ -1246,7 +1247,7 @@ def p14322(c: Cast) -> None:
     if foe is None or not c.adjacent(foe):
         return
     c.damage("1d6", dtype=DamageType.NECROTIC, on=c.me)
-    c.damage("1d12", dtype=DamageType.NECROTIC, on=foe)
+    c.damage("1d12", dtype=DamageType.NECROTIC, on=foe, hit=c.trigger)
 
 
 @power(

@@ -72,7 +72,7 @@ def p13430(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.cha_mod, dtype=DamageType.FORCE)
         if alone:
-            c.damage(c.w(3), dtype=DamageType.FORCE)
+            c.damage(c.w(3), dtype=DamageType.FORCE, hit=c.result)
     else:
         c.half_damage(c.w(2), c.cha_mod, dtype=DamageType.FORCE)
 

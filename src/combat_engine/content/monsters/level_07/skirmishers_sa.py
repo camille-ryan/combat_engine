@@ -578,7 +578,7 @@ def m1166a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d8"))
+            c.flat(c.roll("1d8"), hit=c.result)
 
 
 @power(
@@ -2629,7 +2629,7 @@ def m5730a4(c: Cast) -> None:
 
     _recharge_on(c, DamageApplied, recharged)
     victim = c.trigger.target
-    c.flat(c.roll("2d6"), dtype=DamageType.PSYCHIC, on=victim)
+    c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------

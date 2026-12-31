@@ -70,6 +70,7 @@ from combat_engine.engine import (
     Cover,
     Damage,
     DamageType,
+    Effect,
     Keyword,
     Melee,
     MeleeOrRanged,
@@ -101,7 +102,7 @@ from combat_engine.engine.events import (
     TurnStart,
 )
 from combat_engine.engine.monster_math import LIMITED, MINION
-from combat_engine.engine.query import cover_between, distance_between, team
+from combat_engine.engine.query import cover_between, distance_between, lingers, team
 from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
 from combat_engine.engine.types import Light
 
@@ -361,7 +362,7 @@ def m1587a0(c: Cast) -> None:
     second flat blow -- not one roll of two types, so no marker."""
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d8"), dtype=DamageType.FIRE)
+        c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -534,19 +535,16 @@ def m1740a2(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=19),
     damage=Damage("2d8", 4, kind=LIMITED),
-    dropped=("c.restrict_targets()",),
+    recharge_while=lambda world, eid: not lingers(world, "m1740a3", by=eid),
 )
 def m1740a3(c: Cast) -> None:
-    """"Can only target the m1740" while held has nowhere to go: a creature can be kept
-    from a row or an action, and not from choosing somebody."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     held = c.grab(on=victim)
-    c.shares_space(on=c.me, until=When.ENCOUNTER)
-    c.pull(1, on=victim, to=c.here)
-    c.sustained(held, c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=victim),
+    c.shut_in(c.carries(held, on=victim), on=victim, but=c.me, one_way=True)
+    c.sustained(held, c.condition(Condition.RESTRAINED, until=When.ESCAPE, on=victim),
                 then=lambda: c.flat(10, on=victim))
 
 
@@ -1046,7 +1044,7 @@ def m4015a0(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(), 4)
         if c.result is not None and c.result.critical:
-            c.flat(c.roll("1d8") + 12)
+            c.flat(c.roll("1d8") + 12, hit=c.result)
         c.shift(2)
 
 
@@ -1159,12 +1157,10 @@ def m4214a1(c: Cast) -> None:
     keywords=[Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("2d8", 5, dtype=DamageType.FORCE, kind=LIMITED),
-    dropped=("c.damage(ignore_temp_hp=)",),
 )
 def m4214a2(c: Cast) -> None:
-    """The blow and the prone both play. Nothing lets a row's damage skip
-    past temporary hit points -- `DamageApplied.absorbed` is a fact read
-    afterwards, not a knob set beforehand."""
+    if c.first:
+        c.past_temp_hp()
     if c.strike():
         c.hit()
         c.prone()
@@ -2173,13 +2169,29 @@ def m5786a6(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.immune(vs=)",),
 )
 def m5789a0(c: Cast) -> None:
-    """"Takes damage as normal but ignores all other effects" of a Will
-    attack has no general hook -- a rider is applied by the attacking
-    row's own body right after `c.hit()`, not through anything this
-    creature could intercept or cancel after the fact."""
+    """The damage lands and the rest is undone. Held from the hit until that hit is over,
+    so the next blow of the same attacker, at its AC say, is whole again."""
+    me = c.me
+    held: list[Effect | None] = []
+
+    def at_its_will(ev: Hit) -> bool:
+        return ev.target == me and ev.vs is WILL
+
+    def shrug(ev: Hit) -> None:
+        if at_its_will(ev):
+            held.extend((c.undo_riders(ev, on=me, until=When.ENCOUNTER),
+                         c.resist_forced(99, on=me, until=When.ENCOUNTER)))
+
+    def over(_ev: Hit) -> None:
+        while held:
+            eff = held.pop()
+            if eff is not None and not eff.ended:
+                c.world.effects.end(eff, "that attack is over")
+
+    c.watch(Hit, shrug, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, over, until=When.ENCOUNTER, on=me, waits=at_its_will, label=f"{c.ref} over")
 
 
 @power(

@@ -89,6 +89,7 @@ from combat_engine.content.monsters.level_10.soldiers import (
     _qualified_rider,
     _release,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -121,7 +122,6 @@ from combat_engine.engine import (
     Damage,
     DamageType,
     Effect,
-    Health,
     Ident,
     Initiative,
     Keyword,
@@ -163,13 +163,11 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
-    alive,
     bloodied,
     creatures,
     distance_between,
     has_combat_advantage,
     team,
-    types_of,
 )
 from combat_engine.engine.triggers import Trigger, about_me, by_melee, targets_me
 from combat_engine.engine.zones import Zone
@@ -291,7 +289,9 @@ def _ca_synergy(c: Cast) -> None:
     c.gains_advantage(shared, until=When.ENCOUNTER, on=me)
 
 
-def _grants_ca_until_it_swings(c: Cast, victim: int | None, *, on_miss_too: bool = False) -> None:
+def _grants_ca_until_it_swings(
+    c: Cast, victim: int | None, *, on_miss_too: bool = False, until: When = When.SAVE_ENDS,
+) -> None:
     """ "Grants combat advantage until it hits [or misses] the attacker."
 
     `c.grants_advantage` alone only answers the save-ends half; the early
@@ -300,7 +300,7 @@ def _grants_ca_until_it_swings(c: Cast, victim: int | None, *, on_miss_too: bool
     """
     if victim is None:
         return
-    hold = c.grants_advantage(until=When.SAVE_ENDS, on=victim)
+    hold = c.grants_advantage(until=until, on=victim)
     if hold is None:
         return
     me = c.me
@@ -309,9 +309,10 @@ def _grants_ca_until_it_swings(c: Cast, victim: int | None, *, on_miss_too: bool
         if getattr(ev, "attacker", None) == victim and getattr(ev, "target", None) == me:
             c.world.effects.end(hold, "it swung")
 
-    c.watch(Hit, freed, until=When.SAVE_ENDS, on=me, once=True, label=f"{c.ref} freed-hit")
-    if on_miss_too:
-        c.watch(Miss, freed, until=When.SAVE_ENDS, on=me, once=True, label=f"{c.ref} freed-miss")
+    for event in (Hit, Miss) if on_miss_too else (Hit,):
+        watcher = c.watch(event, freed, until=When.ENCOUNTER, on=me,
+                          label=f"{c.ref} freed-{event.__name__.lower()}")
+        hold.on_end.append(lambda w=watcher: c.world.effects.end(w, "the advantage ended"))
 
 
 def _punish_departure(c: Cast, use_ref: str) -> None:
@@ -389,7 +390,7 @@ def _difficult_aura(c: Cast, radius: int) -> None:
 def m1000a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(3, dtype=DamageType.FORCE)
+        c.flat(3, dtype=DamageType.FORCE, hit=c.result)
         c.mark()
 
 
@@ -407,7 +408,7 @@ def m1000a0(c: Cast) -> None:
 def m1000a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(3, dtype=DamageType.FORCE)
+        c.flat(3, dtype=DamageType.FORCE, hit=c.result)
         c.mark()
 
 
@@ -747,7 +748,7 @@ def m1101a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if already_held:
-            c.damage("2d6", 0, on=victim)
+            c.damage("2d6", 0, on=victim, hit=c.result)
         c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS)
 
 
@@ -1093,7 +1094,6 @@ def m2025a1(c: Cast) -> None:
         c.condition(*conds, until=When.EOTNT)
 
 
-_M2025_KILLS = (DamageType.FIRE, DamageType.RADIANT)
 
 
 @power(
@@ -1106,43 +1106,7 @@ _M2025_KILLS = (DamageType.FIRE, DamageType.RADIANT)
     keywords=[Keyword.HEALING],
 )
 def m2025a2(c: Cast) -> None:
-    """Refusing to die unless the killing blow is fire or radiant -- the
-    `m1578a2` shape (a level below) settled this for a different kill
-    pair; here it is this creature's own."""
-    me = c.me
-    down = f"{c.ref} down"
-    c.revives_unless(*_M2025_KILLS, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 15:
-            c.heal(15 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me:
-            return
-        damaged = next(
-            (
-                past
-                for past in reversed(c.world.bus.log[: ev.seq])
-                if getattr(past, "target", None) == me and hasattr(past, "dtype")
-            ),
-            None,
-        )
-        if damaged is not None and types_of(damaged, _M2025_KILLS):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `on_end=` rather than reaching into the returned Effect, which
-        # is the door `#1326` opened. `label=` stays: the guard three
-        # lines up reads this hold BY NAME, so dropping it to the ref
-        # would make that test ask about a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 15, DamageType.FIRE, DamageType.RADIANT)
 
 
 # ==========================================================================
@@ -1270,7 +1234,7 @@ def m2064a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.is_(Condition.IMMOBILIZED, on=victim):
-            c.damage("3d6", 0, dtype=DamageType.PSYCHIC)
+            c.damage("3d6", 0, dtype=DamageType.PSYCHIC, hit=c.result)
         c.penalty(
             "save", 2, on=victim, until=When.SONT,
             when=lambda ctx: Condition.IMMOBILIZED in ctx.get("conditions", ()),
@@ -1367,7 +1331,7 @@ def m2067a2(c: Cast) -> None:
 def m2068a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -1384,7 +1348,7 @@ def m2068a0(c: Cast) -> None:
 def m2068a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -1457,7 +1421,6 @@ def m2068a3(c: Cast) -> None:
     if pick is not None:
         c.resume_regeneration(on=pick)
 
-_M2068_KILLS = (DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -1470,40 +1433,7 @@ _M2068_KILLS = (DamageType.ACID, DamageType.FIRE)
     keywords=[Keyword.HEALING],
 )
 def m2068a4(c: Cast) -> None:
-    me = c.me
-    down = f"{c.ref} down"
-    c.revives_unless(*_M2068_KILLS, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 10:
-            c.heal(10 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me:
-            return
-        damaged = next(
-            (
-                past
-                for past in reversed(c.world.bus.log[: ev.seq])
-                if getattr(past, "target", None) == me and hasattr(past, "dtype")
-            ),
-            None,
-        )
-        if damaged is not None and types_of(damaged, _M2068_KILLS):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `on_end=` rather than reaching into the returned Effect, which
-        # is the door `#1326` opened. `label=` stays: the guard three
-        # lines up reads this hold BY NAME, so dropping it to the ref
-        # would make that test ask about a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -1874,7 +1804,7 @@ def m2784a4(c: Cast) -> None:
 def m3273a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
         c.mark(until=When.EOTNT)
 
 
@@ -1895,7 +1825,7 @@ def m3273a0(c: Cast) -> None:
 def m3273a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
         c.mark(until=When.EOTNT)
         c.condition(Condition.IMMOBILIZED, until=When.EOTNT)
 
@@ -2066,7 +1996,6 @@ def m3795a2(c: Cast) -> None:
     c.threatens(2)
 
 
-_M3795_KILLS = (DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -2079,40 +2008,7 @@ _M3795_KILLS = (DamageType.ACID, DamageType.FIRE)
     keywords=[Keyword.HEALING],
 )
 def m3795a3(c: Cast) -> None:
-    me = c.me
-    down = f"{c.ref} down"
-    c.revives_unless(*_M3795_KILLS, on=me)
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 10:
-            c.heal(10 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me:
-            return
-        damaged = next(
-            (
-                past
-                for past in reversed(c.world.bus.log[: ev.seq])
-                if getattr(past, "target", None) == me and hasattr(past, "dtype")
-            ),
-            None,
-        )
-        if damaged is not None and types_of(damaged, _M3795_KILLS):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == down for eff in c.world.effects.of(me)):
-            return
-        c.prone(on=me)
-        # `on_end=` rather than reaching into the returned Effect, which
-        # is the door `#1326` opened. `label=` stays: the guard three
-        # lines up reads this hold BY NAME, so dropping it to the ref
-        # would make that test ask about a label nothing lays.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=down, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref, waits=False)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE)
 
 
 # ==========================================================================
@@ -3087,7 +2983,7 @@ def m5495a0(c: Cast) -> None:
 def m5495a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 3, dtype=DamageType.PSYCHIC)
+        c.damage("1d8", 3, dtype=DamageType.PSYCHIC, hit=c.result)
         c.mark()
 
 
@@ -3253,7 +3149,7 @@ def m5541a1(c: Cast) -> None:
 def m5541a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("3d8", 0, dtype=DamageType.PSYCHIC)
+        c.damage("3d8", 0, dtype=DamageType.PSYCHIC, hit=c.result)
         c.mark(until=When.SAVE_ENDS)
 
 
@@ -3802,7 +3698,7 @@ def m5788a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.adjacent(victim):
-            c.damage("2d8", 0, on=victim)
+            c.damage("2d8", 0, on=victim, hit=c.result)
 
 
 @power(
@@ -4920,7 +4816,8 @@ def m6365a0(c: Cast) -> None:
             c.damage("2d8", 0, dtype=DamageType.NECROTIC, on=victim)
         else:
             c.hit()
-        _grants_ca_until_it_swings(c, victim, on_miss_too=True)
+        # The card gives no save: it lasts until the target swings.
+        _grants_ca_until_it_swings(c, victim, on_miss_too=True, until=When.ENCOUNTER)
 
 
 @power("m6365a1", level=10, usage=AT_WILL, action=MINOR, reach=PERSONAL, target=NO_TARGET)
@@ -5020,7 +4917,7 @@ def m6642a0(c: Cast) -> None:
 def m6642a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d10", 0, dtype=DamageType.POISON)
+        c.damage("1d10", 0, dtype=DamageType.POISON, hit=c.result)
         c.grab(dc=18)
 
 

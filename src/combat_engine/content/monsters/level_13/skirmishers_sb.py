@@ -126,11 +126,11 @@ from combat_engine.engine import (
     Effect,
     EffectApplied,
     Hit,
-    Initiative,
     Keyword,
     Melee,
     Miss,
     MoveEnd,
+    Movement,
     Ranged,
     Size,
     Square,
@@ -1300,17 +1300,11 @@ def m1487a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("conditions.Rules.wake_on_damage",),
+    out_of_combat=True,
 )
 def m1487a5(c: Cast) -> None:
-    """The clause turns off a rule the engine does not have.
-
-    `conditions.RULES[Condition.UNCONSCIOUS]` has no wake-on-damage term and
-    nothing in `resolve.deal_damage` ends an unconscious hold, so there is
-    nothing here to suppress and nothing to write. Marked rather than left
-    looking finished: the day damage does wake a sleeper, this row has work
-    to do and the symbol goes red.
-    """
+    """Nothing here wakes a sleeper by hurting it, so the line is already so: whoever a
+    sleep effect put out stays out until that effect ends."""
 
 
 @power(
@@ -2443,7 +2437,7 @@ def m4539a0(c: Cast) -> None:
     is rolled here."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.PSYCHIC)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -2460,7 +2454,7 @@ def m4539a0(c: Cast) -> None:
 def m4539a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.PSYCHIC)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, hit=c.result)
     c.shift(2)
 
 
@@ -3284,32 +3278,28 @@ def m5879a1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.extra_turn(free_only=)",),
 )
 def m5879a2(c: Cast) -> None:
-    """A second slot in the order, at ten over its own check.
+    """At 10 above his own count he flies and bites or claws on the way, and that is all:
+    not a second turn, which this was. The +4 is for that flight. #2738."""
 
-    `Initiative.rolled` is that check, so the count is computed and
-    `c.extra_turn` is the engine's way of saying a solo acts again. What is
-    dropped is the *shape* of the slot: the card gives a free action that
-    flies and swings once, and the engine's second slot is a whole turn, so
-    the +4 to defences against opportunity attacks that rides on that one
-    movement has no movement to ride on either.
+    def act() -> None:
+        moves = c.world.get(c.me, Movement)
+        far = max(c.speed_of(), moves.modes.get("fly", 0) if moves is not None else 0)
+        guards = [
+            c.bonus(d, 4, until=When.ENCOUNTER, on=c.me, kind="untyped",
+                    when=lambda ctx: bool(ctx.get("opportunity")))
+            for d in (AC, FORT, REF, WILL)
+        ]
+        try:
+            ref = c.choose(["m5879a3", "m5879a4"], f"{c.ref}: which attack")
+            c.in_passing(far, ref or "m5879a3", at="fly", quiet="")
+        finally:
+            for guard in guards:
+                if guard is not None:
+                    c.world.effects.end(guard, "the flight is over")
 
-    The other printed half is written: a dominating or stunning effect ends
-    instead of the attack being made, which is asked at the start of each of
-    its turns.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=10 + init.rolled)
-
-    def dawn(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost:
-            c.cure(Condition.STUNNED, Condition.DOMINATED, on=me)
-
-    c.watch(TurnStart, dawn, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.acts_at(10, act)
 
 
 @power(
@@ -3740,7 +3730,7 @@ def m6149a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER)
+        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER, hit=c.result)
     c.push(2)
 
 
@@ -3775,9 +3765,9 @@ def m6149a2(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("2d8", dtype=DamageType.THUNDER)
+    c.damage("2d8", dtype=DamageType.THUNDER, hit=c.result)
     if c.crit:
-        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER)
+        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER, hit=c.result)
     c.push(2)
 
 

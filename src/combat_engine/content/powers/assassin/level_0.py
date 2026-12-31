@@ -182,7 +182,11 @@ def invokes_shrouds(c: Cast) -> None:
             # not. f3638 raises the die each shroud is worth; how many there
             # are is the board's business and no feat's.
             face = card.dice_for(card.ref, "1d6").split("d")[-1]
-            card.flat(card.roll(f"{count}d{face}") + count * per, on=ev.target)
+            # "This damage roll never benefits from bonuses to damage rolls": a part of the
+            # hit has had them already, and after a miss it is no attack's own damage.
+            landed = isinstance(ev, Hit)
+            card.flat(card.roll(f"{count}d{face}") + count * per, on=ev.target,
+                      hit=ev if landed else None, from_attack=landed)
         # **`f3636`'s clause, written here per #550.** It keeps the count
         # on the target when the blow that invoked them was a critical hit
         # with a shadow power. The event answers both halves -- `Miss`
@@ -338,9 +342,9 @@ def p13799(c: Cast) -> None:
         return
     dice = 1 + sum(c.level >= n for n in (3, 7, 13, 17, 23, 27))
     if c.is_(Condition.HELPLESS, on=victim):
-        c.flat(dice * 10, on=victim)
+        c.flat(dice * 10, on=victim, hit=c.trigger)
     else:
-        c.damage(f"{dice}d10", on=victim)
+        c.damage(f"{dice}d10", on=victim, hit=c.trigger)
 
 
 @power(
@@ -366,9 +370,9 @@ def p14372(c: Cast) -> None:
         return
     dice = 1 + (c.level >= 11) + (c.level >= 21)
     if c.is_(Condition.HELPLESS, on=victim):
-        c.flat(dice * 10, on=victim)
+        c.flat(dice * 10, on=victim, hit=c.trigger)
     else:
-        c.damage(f"{dice}d10", on=victim)
+        c.damage(f"{dice}d10", on=victim, hit=c.trigger)
 
 
 @power(

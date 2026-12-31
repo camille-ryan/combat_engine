@@ -1385,7 +1385,7 @@ def m4305a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    c.flat(c.roll("1d6"), on=victim)
+    c.damage("1d6", on=victim, hit=c.trigger)
     c.prone(on=victim)
 
 
@@ -2388,7 +2388,7 @@ def m5843a5(c: Cast) -> None:
     if not c.basic(on=victim):
         return
     if c.landed:
-        c.flat(c.roll("2d6"), on=victim)
+        c.flat(c.roll("2d6"), on=victim, hit=c.swing)
     else:
         c.flat(c.roll("1d6"), on=c.me)
 
@@ -2583,8 +2583,9 @@ def m5923a3(c: Cast) -> None:
         c.shift(1)
         c.slide(1, on=victim)
 
-    c.watch(Hit, extra, until=When.SAVE_ENDS, on=me, label=f"{c.ref} rattled watch",
-            waits=lambda ev: boosted in c.world.effects.of(victim))
+    watcher = c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label=f"{c.ref} rattled watch",
+                      waits=lambda ev: boosted in c.world.effects.of(victim))
+    boosted.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 @power(

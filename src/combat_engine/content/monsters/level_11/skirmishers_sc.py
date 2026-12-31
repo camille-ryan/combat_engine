@@ -918,7 +918,7 @@ def m1687a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d8"))
+        c.flat(c.roll("1d8"), hit=c.result)
 
 
 @power(
@@ -970,7 +970,7 @@ def m1687a3(c: Cast) -> None:
             continue
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d8"))
+            c.flat(c.roll("1d8"), hit=c.result)
         c.ongoing(5)
 
 
@@ -1055,11 +1055,11 @@ def m2096a1(c: Cast) -> None:
     victim = c.choose(_chargeable(c.world, c.me), "which enemy to charge")
     if victim is None:
         return
-    landed: list[int] = []
+    landed: list[Hit] = []
 
     def struck(ev: Hit) -> None:
         if ev.attacker == c.me and ev.granted_via == c.ref:
-            landed.append(ev.target)
+            landed.append(ev)
 
     tally = c.watch(Hit, struck, until=When.EOT, on=c.me, label=f"{c.ref} tally")
     try:
@@ -1067,7 +1067,7 @@ def m2096a1(c: Cast) -> None:
     finally:
         c.world.effects.end(tally, "the charge is over")
     if landed:
-        c.damage("2d8", dtype=DamageType.POISON, on=landed[0])
+        c.damage("2d8", dtype=DamageType.POISON, on=landed[0].target, hit=landed[0])
         c.shift(3)
 
 
@@ -1228,7 +1228,7 @@ def m3241a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d8"))
+        c.flat(c.roll("1d8"), hit=c.result)
     c.mark(until=When.EONT)
 
 
@@ -1266,7 +1266,7 @@ def m3241a2(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d8"))
+        c.flat(c.roll("1d8"), hit=c.result)
     c.ongoing(10)
 
 
@@ -2206,7 +2206,7 @@ def m5396a2(c: Cast) -> None:
     with the rest of the line on a critical as the rule reads."""
     if c.strike():
         c.hit()
-        c.damage("2d8", 0, dtype=DamageType.POISON)
+        c.damage("2d8", 0, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -2223,7 +2223,7 @@ def m5396a2(c: Cast) -> None:
 def m5396a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("2d8", 0, dtype=DamageType.POISON)
+        c.damage("2d8", 0, dtype=DamageType.POISON, hit=c.result)
         c.slowed(until=When.EONT)
 
 
@@ -2327,7 +2327,7 @@ def m5585a2(c: Cast) -> None:
         return
     c.hit()
     if c.is_(Condition.SLOWED, on=victim) or c.is_(Condition.IMMOBILIZED, on=victim):
-        c.damage("2d6", 0)
+        c.damage("2d6", 0, hit=c.result)
 
 
 @power(
@@ -2584,7 +2584,7 @@ def m6202a0(c: Cast) -> None:
 def m6202a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d10", 0, dtype=DamageType.COLD)
+        c.damage("1d10", 0, dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -2839,7 +2839,7 @@ def m991a0(c: Cast) -> None:
     c.hit()
     if c.crit:
         edge = c.result is not None and c.result.advantage
-        c.flat(c.roll("2d8" if edge else "2d6"))
+        c.flat(c.roll("2d8" if edge else "2d6"), hit=c.result)
 
 
 @power(
@@ -2997,7 +2997,7 @@ def m997a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(

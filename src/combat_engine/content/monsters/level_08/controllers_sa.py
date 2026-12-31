@@ -131,7 +131,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.components import Movement, Powers
+from combat_engine.engine.components import Health, Movement, Powers
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackRolled,
@@ -161,6 +161,7 @@ from combat_engine.engine.query import (
     scenery,
 )
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.query import team as side_of
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -900,7 +901,7 @@ def m1812a0(c: Cast) -> None:
     bonus = 7 if c.bloodied(on=c.me) else 5
     c.damage("2d6", bonus)
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(
@@ -919,7 +920,7 @@ def m1812a1(c: Cast) -> None:
     bonus = 7 if c.bloodied(on=c.me) else 5
     c.damage("2d6", bonus)
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(
@@ -960,7 +961,7 @@ def m1812a3(c: Cast) -> None:
     bonus = 7 if c.bloodied(on=c.me) else 5
     c.damage("2d6", bonus)
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
     c.prone()
 
 
@@ -1605,7 +1606,7 @@ def m2787a0(c: Cast) -> None:
     bonus = 2 if c.opportunity else 0
     if c.strike(plus=bonus):
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.RADIANT)
+        c.damage("1d8", 0, dtype=DamageType.RADIANT, hit=c.result)
         c.slide(2)
 
 
@@ -2303,7 +2304,7 @@ def m3447a5(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.wearing("heavy"):
-            c.flat(4)
+            c.flat(4, hit=c.result)
         c.prone()
 
 
@@ -2385,17 +2386,18 @@ def m3469a3(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    c.ongoing(10, DamageType.FIRE)
+    burn = c.ongoing(10, DamageType.FIRE)
     c.prone()
-    if victim is None:
+    if victim is None or burn is None:
         return
     me = c.me
 
     def tick(ev: DamageApplied) -> None:
-        if ev.target == victim and DamageType.FIRE in ev.types() and ev.detail == c.ref:
+        if ev.target == victim and ev.detail == str(burn):
             c.temp_hp(5, on=me)
 
-    c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    feed = c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    burn.on_end.append(lambda: c.world.effects.end(feed, "the burn ended"))
 
 
 @power(
@@ -2694,17 +2696,18 @@ def m3476a3(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    c.ongoing(10, DamageType.FIRE)
+    burn = c.ongoing(10, DamageType.FIRE)
     c.prone()
-    if victim is None:
+    if victim is None or burn is None:
         return
     me = c.me
 
     def tick(ev: DamageApplied) -> None:
-        if ev.target == victim and DamageType.FIRE in ev.types() and ev.detail == c.ref:
+        if ev.target == victim and ev.detail == str(burn):
             c.temp_hp(5, on=me)
 
-    c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    feed = c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    burn.on_end.append(lambda: c.world.effects.end(feed, "the burn ended"))
 
 
 @power(
@@ -2784,7 +2787,7 @@ def m3645a0(c: Cast) -> None:
         return
     c.damage("2d6", 6, dtype=DamageType.COLD)
     if c.crit:
-        c.flat(c.roll("2d10"), dtype=DamageType.COLD)
+        c.flat(c.roll("2d10"), dtype=DamageType.COLD, hit=c.result)
     victim = c.target
     if victim is None:
         return
@@ -2810,7 +2813,7 @@ def m3645a1(c: Cast) -> None:
     was = victim is not None and c.bloodied(on=victim)
     c.damage("2d8", 6, dtype=DamageType.NECROTIC)
     if c.crit:
-        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC)
+        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC, hit=c.result)
     c.temp_hp(4, on=c.me)
     if victim is not None and not was and c.bloodied(on=victim):
         c.weakened(until=When.EONT, on=victim)
@@ -2834,7 +2837,7 @@ def m3645a2(c: Cast) -> None:
         return
     c.damage("2d10", 6, dtype=DamageType.NECROTIC)
     if c.crit:
-        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC)
+        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC, hit=c.result)
     if victim is None:
         return
     c.ongoing(10, DamageType.NECROTIC)
@@ -2906,7 +2909,11 @@ def m3645a3(c: Cast) -> None:
             if who not in waiting:
                 return
             waiting.discard(who)
-            if not c.reanimate(on=who, hp=1):
+            health = c.world.need(who, Health)
+            if health.hp > 0:
+                return      # up again before its turn came
+            # On its own side: once healed it is nobody's but its own. #2723.
+            if not c.reanimate(on=who, hp=1, team=side_of(c.world, who)):
                 return
             hold = c.dominate(on=who, by=me, until=When.ENCOUNTER)
             if hold is None:
@@ -2928,7 +2935,9 @@ def m3645a3(c: Cast) -> None:
 
             hold.subs.append(c.world.bus.on(Healed, mended, owner=me))
 
-        def felled(ev: Died) -> None:
+        # `Dropped` for a hero, who is down and not dead; `Died` for one finished off in
+        # it later. #2723.
+        def felled(ev: Dropped | Died) -> None:
             who = ev.actor
             if who == me or who in waiting:
                 return
@@ -2941,13 +2950,14 @@ def m3645a3(c: Cast) -> None:
 
         cloud = c.world.get(ring, Zone)
         if cloud is not None and cloud.effect is not None:
-            cloud.effect.subs.append(c.world.bus.on(Died, felled, owner=me))
+            for news in (Dropped, Died):
+                cloud.effect.subs.append(c.world.bus.on(news, felled, owner=me))
         # Whoever fell in it still rises when it has gone.
         c.watch(TurnStart, rises, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d10"), dtype=DamageType.POISON)
+            c.flat(c.roll("2d10"), dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

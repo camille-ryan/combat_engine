@@ -59,14 +59,17 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.components import Defences
+from combat_engine.engine.components import Defences, Skills
 from combat_engine.engine.query import (
     distance_between,
     nearest_enemy,
     struck_with,
+    swung,
     swung_by,
     team,
 )
+
+from ._picked import group_for
 
 DIVINE = [Keyword.DIVINE]
 
@@ -468,9 +471,14 @@ def f162(c: Cast) -> None:
 
 
 @power("f165", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=NO_TARGET, out_of_combat=True)
+       reach=PERSONAL, target=SELF,
+       asks=("Which of your trained skills do you get better at?",))
 def f165(c: Cast) -> None:
-    """A bonus to one chosen skill and nothing else."""
+    """One skill the hero is trained in, in a fight or in a talk. #2448."""
+    has = c.world.get(c.me, Skills)
+    pick = c.pick(sorted(has.trained) if has is not None else [], ask=False)
+    if pick is not None:
+        c.bonus(f"skill:{pick}", 3, on=c.me, until=When.ENCOUNTER, kind="feat")
 
 
 @power("f166", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -527,36 +535,15 @@ def f178(c: Cast) -> None:
 @power("f233", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f233(c: Cast) -> None:
-    """+1 feat bonus to damage with one chosen weapon group.
+    """The weapon group is asked when the feat is taken. The one in hand for a hero
+    nobody asked. A blow with the other hand's weapon pays only if that is of it too. #2448."""
+    group = group_for(c, c.ref)
+    if group:
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
+                when=lambda ctx: struck_with(c.world, c.me, ctx, group)
+                and (p := get(ctx.get("power", ""))) is not None
+                and Keyword.WEAPON in p.keywords)
 
-    **Both of the holds this row carried were already answered by `f1032`**,
-    which is the same card one line over -- "choose a weapon group", +1 to
-    *attack* instead of damage -- and has been written and unmarked
-    throughout. The marker here said nothing stores the chosen group and the
-    damage context carries no weapon to gate on. Neither is what the row
-    needs:
-
-    * the group is **read off the weapon in hand**, which is what the choice
-      comes to for a character carrying one, and every chassis carries one.
-      `f1032`'s docstring makes that argument and this follows it rather
-      than inventing a second answer;
-    * the gate asks `struck_with`, so a blow with the other hand's weapon
-      pays only where that one is of the group too.
-
-    `kind="feat"` because the card prints "feat bonus", so two feats of this
-    shape do not stack -- which is the whole reason the type word matters.
-    """
-    gear = c.world.get(c.me, Gear)
-    arm = gear.main if gear else None
-    if arm is None:
-        return
-    group = arm.group
-    c.bonus(
-        "damage", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: struck_with(c.world, c.me, ctx, group)
-        and (p := get(ctx.get("power", ""))) is not None
-        and Keyword.WEAPON in p.keywords,
-    )
 
 
 @power("f238", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -624,7 +611,7 @@ def f274(c: Cast) -> None:
 
     def landed(ev: Any) -> None:
         if ev.attacker == c.me and c.had_advantage(ev):
-            c.flat(c.roll(dice), on=ev.target)
+            c.damage(dice, on=ev.target, hit=ev)
 
     c.watch(Hit, landed, on=c.me, until=When.ENCOUNTER, once=True)
 
@@ -979,23 +966,30 @@ def f333(c: Cast) -> None:
 
 
 @power("f334", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which weapons do you train with?",))
 def f334(c: Cast) -> None:
-    """A one-shot put in the character's hands rather than a standing bonus:
-    the printed line is a free action taken when its owner wants it. The
-    weapon-category choice is not stored anywhere, so the bonus is not gated
-    on it; the mark lands on hit or miss, which is why it watches the roll."""
+    """A free action once a fight: +1 to the next attack, and its target is marked, hit or
+    miss. With a melee weapon of the kind picked, or with anything for a hero nobody
+    asked. #2448."""
+    kind = c.pick(["one-handed", "two-handed"], ask=False)
+
+    def fits(by: Any) -> bool:
+        arm = swung(c.world, c.me, by)
+        return kind is None or (arm is not None and arm.ranged is None
+                                and arm.two_handed == (kind == "two-handed"))
 
     def spend(who: int) -> None:
-        c.bonus("attack", 1, on=c.me, until=When.EOT, once=True)
+        c.bonus("attack", 1, on=c.me, until=When.EOT, once=True, when=fits)
 
-        def swung(ev: Any) -> None:
-            if ev.attacker == c.me:
+        def swung_at(ev: Any) -> None:
+            if ev.attacker == c.me and fits(ev.ctx or {"power": ev.power}):
                 c.mark(on=ev.target, until=When.EONT)
 
-        c.watch(AttackRolled, swung, on=c.me, until=When.EOT, once=True)
+        c.watch(AttackRolled, swung_at, on=c.me, until=When.EOT, once=True)
 
     c.give(fn=spend, on=c.me, uses=1, cost=FREE)
+
 
 
 @power("f335", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

@@ -1292,7 +1292,7 @@ def i1953p1(c: Cast) -> None:
     if foe is None:
         return
     c.cure(Condition.INSUBSTANTIAL, on=foe)
-    held = When.SAVE_ENDS if c.spend_points(1) else When.SONT
+    held = When.SAVE_ENDS if c.augment_with(1) else When.SONT
     c.immune(Condition.INSUBSTANTIAL, on=foe, until=held)
 
 
@@ -2224,7 +2224,7 @@ def i1303p1(c: Cast) -> None:
 def i1899p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.damage("2d6", on=foe)
+        c.damage("2d6", on=foe, hit=c.trigger)
 
 
 @power(

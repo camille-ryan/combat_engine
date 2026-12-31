@@ -33,7 +33,6 @@ from combat_engine.engine import (
     WILL,
     ActionType,
     Attack,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -44,7 +43,6 @@ from combat_engine.engine import (
     Effect,
     Health,
     Ident,
-    Initiative,
     Keyword,
     Melee,
     Position,
@@ -217,64 +215,13 @@ def m241a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.forbid(non_attacks=)",),
 )
 def m241a1(c: Cast) -> None:
-    """*"...can do nothing but attack the nearest enemy, charging when
-    possible."*
+    """*"...loses the ability to use m241a2 and can do nothing but attack the nearest
+    enemy, charging when possible."*
 
-    Two of the three clauses play now. *"Loses the ability to use
-    m241a2"* is `c.forbid`; **whom it may attack** is `c.must_attack`,
-    built on `#1390`; and what is left is the narrowest part of the
-    sentence.
-
-    **The marker is back and the pointer is re-aimed, because the old one
-    led nowhere.** This read *"left to issue #89"*, and that trail is dead
-    three deep:
-
-    * `#89` is **closed**, in favour of `#213`;
-    * `#213` is **closed** too -- and it really did hold the clause, twice
-      in its comments, so the finding went with it;
-    * `#89`'s closing argument was *"nothing is lost by closing: `m241a1`
-      keeps its marker, so `blocked.py` keeps saying the row is
-      unfinished"* -- and the marker was gone, so `blocked.py` said nothing
-      and this row read as finished.
-
-    Three pointers and one census, every one stale, which is the chaining
-    hazard the root `CLAUDE.md` describes: *"a reader following the thread
-    lands on a second stale answer and may stop there."*
-
-    `#1390` was the live home and it is **closed**: Camille ruled the
-    compulsion a rules change rather than advice to the computer player,
-
-    > *"limit the action space to only the valid targets and then bar any
-    > powers that don't meet that criteria"*
-
-    so it narrows `dsl.candidates` and `c.must_attack("nearest_enemy")`
-    is laid below. *Enemy*, not the verb's any-side default: this card
-    says *enemy* and eight of the eleven rows on that mechanism say
-    *creature*, which is why the default points the other way.
-
-    **What is left is "can do nothing but", and it is a third thing
-    neither of the other two says.** `Powers.only_attacks` looks like it
-    and is not: that refuses other **attack** powers -- *"it can only
-    attack with another power"*, which is `m5434a1`'s bite -- and lets a
-    utility straight through. This sentence bars the utility too: the
-    creature's whole turn is the attack. So the marker names a parameter
-    on the verb that already owns prohibitions rather than a new one.
-
-    **"Charging when possible" is deliberately NOT marked.** The creature
-    may charge or walk and swing, and the rules allow both -- so by the
-    root file's own line that is a preference among legal options and
-    belongs to `policy/`, not a gap the engine owes. `c.must_attack`
-    narrows *whom*; this is *how*.
-
-    No duration says "while bloodied", so the hold goes on when the crossing
-    is announced and comes off again if the creature is mended back above
-    half -- which is what the word "while" is doing. The compulsion needs
-    neither watch: `c.must_attack` takes a `when=` gate where `c.forbid`
-    does not, so it is asked as the pool is built rather than armed and
-    disarmed.
+    `c.must_attack` narrows whom, `c.only_action` leaves it its attack and the ways to get
+    there. "When possible" is for whoever plays it: both ways are legal. #1390.
     """
     me = c.me
     held: list[Effect] = []
@@ -290,12 +237,14 @@ def m241a1(c: Cast) -> None:
     def berserk(ev: Bloodied) -> None:
         if ev.actor != me or held:
             return
-        effect = c.forbid("m241a2", on=me, until=When.ENCOUNTER)
-        if effect is not None:
-            held.append(effect)
+        held.extend(eff for eff in (
+            c.forbid("m241a2", on=me, until=When.ENCOUNTER),
+            c.only_action("m241a0", "mba", "charge", "move", "run", "crawl", "climb", "jump",
+                          "stand", on=me),
+        ) if eff is not None)
 
     def mended(ev: Healed) -> None:
-        if ev.target == me and held and not c.bloodied(me):
+        while ev.target == me and held and not c.bloodied(me):
             c.world.effects.end(held.pop(), "no longer bloodied")
 
     c.watch(Bloodied, berserk, until=When.ENCOUNTER, on=me, label="m241a1")
@@ -1652,46 +1601,18 @@ _M495_HELD_FAST = (Condition.STUNNED, Condition.DOMINATED)
     target=NO_TARGET,
 )
 def m495a1(c: Cast) -> None:
-    """A second slot in the order, and the trample that is all it is for.
+    """At 10 above its own count it tramples: a move through whoever is in the way, and
+    m495a4 at each. It isn't a turn. #2738."""
 
-    `c.extra_turn` is how a creature acts at an initiative count other than
-    its own. The spliced slot always sorts above its own -- 10 higher -- so
-    the *first* of its turns in each round is that one: the trample happens
-    there, and the rest of that turn's budget is spent, because the printed
-    line buys a free action move and not a whole second turn.
+    def act() -> None:
+        tough = c.resist(5, on=c.me, until=When.ENCOUNTER)
+        try:
+            c.overrun(each=lambda who: _run_down(c, [who]))
+        finally:
+            if tough is not None:
+                c.world.effects.end(tough, "the move is over")
 
-    The stun or domination that would have stopped the move ends instead of it, as printed.
-    """
-    me = c.me
-    slots: dict[int, int] = {}
-
-    def trample(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        slots[c.world.round] = slots.get(c.world.round, 0) + 1
-        if slots[c.world.round] != 1:
-            return
-        gripped = [
-            eff
-            for eff in c.world.effects.of(me)
-            if any(cond in _M495_HELD_FAST for cond in eff.conditions)
-        ]
-        if gripped:
-            for eff in gripped:
-                c.world.effects.end(eff, "m495a1")
-            return
-        tough = c.resist(5, on=me, until=When.EOT)
-        c.overrun(each=lambda who: _run_down(c, [who]))
-        if tough is not None:
-            c.world.effects.end(tough, "the move is over")
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.standard = budget.move = budget.minor = 0
-
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(init.rolled + 10)
-    c.watch(TurnStart, trample, until=When.ENCOUNTER, on=me, label="m495a1")
+    c.acts_at(10, act)
 
 
 def _run_down(c: Cast, caught: list[int]) -> None:

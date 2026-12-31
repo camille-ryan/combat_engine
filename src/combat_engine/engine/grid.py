@@ -41,7 +41,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import pairwise, product
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .types import Cover, Size, Team
 
@@ -159,12 +159,21 @@ def between(a: frozenset[Square] | set[Square], b: frozenset[Square] | set[Squar
 # --------------------------------------------------------------------------
 
 
+#: One of each small piece of a line, for all the lines that pass there. A full table of
+#: lines held 720,000 sets, of which 2,400 were different. #2203.
+_PIECES: dict[Any, Any] = {}
+
+
+def _piece[T](it: T) -> T:
+    return _PIECES.setdefault(it, it)
+
+
 @lru_cache(maxsize=1 << 16)
 def _trace(p0: Point, p1: Point) -> list[frozenset[Square]]:
     """`_shape`, where it stands. Both ends are corners of squares, so only the way from one
     to the other gives it its shape. #2601."""
     x, y = int(p0[0]), int(p0[1])
-    return [frozenset([(a + x, b + y) for a, b in group])
+    return [_piece(frozenset([(a + x, b + y) for a, b in group]))
             for group in _shape((0.0, 0.0), (p1[0] - x, p1[1] - y))]
 
 
@@ -332,7 +341,7 @@ def _stages(p0: Point, p1: Point) -> tuple[tuple[Stage, ...], frozenset[tuple[Sq
     def there(pairs: Iterable[tuple[Square, Square]]) -> tuple[tuple[Square, Square], ...]:
         return tuple([((a + x, b + y), (c + x, d + y)) for (a, b), (c, d) in pairs])
 
-    out = tuple([(frozenset([(a + x, b + y) for a, b in near]), there(pairs))
+    out = tuple([_piece((frozenset([(a + x, b + y) for a, b in near]), there(pairs)))
                  for near, pairs in _stage_shape((0.0, 0.0), (p1[0] - x, p1[1] - y))])
     return out, frozenset([pair for _, pairs in out for pair in pairs])
 

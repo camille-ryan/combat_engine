@@ -327,9 +327,8 @@ class Health:
         original ceiling therefore makes `alive` answer True for a
         creature whose `Died` has already been emitted, because
         `Effects.bereave` runs *inside* `resolve._die`, after the
-        announcement. `Cast.reanimate` is the only thing doing that today
-        and guards itself with `if alive(...)`; anything else that edits
-        `max_hp` under a duration has to do the same.
+        announcement. Anything that edits `max_hp` under a duration has to
+        ask `alive` first.
 
         Not solved with a sticky `dead` flag on purpose: `alive` is read
         in dozens of places and every revival path would have to clear
@@ -402,6 +401,8 @@ class Movement:
     opens_doors: bool | None = None
     #: Whoever's allies this creature may not step next to. `c.bar_beside`. #2388.
     kept_off: list[int] = field(default_factory=list)
+    #: "It cannot shift unless it ends the shift adjacent to" these. #2737.
+    shifts_beside: list[int] = field(default_factory=list)
     #: **True while this creature is in the middle of a charge.** A charge is
     #: a walk and then a swing, and three rows ask about the creature *doing*
     #: it rather than about the attack: "while charging, it gains +4 to all
@@ -832,6 +833,11 @@ class Undying:
     """
 
     by: frozenset[DamageType] = field(default_factory=frozenset)
+    #: Is it lying there now, where somebody beside it could burn it? None if fire is not
+    #: what finishes it. `actions` offers `burn_body` by this. #2690.
+    burnable: Callable[[], bool] | None = field(default=None, repr=False)
+    #: Somebody has, so it stays down.
+    burned: bool = False
 
 
 @dataclass
@@ -1074,6 +1080,22 @@ class Trap:
     last_went: tuple[int, int] = (-1, -1)
     #: Its hit points are one square's, so one lying on several can't be broken whole.
     each_square: bool = False
+    #: The squares its burst covers are rough ground after: for the `fight`, to the end of
+    #: its next `turn`, or for the fight from when it `wakes`. #2734.
+    roughens: str = ""
+    #: How far that ground reaches, where it isn't as far as the burst.
+    rough: int | None = None
+    #: Its blast stays where it first fell: those squares, and empty until then. `None` for
+    #: one that turns about.
+    lies: frozenset[tuple[int, int]] | None = None
+    #: Once it is set off it is an aura, one square wider each round. These are its attacks
+    #: then: they become `also`, and their reach and `size` follow it. `woke` is that round.
+    grows: tuple[tuple[Any, ...], ...] = ()
+    woke: int | None = None
+    #: There is nothing to hit until it is set off.
+    hit_awake: bool = False
+    #: Getting out of its hold takes a standard action, not a move.
+    slow_escape: bool = False
     #: A scene's word that its own monsters neither suffer this trap nor set it off.
     spares_foes: bool = False
 

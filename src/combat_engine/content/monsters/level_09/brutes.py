@@ -55,6 +55,7 @@ from combat_engine.content.monsters.level_08.brutes import (
     _has_hold,
     _holding,
 )
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -103,7 +104,6 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import (
     DamageApplied,
-    Dropped,
     Event,
     RelationCleared,
     RelationSet,
@@ -460,9 +460,9 @@ def m47a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d10", dtype=DamageType.COLD)
+    c.damage("1d10", dtype=DamageType.COLD, hit=c.result)
     if c.opportunity:
-        c.damage("1d10", dtype=DamageType.COLD)
+        c.damage("1d10", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -771,7 +771,6 @@ def m487a1(c: Cast) -> None:
 #: creature is lying there waiting to get up. Both are read a turn after they
 #: are laid, so they are named effects rather than closure variables.
 _M723_DOUSED = "m723a0 doused"
-_M723_DOWN = "m723a1 down"
 
 
 @power(
@@ -805,38 +804,7 @@ def m723a0(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m723a1(c: Cast) -> None:
-    """Refusing to die, answered on its own `Dropped`.
-
-    `_check_down` re-reads hit points after the emit, which is what makes a
-    row that heals itself inside that window actually stay up -- so one hit
-    point is put back and the body is held unconscious until the start of its
-    next turn, when it gets up with fifteen.
-
-    An ordinary blow landing on the body drops it again, and the second
-    `Dropped` puts the hit point back without laying a second hold: it stays
-    down and still gets up. Acid or fire is the clause that kills, and it
-    kills by this watch declining to catch it -- which is the only reading
-    under which "it does not return to life in this way" and "an ordinary
-    attack does not stop it" are both true.
-    """
-    me = c.me
-
-    def get_up() -> None:
-        health = c.world.get(me, Health)
-        if health is not None and alive(c.world, me) and health.hp < 15:
-            c.heal(15 - health.hp, on=me)
-
-    def falls(ev: Dropped) -> None:
-        if ev.actor != me or _dealt(c.world, ev, me, CAUTERISING):
-            return
-        c.heal(1, on=me)
-        if any(eff.label == _M723_DOWN for eff in c.world.effects.of(me)):
-            return
-        # `label=` stays: the guard two lines up reads this hold by name.
-        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
-                    label=_M723_DOWN, on_end=[get_up])
-
-    c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
+    gets_back_up(c, 15, *CAUTERISING)
 
 
 @power(

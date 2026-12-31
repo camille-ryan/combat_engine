@@ -222,5 +222,5 @@ def p4395(c: Cast) -> None:
         return
     c.damage(c.w(2), c.dex_mod)
     if already:
-        c.damage(c.w(1), dtype=DamageType.UNTYPED)
+        c.damage(c.w(1), hit=c.result)
     c.quarry(until=When.EONT)

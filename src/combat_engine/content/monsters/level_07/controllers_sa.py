@@ -42,6 +42,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content import loader
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
@@ -91,7 +92,7 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.components import Health, Movement, Powers
+from combat_engine.engine.components import Health, Ident, Movement, Powers
 from combat_engine.engine.dsl import reached_from
 from combat_engine.engine.events import (
     AdjacencyGained,
@@ -956,7 +957,7 @@ def _bloodied_plus2(c: Cast) -> int:
 def m2294a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+        c.damage("1d6", 0, dtypes=(DamageType.FIRE, DamageType.NECROTIC), hit=c.result)
 
 
 @power(
@@ -2096,7 +2097,7 @@ def m3774a0(c: Cast) -> None:
     for; the push itself lands either way."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 4, dtype=DamageType.NECROTIC)
+        c.damage("1d6", 4, dtype=DamageType.NECROTIC, hit=c.result)
         c.phasing(until=When.EOT)
         c.push(2)
 
@@ -2705,7 +2706,7 @@ def m3999a0(c: Cast) -> None:
     max-dice-plus-bonus, so no body code is needed for it."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -2817,7 +2818,7 @@ def m3999a4(c: Cast) -> None:
 def m4173a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.FORCE)
+        c.damage("1d8", 0, dtype=DamageType.FORCE, hit=c.result)
         c.slide(1)
 
 
@@ -2978,7 +2979,7 @@ def m4173a8(c: Cast) -> None:
 def m4183a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.FIRE)
+        c.damage("1d6", 0, dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -4002,29 +4003,34 @@ def m5833a2(c: Cast) -> None:
     "m5833a3",
     level=7,
     usage=Usage.RECHARGE,
-    recharge=6,
+    recharge=0,
     action=STANDARD,
     reach=Ranged(10),
     target=ONE_CREATURE,
     keywords=[Keyword.CHARM, Keyword.RANGED],
     attack=Attack(vs=WILL, printed=10),
-    dropped=("c.condition(when=)",),
+    recharge_when=Trigger(
+        Miss,
+        lambda world, me, ev: ev.attacker == me and ev.power == "m5833a3",
+        "it misses with this power",
+    ),
 )
 def m5833a3(c: Cast) -> None:
-    """"Recharges if the power misses" replaces the die with a deterministic
-    hand-back. "Weakened when attacking anyone but the chosen ally" cannot
-    be narrowed to one exempted creature -- `c.condition` takes no `when=`
-    the way `c.bonus` does -- so the weaken is written plain and ends
-    early if the chosen ally drops."""
+    """Weakened against everybody but one: halved damage with a gate, as the condition
+    takes none. Ends if the ally it chose drops."""
+    if not c.strike() or c.target is None:
+        return
     victim = c.target
-    if not c.strike():
-        c.restore_use(c.ref, on=c.me)
+    mate = c.choose([a for a in c.allies() if a != c.me and c.distance(a) <= 10
+                     and loader.rank_of(c.world.need(a, Ident).ref) not in ("elite", "solo")],
+                    f"{c.ref}: which ally")
+    if mate is None:
         return
-    pool = [a for a in c.allies() if a != c.me]
-    mate = c.choose(pool, f"{c.ref}: which ally") if pool else None
-    if mate is None or victim is None:
-        return
-    hold = c.condition(Condition.WEAKENED, until=When.ENCOUNTER, on=victim)
+
+    def spared(ctx: dict[str, Any]) -> bool:
+        return ctx.get("target") != mate and ctx.get("target") in enemies(c.world, victim)
+
+    hold = c.deals_half(on=victim, until=When.ENCOUNTER, when=spared)
     if hold is None:
         return
 

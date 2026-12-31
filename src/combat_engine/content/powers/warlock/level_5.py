@@ -293,10 +293,7 @@ def p6858(c: Cast) -> None:
     after this body has finished. The leg offers this remnant to a
     warlock that `c.knows` this row. #1346.
 
-    **The `p6855` augment this card also prints is NOT written.** That
-    is a second clause with a second home -- `_vestige_augment`, keyed
-    the same way -- and `p6855` is the same card as `cf:warlock-f1c11`
-    under a second compendium id. #1348.
+    The `p6855` augment is in `features.warlock._vestige_augment`. #1348.
 
     Its boon is the one that reaches back for the zone laid here, found
     by the label this row writes it under.

@@ -107,6 +107,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Position, Powers
 from combat_engine.engine.query import concealment_of, creatures, is_, struck_with, team, unseen_by
+from combat_engine.engine.triggers import felled_by_enemy_attack
 
 #: **Retired.** It read `c.class_feature()` -- "a class feature the benefit
 #: names in prose, with no `cf:` ref to read" -- and both halves of that are
@@ -1401,17 +1402,12 @@ def f3523(c: Cast) -> None:
 
 @power("f3524", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
-       trigger="an enemy reduces you to 0 hit points or fewer",
-       on=Trigger(Dropped, about_me, "you drop to 0 hit points"))
+       trigger="an enemy reduces you to 0 hit points or fewer with an attack",
+       on=Trigger(Dropped, felled_by_enemy_attack, "an enemy's attack drops you"))
 def f3524(c: Cast) -> None:
-    """A death throe: `Triggers._offer` lets a creature answer its own
-    downfall, which is why this can fire at all. `Dropped.source` is
-    whoever struck the blow and is None for ongoing damage or a failed
-    death save, which is the "with an attack" half of the sentence.
-    Heroic tier, so 10."""
-    who = c.trigger.source
-    if who is not None:
-        c.flat(10, dtype=DamageType.THUNDER, on=who)
+    """`Triggers._offer` lets a creature answer its own downfall. Its own burn is not an
+    enemy's attack: the feat killed its hero for one. #2732."""
+    c.flat(20 if c.level >= 11 else 10, dtype=DamageType.THUNDER, on=c.trigger.source)
 
 
 @power("f3525", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -2082,7 +2078,7 @@ def f3551(c: Cast) -> None:
 
     def struck(ev: Any) -> None:
         if ev.target == foe and ev.attacker in friends:
-            c.flat(2, on=foe)
+            c.flat(2, on=foe, hit=ev)
 
     c.watch(Hit, struck, until=When.SONT, once=True)
 

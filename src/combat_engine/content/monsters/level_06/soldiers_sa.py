@@ -467,7 +467,7 @@ def m115769a1(c: Cast) -> None:
     plus = 2 if c.bloodied(on=c.me) else 0
     if c.strike():
         c.hit()
-        c.flat(plus)
+        c.flat(plus, hit=c.result)
         c.mark(until=When.EONT)
 
 
@@ -1184,7 +1184,7 @@ def m3539a4(c: Cast) -> None:
 def m4187a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.ACID)
+        c.damage("1d6", dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -1683,7 +1683,7 @@ def m5825a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.target == _current_quarry(c):
-            c.flat(5)
+            c.flat(5, hit=c.result)
         c.prone()
 
 
@@ -1829,26 +1829,10 @@ def _current_quarry_w(world: World, me: int) -> int | None:
 
 @power(
     "m5857a0", level=6, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
-    todo=("c.act_after_charge()",),
 )
 def m5857a0(c: Cast) -> None:
-    """"It can take only free actions after it charges", and the engine
-    enforces exactly that -- which is the rule this row said did not exist.
-
-    `actions.perform` zeroes the whole budget once a charge resolves:
-
-        budget.standard = budget.move = budget.minor = 0   # actions.py:1311
-
-    with no event afterwards, so nothing on the board can lift it. This row
-    read that as "there is no rule here to lift" and carried
-    `out_of_combat=True`, which says a row is complete and **inert in a
-    fight** -- so a creature whose printed restriction is a combat
-    restriction was counted finished and excluded from every unfinished
-    count.
-
-    `m5854a0` is the same card and has carried `c.act_after_charge()`
-    throughout; this is the pair agreeing at last. Found by the Bin D
-    authoring agent, which checked the code rather than the docstring."""
+    """*"Not limited to taking only free actions immediately after a charge."*"""
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power("m5857a1", level=6, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -1896,7 +1880,7 @@ def m5857a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.damage("1d8", 0)
+            c.damage("1d8", 0, hit=c.result)
         c.grab(dc=15)
 
 
@@ -2349,7 +2333,7 @@ def m976a1(c: Cast) -> None:
         c.choose([DamageType.COLD, DamageType.NECROTIC], f"{c.ref}: which element")
         or DamageType.COLD
     )
-    c.flat(c.roll("1d4"), dtype=element)
+    c.damage("1d4", dtype=element, hit=c.result)
 
 
 @power(

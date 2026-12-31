@@ -98,7 +98,7 @@ def p15848(c: Cast) -> None:
     if not c.basic(on=victim):
         return
     if c.landed:
-        c.damage(f"{dice}d8", on=victim)
+        c.damage(f"{dice}d8", on=victim, hit=c.swing)
     elif c.level >= 21:
         c.half_damage(f"{dice}d8", on=victim)
 

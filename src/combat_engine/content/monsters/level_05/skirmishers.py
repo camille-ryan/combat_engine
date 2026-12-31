@@ -79,7 +79,6 @@ from combat_engine.engine import (
     Damage,
     DamageType,
     Effect,
-    Initiative,
     Keyword,
     Melee,
     MeleeOrRanged,
@@ -874,12 +873,11 @@ def m2995a4(c: Cast) -> None:
     and its reaction window still runs before the number comes off anybody's
     hit points.
 
-    The extra die is dealt as its own packet rather than added to the event,
-    so it shows in the log the way every other rider here does.
+    The extra die is told apart in the log, the way every other rider here is.
     """
     victim = getattr(c.trigger, "target", None)
     if victim is not None and getattr(c.trigger, "amount", 0) > 0:
-        c.damage("1d10", on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------
@@ -1219,35 +1217,25 @@ def m493a1(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m493a2(c: Cast) -> None:
-    """A solo acting twice a round: a second slot in the initiative order.
+    """At 10 above its own count it uses m493a6, and that is all: not a second turn, which
+    this was. The +4 is for the flight made then, and for no other. #2738.
 
-    The printed line gives it a free action at that count rather than a
-    whole turn, and there is no way to hand out a turn with one action in
-    it; `c.extra_turn` is what the engine has for a creature that acts
-    again, and the slot is where the card puts it.
+    A use of a power that recharges, so it is spent and has to be there."""
 
-    The last sentence is answered on the turn boundary rather than only on
-    that slot, because nothing tells the two slots apart: if it cannot act
-    for being stunned or dominated, the thing stopping it ends instead.
+    def act() -> None:
+        guards = [
+            c.bonus(d, 4, until=When.ENCOUNTER, on=c.me, kind="untyped",
+                    when=lambda ctx: bool(ctx.get("opportunity")))
+            for d in (AC, FORT, REF, WILL)
+        ]
+        try:
+            c.use_power("m493a6")
+        finally:
+            for guard in guards:
+                if guard is not None:
+                    c.world.effects.end(guard, "the flight is over")
 
-    The +4 to defences against opportunity attacks is printed here and is
-    about the movement m493a6 makes, so it is written where that movement
-    is -- nothing can tell a use of that row triggered by this slot from an
-    ordinary one.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=init.rolled + 10)
-
-    def instead(ev: TurnStart) -> None:
-        if ev.actor != me or ev.ghost:
-            return
-        for effect in list(c.world.effects.of(me)):
-            if set(effect.conditions) & {Condition.STUNNED, Condition.DOMINATED}:
-                c.world.effects.end(effect, "m493a2")
-
-    c.watch(TurnStart, instead, until=When.ENCOUNTER, on=me, label="m493a2")
+    c.acts_at(10, act)
 
 
 @power(
@@ -1346,33 +1334,13 @@ def m493a6(c: Cast) -> None:
     distance rather than as an exemption: `query.speed` caps a slowed
     creature at 2 and there is no hook to lift a cap, but `c.move` is handed
     a budget and honours it, so it is handed the printed fly speed.
-
-    The +4 against opportunity attacks is m493a2's sentence about this move.
-    It is a gate rather than something put on and taken off, because the
-    attack context carries `opportunity`, and it ends with the flight.
     """
     breathed = use(c.world, c.me, "m493a5")
-    me = c.me
-    guards = [
-        c.bonus(
-            d,
-            4,
-            until=When.EOT,
-            on=me,
-            kind="untyped",
-            when=lambda ctx: bool(ctx.get("opportunity")),
-        )
-        for d in (AC, FORT, REF, WILL)
-    ]
-    try:
-        if breathed:
-            c.move(_fly_speed(c), at="fly")
-        else:
-            c.in_passing(_fly_speed(c), "m493a3", at="fly", quiet="")
-    finally:
-        for guard in guards:
-            if guard is not None:
-                c.world.effects.end(guard, "the flight is over")
+    if breathed:
+        c.move(_fly_speed(c), at="fly")
+    else:
+        c.in_passing(_fly_speed(c), "m493a3", at="fly", quiet="")
+
 
 
 @power(
@@ -1555,7 +1523,7 @@ def m1279a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d8"))
+            c.flat(c.roll("1d8"), hit=c.result)
 
 
 @power(
@@ -1669,7 +1637,7 @@ def m2904a0(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.LIGHTNING, detail=c.ref)
+        c.damage("1d8", dtype=DamageType.LIGHTNING, detail=c.ref, hit=c.result)
 
 
 @power(

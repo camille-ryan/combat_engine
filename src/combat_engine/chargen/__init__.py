@@ -58,6 +58,7 @@ from combat_engine.engine import (
 from combat_engine.engine import Build as BuildState
 from combat_engine.engine.equipment import equip
 from combat_engine.engine.movement import place
+from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
@@ -5461,6 +5462,19 @@ def beast_said(who: Character | None) -> tuple[str, ...]:
     return tuple(c for c in (*who.line_options, *who.choices_pinned) if c.startswith(want))[:1]
 
 
+def born_with(who: Character) -> frozenset[str]:
+    """The powers and traits this character's race gives. #2719.
+
+    They join the hand only on the board, after the feats are picked. Of a "choose one"
+    only what was said counts: a feat for a power the hero lacks would do nothing.
+    """
+    line = RACES.get(who.race)
+    if line is None:
+        return frozenset()
+    said = {c.rpartition(f"manifest:{who.race}:")[2] for c in manifest_said(who)}
+    return frozenset(({*line.traits, *line.powers} - set(line.one_of)) | said)
+
+
 def manifest_said(who: Character | None) -> tuple[str, ...]:
     """The records of what this character took of its race's "choose one"."""
     if who is None:
@@ -5587,7 +5601,7 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # a bard on one leg a feat printed for another -- so the 38 feats
         # gated on one wait for `#235`'s axis rather than being let in
         # here. A wrongly dealt feat fires its clauses.
-        if node["ref"] in powers:
+        if node["ref"] in powers or node["ref"] in born_with(who):
             return True
         alias = feature_alias().get(node["ref"], "")
         return bool(alias) and alias in powers
@@ -6491,6 +6505,9 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # this term in `f3788`'s own `any`, so the card reads "either of the
     # two" and now does.
     "q60": {"race": "r67"},
+    # "Training in chosen skill": trained in any will do, and the feat's own question
+    # offers no other. #2448.
+    "q215": {"any": [{"skill": s} for s in sorted(SKILLS)]},
     # -- proficiency: one named weapon, by ref ----------------------------
     # Each of these prints *"proficiency with <weapon>"* for one superior
     # weapon, and each resolves to exactly one `weapon` row. Paired by
@@ -6502,8 +6519,7 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # *"any one-handed hammer"* and two more are predicates over a group
     # **and** a property, which neither this atom nor `weapon_prof`
     # expresses -- `weapon_prof` matches one word against group, category
-    # or slug. `q215` (*"training in chosen skill"*) is a skill and not a
-    # weapon at all.
+    # or slug.
     "q184": {"weapon": "w3711"},
     "q185": {"weapon": "w3716"},
     "q186": {"weapon": "w3719"},
@@ -8232,6 +8248,8 @@ BUILD_OPTIONS: dict[
     # What a second wind brings.
     "x7_917f5": ("x7_917f5a", "x7_917f5b"),
     "x7_936f10": ("bluff", "intimidate"),
+    # The land it knows. #2744.
+    "x7_864f5": ("forest", "desert", "mountain", "swamp", "snow"),
     # *"One military melee weapon of your choice."*
     "x7_940f0": lambda: tuple(sorted(
         ref for ref, arm in PRINTED.items()
@@ -11888,7 +11906,7 @@ def _blocks_of(ref: str) -> tuple[str, ...]:
 #: that matters.
 #:
 #: Read by `spawn`, which passes `onto="off"` when it equips one. A set
-#: rather than a column, because one item prints this today and the
+#: rather than a column, because two items print this today and the
 #: general facility -- tracking which hand everything is in -- is the
 #: other half of that ruling and is not chargen's to build.
 #:
@@ -11901,7 +11919,7 @@ def _blocks_of(ref: str) -> tuple[str, ...]:
 #: character carries. So the filter was a code path with no effect, which
 #: is worse than none -- `#1447` reverted one for the same reason. The
 #: half that does something is the hand.
-OFF_HAND_ONLY = frozenset({"i3037"})
+OFF_HAND_ONLY = frozenset({"i2188", "i3037"})
 
 
 def _pick_item(pool: list, cls: str, rng: Random):  # noqa: ANN202
@@ -12289,7 +12307,12 @@ def _fits(p, build: Build) -> bool:  # noqa: ANN001
         return leg == build.name
     if p.attack is None or p.attack.ability is None:
         return True
-    return p.attack.ability is build.primary
+    from combat_engine.engine.dsl import Pick
+
+    # A line may offer several, or take its holder's own. #2728.
+    offers = p.attack.ability
+    return build.primary in (offers if isinstance(offers, tuple) else (offers,)) \
+        or isinstance(offers, Pick)
 
 
 def _leans_on(declared, build: Build) -> int:  # noqa: ANN001
@@ -13045,8 +13068,6 @@ def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
     if got["trains"]:
         return tuple(sorted(s for s in got["trains"].split(",") if s)), False
     if feat in TRAINS_ANY:
-        from combat_engine.engine.skills import SKILLS
-
         return tuple(sorted(SKILLS)), True
     pool = {s for s in (got["trains_choice"] or "").split(",") if s}
     if got["trains_from"]:
@@ -13539,7 +13560,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # reorder. The ordering exists; nothing read it.
         options=tuple(sorted(from_hand)),
         # Which kind, for the training its own page prints. #2096.
-        like=Character(who.cls, chassis=who.chassis),
+        like=Character(who.cls, chassis=who.chassis, race=who.race,
+                       choices_pinned=manifest_said(who)),
         # **The pin when there is one, and the fresh draw otherwise.**
         # `#1113` answered this off a pinned set only, so a character dealt
         # from scratch passed nothing and 67 skill-gated feats could never

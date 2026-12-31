@@ -307,7 +307,7 @@ def p4831(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(3), c.str_mod, dtype=DamageType.COLD)
         if opened:
-            c.damage(c.w(1), dtype=DamageType.COLD)
+            c.damage(c.w(1), dtype=DamageType.COLD, hit=c.result)
     else:
         c.half_damage(c.w(3), c.str_mod, dtype=DamageType.COLD)
 

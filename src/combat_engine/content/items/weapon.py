@@ -707,7 +707,7 @@ def i1150p1(c: Cast) -> None:
     number only."""
     foe = _struck(c)
     if foe is not None:
-        c.flat(2, on=foe)
+        c.flat(2, on=foe, hit=c.trigger)
 
 
 @power(
@@ -1526,9 +1526,8 @@ def i2100x1(c: Cast) -> None:
 def i2108p1(c: Cast) -> None:
     """Declared as a ranged attack rather than routed through
     `c.basic(ranged=True)`: the item exists precisely because the weapon
-    has no thrown property, so looking for a ranged weapon finds nothing.
-    The augment is read back off how many points were spent on this row."""
-    extra = 1 if c.points_spent(c.ref) >= 2 else 0
+    has no thrown property, so looking for a ranged weapon finds nothing."""
+    extra = 1 if c.augment_with(2) else 0
     if c.strike():
         c.damage(c.w(1 + extra), c.str_mod)
 
@@ -1998,8 +1997,15 @@ def i3103x1(c: Cast) -> None:
     def on_crit(ev: Hit) -> None:
         if ev.attacker != c.me or not ev.critical:
             return
-        for dtype, amount in c.resistances(on=ev.target).items():
-            c.resist(-amount, dtype, on=ev.target, until=When.SAVE_ENDS)
+        taken = [c.resist(-amount, dtype, on=ev.target)
+                 for dtype, amount in c.resistances(on=ev.target).items()]
+        if not taken:
+            return
+        # One hold and one save, however many kinds went.
+        bare = c.effect(f"{c.ref}: resistances lost", on=ev.target)
+        for hold in taken:
+            if bare is not None and hold is not None:
+                bare.on_end.append(lambda e=hold: c.end_effect(e, why="saved"))
 
     c.watch(Hit, on_crit, until=When.ENCOUNTER)
 

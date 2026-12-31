@@ -400,7 +400,7 @@ def m2866a4(c: Cast) -> None:
     c.hit()
     crowd = len(c.in_squares(c.area()))
     if crowd:
-        c.flat(crowd, dtype=DamageType.LIGHTNING)
+        c.flat(crowd, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 # --------------------------------------------------------------------------
@@ -450,7 +450,7 @@ def m2923a1(c: Cast) -> None:
         softer = AC if defence(c.world, foe, AC) <= defence(c.world, foe, REF) else REF
         if c.attack(bonus, softer):
             c.hit()
-            c.damage("1d6", dtype=DamageType.FIRE)
+            c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

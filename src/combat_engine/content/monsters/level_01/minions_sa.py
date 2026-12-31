@@ -1258,7 +1258,7 @@ def m6565a0(c: Cast) -> None:
     c.hit()
     extra = sum(1 for a in c.allies() if c.adjacent(a))
     if extra:
-        c.flat(extra)
+        c.flat(extra, hit=c.result)
 
 
 # --------------------------------------------------------------------------

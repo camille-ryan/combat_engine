@@ -99,7 +99,7 @@ from combat_engine.engine.query import (
     team,
 )
 from combat_engine.engine.query import is_ as query_is
-from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
+from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me, would_hit_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -516,9 +516,9 @@ def m2075a3(c: Cast) -> None:
         return
     row = get(getattr(c.trigger, "power", "") or "")
     if row is not None and Keyword.WEAPON in row.keywords:
-        c.flat(c.roll(c.w()), on=victim)
+        c.damage(c.w(), on=victim, hit=c.trigger)
     else:
-        c.flat(c.roll("1d8"), on=victim)
+        c.damage("1d8", on=victim, hit=c.trigger)
 
 
 _M2075_BLOODIED = "it is first bloodied"
@@ -1042,7 +1042,7 @@ def m4213a5(c: Cast) -> None:
 def m4398a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6") + 4, dtype=DamageType.LIGHTNING)
+        c.damage("1d6", 4, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -1230,8 +1230,9 @@ def m4398a7(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    label = f"{c.ref} fled"
-    c.effect(label, until=When.SAVE_ENDS, on=victim)
+    hold = c.effect(f"{c.ref} fled", until=When.SAVE_ENDS, on=victim)
+    if hold is None:
+        return
     me = c.me
 
     def no_reactions() -> None:
@@ -1241,17 +1242,21 @@ def m4398a7(c: Cast) -> None:
         fight.spend(victim, ActionType.IMMEDIATE_REACTION)
         fight.spend(victim, ActionType.OPPORTUNITY)
 
+    def barred(ev: TurnStart) -> None:
+        if not ev.ghost:
+            no_reactions()
+
     def run_away(ev: TurnStart) -> None:
-        if ev.ghost:
+        if ev.ghost or ev.actor != victim:
             return
-        if not any(e.label == label for e in c.world.effects.of(victim)):
-            return
-        no_reactions()
-        if ev.actor == victim:
-            c.flee(c.speed_of(victim), on=victim)
+        c.world.effects.end(run, "it has run")
+        c.flee(c.speed_of(victim), on=victim)
 
     no_reactions()
-    c.watch(TurnStart, run_away, until=When.SAVE_ENDS, on=me, label=f"{c.ref} {victim} flee")
+    ban = c.watch(TurnStart, barred, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim} barred")
+    hold.on_end.append(lambda: c.world.effects.end(ban, "the target saved"))
+    # Its next turn only, and no save is thrown for it.
+    run = c.watch(TurnStart, run_away, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim} flee")
 
 
 # ==========================================================================
@@ -1741,6 +1746,16 @@ def m6094a4(c: Cast) -> None:
 _M6094_DROPS = "it drops below 1 hit point from an attack that does not deal psychic damage"
 
 
+def _felled_by_no_thought(world: World, me: int, ev: Dropped) -> bool:
+    """Was it an attack that dropped me, with no psychic damage in it?"""
+    if ev.actor != me:
+        return False
+    blow = next((b for b in reversed(world.bus.log)
+                 if isinstance(b, DamageApplied) and b.target == me), None)
+    return (blow is not None and getattr(blow, "by_attack", False)
+            and DamageType.PSYCHIC not in (blow.dtype, *getattr(blow, "dtypes", ())))
+
+
 @power(
     "m6094a5",
     level=9,
@@ -1749,28 +1764,10 @@ _M6094_DROPS = "it drops below 1 hit point from an attack that does not deal psy
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6094_DROPS,
-    on=Trigger(Dropped, about_me, _M6094_DROPS),
-    dropped=("Dropped.dtypes",),
+    on=Trigger(Dropped, _felled_by_no_thought, _M6094_DROPS),
 )
 def m6094a5(c: Cast) -> None:
-    """A second creature steps out of the first's space when it falls.
-
-    **The marker said there was no ref to summon with. The spec gives
-    one.** `Cast.summon(ref=)` named the parameter `c.summon` already
-    takes positionally, so it resolved as well -- two reasons the marker
-    could never have gone green. `m6092` is declared and
-    `level_09/soldiers_sa.py` already summons it.
-
-    What is still dropped is the printed "from an attack that does not
-    deal psychic damage". `Dropped` carries the source and the row that
-    did it and not the damage type, so the gate wants the two-watch shape
-    -- remember on `DamageApplied`, act on `Dropped` -- and the window is
-    this row's own trigger, which fires from inside the drop. Written
-    bare rather than approximated: the creature appears whatever felled
-    it, which is the printed effect for every blow but one kind.
-    """
-    me = c.me
-    here = c.world.get(me, Position)
+    here = c.world.get(c.me, Position)
     c.summon("m6092", at=here.square if here is not None else None)
 
 
@@ -2082,7 +2079,7 @@ _M6440_HIT = "it is hit by an attack"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6440_HIT,
-    on=Trigger(Hit, targets_me, _M6440_HIT),
+    on=Trigger(AttackRolled, would_hit_me, _M6440_HIT),
 )
 def m6440a4(c: Cast) -> None:
     me = c.me

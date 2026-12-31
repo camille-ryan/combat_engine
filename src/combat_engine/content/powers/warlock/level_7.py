@@ -57,8 +57,12 @@ def p1351(c: Cast) -> None:
     """The second die is thrown in the `AttackRolled` window, which is where
     `resolve.attack` is still willing to read the result back."""
     victim = c.target
+    pact = augmenting(c, "f3425")
     if c.strike():
         c.damage("2d6", c.cha_mod)
+        if pact:
+            with c.credit(pact):
+                c.cannot_attack(against=c.me, until=When.SONT)
     if victim is None:
         return
     spent = [False]

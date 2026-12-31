@@ -85,7 +85,15 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import bloodied, distance_between, enemies, team
-from combat_engine.engine.triggers import Trigger, about_me, by_me, targets_me
+from combat_engine.engine.triggers import (
+    Trigger,
+    about_me,
+    both,
+    by_me,
+    hits_me,
+    targets_me,
+    would_hit_me,
+)
 
 # -- what the blocks in this file share -------------------------------------
 
@@ -492,7 +500,7 @@ def m4681a3(c: Cast) -> None:
     ev = c.trigger
     victim = getattr(ev, "target", None)
     if victim is not None:
-        c.damage("1d8", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 @power(
@@ -1221,7 +1229,7 @@ def m6006a4(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="an enemy hits it",
-    on=Trigger(Hit, targets_me, "an enemy hits it"),
+    on=Trigger(AttackRolled, both(would_hit_me, hits_me), "an enemy hits it"),
 )
 def m6006a5(c: Cast) -> None:
     """A power bonus, which is the word the card prints in front of "bonus" --

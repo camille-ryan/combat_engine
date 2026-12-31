@@ -129,6 +129,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.components import Mods
 from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me
@@ -880,13 +881,12 @@ def i1397x1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1397p1(c: Cast) -> None:
-    """The augment is read back off how many points were spent on this row."""
     foe = c.target
     if foe is None:
         return
     more = c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True,
                    when=lambda ctx: ctx.get("target") == foe,
-                   ) if c.points_spent(c.ref) >= 2 else None
+                   ) if c.augment_with(2) else None
     c.basic(on=foe)
     if more is not None:
         c.end_effect(more)
@@ -966,7 +966,7 @@ def i1489p1(c: Cast) -> None:
     ),
 )
 def i1497p1(c: Cast) -> None:
-    c.flat(c.str_mod + c.enhancement)
+    c.flat(c.str_mod + c.enhancement, hit=c.trigger)
 
 
 @power(
@@ -1068,7 +1068,7 @@ def i1618p1(c: Cast) -> None:
     for e in c.within(1, side="enemy"):
         if e != shoved:
             c.push(1, on=e)
-    if shoved is not None and c.points_spent(c.ref) >= 2:
+    if shoved is not None and c.augment_with(2):
         c.damage("1d10", dtype=DamageType.FORCE, on=shoved)
 
 
@@ -1493,19 +1493,25 @@ def i2154p1(c: Cast) -> None:
     target=SELF,
 )
 def i2188x1(c: Cast) -> None:
-    """"Your shield bonus increases by 1" presupposes one, so it is gated
-    on actually carrying a shield -- `Gear.shield` is the printed
-    Requirement line's own question. Typed `shield`, which is the word the
-    card prints: a shield's own AC is not written as a modifier anywhere,
-    so nothing of that type competes with this and the larger-wins rule
-    costs the wielder nothing.
-
-    The off-hand half is not enforced: the item was dealt to whoever is
-    holding it."""
-    if not c.wielding("shield"):
+    """"Increases by 1", so it asks for a shield bonus to increase: `f172`'s, say. A
+    shield itself fills the off hand and leaves no room for this. #2388."""
+    gear, mine = c.world.get(c.me, Gear), c.my_weapon()
+    if gear is None or mine is None or gear.off is not mine:
         return
-    c.bonus(AC, 1, kind="shield", on=c.me, until=When.ENCOUNTER)
-    c.bonus(REF, 1, kind="shield", on=c.me, until=When.ENCOUNTER)
+    # The raised bonus whole, and of its own kind: the larger of two shield bonuses counts.
+    mods = c.world.need(c.me, Mods)
+    for defence in (AC, REF):
+        mine_, standing = f"{c.ref} raised", [0]
+
+        def raised(ctx: dict[str, Any], d: str = defence.value,
+                   it: str = mine_, best: list[int] = standing) -> bool:
+            best[0] = max((m.amount() for m in mods.items if m.what == d and m.kind == "shield"
+                           and m.by != it and m.applies(ctx)), default=0)
+            return best[0] > 0
+
+        held = c.bonus(defence, 1, kind="shield", on=c.me, until=When.ENCOUNTER, when=raised)
+        for _, mod in held.mods if held is not None else ():
+            mod.by, mod.roll = mine_, lambda best=standing: best[0]
 
 
 @power(
@@ -1522,9 +1528,9 @@ def i2188x1(c: Cast) -> None:
 )
 def i2402p1(c: Cast) -> None:
     if "reptile" in c.kinds_of():
-        c.damage("1d20")
+        c.damage("1d20", hit=c.trigger)
     else:
-        c.damage("1d4")
+        c.damage("1d4", hit=c.trigger)
 
 
 @power(
@@ -2254,7 +2260,7 @@ def i478p1(c: Cast) -> None:
 def i510p1(c: Cast) -> None:
     """"Your next attack that hits an aberrant creature" is a gated
     one-shot: the gate picks the creature and `once=True` spends it."""
-    dice = c.w(2 if c.points_spent(c.ref) >= 2 else 1)
+    dice = c.w(2 if c.augment_with(2) else 1)
     c.bonus(
         "damage",
         0,
@@ -2458,7 +2464,7 @@ def i834x1(c: Cast) -> None:
             return
         # Read in the handler rather than closed over at arming: the
         # enhancement is the held weapon's, and what is held can change.
-        c.flat(2 * c.enhancement, on=ev.target)
+        c.flat(2 * c.enhancement, on=ev.target, hit=ev)
 
     c.watch(DamageRolled, rolled_high, until=When.ENCOUNTER, label=c.ref)
 
@@ -2646,7 +2652,7 @@ def i1231x1(c: Cast) -> None:
 def i1231p1(c: Cast) -> None:
     """One blow that is fire and necrotic at once -- shrugged off only as
     far as the target resists both, which is the printed rule."""
-    c.flat(2 * c.enhancement, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+    c.flat(2 * c.enhancement, dtypes=(DamageType.FIRE, DamageType.NECROTIC), hit=c.trigger)
     c.dazed(until=When.EONT)
 
 
@@ -3536,7 +3542,8 @@ def i2946x1(c: Cast) -> None:
                 "save",
                 plus,
                 on=ev.target,
-                until=When.EONT,
+                until=When.ENCOUNTER,
+                once=True,
                 when=_vs_ongoing(DamageType.THUNDER),
             )
 
@@ -3853,7 +3860,7 @@ def i3141x1(c: Cast) -> None:
 def i3141p1(c: Cast) -> None:
     """The heal is the damage the card actually dealt, not the number it
     was asked for -- resistance and immunity come off first."""
-    dealt = c.flat(2 + c.enhancement, dtype=DamageType.NECROTIC)
+    dealt = c.flat(2 + c.enhancement, dtype=DamageType.NECROTIC, hit=c.trigger)
     c.heal(dealt, on=c.me)
 
 
@@ -4465,7 +4472,7 @@ def i1306p1(c: Cast) -> None:
     on=Trigger(Hit, by_this("i1306p2"), "you hit with the weapon", at_once=True),
 )
 def i1306p2(c: Cast) -> None:
-    c.damage("1d6", dtype=DamageType.FIRE)
+    c.damage("1d6", dtype=DamageType.FIRE, hit=c.trigger)
     c.ongoing(5, DamageType.FIRE)
 
 
@@ -4701,7 +4708,7 @@ def i1905x1(c: Cast) -> None:
     on=Trigger(Hit, by_this("i1905p1"), "you hit with the weapon", at_once=True),
 )
 def i1905p1(c: Cast) -> None:
-    c.damage("1d8", dtype=DamageType.NECROTIC)
+    c.damage("1d8", dtype=DamageType.NECROTIC, hit=c.trigger)
     c.weakened(until=When.EONT)
 
 
@@ -4954,7 +4961,7 @@ def i2867p1(c: Cast) -> None:
 )
 def i2871p1(c: Cast) -> None:
     amount = c.enhancement
-    if c.points_spent(c.ref) >= 2:
+    if c.augment_with(2):
         amount += c.roll("1d10")
     for e in c.enemies():
         if c.marked(on=e):
@@ -5008,7 +5015,7 @@ def i2976p1(c: Cast) -> None:
 )
 def i3056p1(c: Cast) -> None:
     # The page prints a die for each five levels, and so does the bonus.
-    c.damage(f"{max(1, c.enhancement)}d8")
+    c.damage(f"{max(1, c.enhancement)}d8", hit=c.trigger)
 
 
 @power(
@@ -5657,7 +5664,7 @@ def i1079x1(c: Cast) -> None:
 def i1079p1(c: Cast) -> None:
     """The creature's type words are the gate, and the board carries
     them."""
-    c.damage("1d8", dtype=DamageType.RADIANT)
+    c.damage("1d8", dtype=DamageType.RADIANT, hit=c.trigger)
     c.blinded(until=When.SAVE_ENDS)
 
 
@@ -6411,10 +6418,7 @@ def i1159p1(c: Cast) -> None:
     target=SELF,
 )
 def i1308p1(c: Cast) -> None:
-    """`c.can_flank` is the modifier the flanking question reads to make an
-    exception of somebody, which is exactly "you count as flanking whenever
-    an ally is also adjacent"."""
-    c.can_flank(on=c.me, until=When.EONT)
+    c.flanks_from_anywhere(allies=False, on=c.me, until=When.EONT)
 
 
 @power(
@@ -6562,13 +6566,16 @@ def i1557p1(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.penalty("attack", 2, on=foe, until=When.SAVE_ENDS)
+    held = c.penalty("attack", 2, on=foe, until=When.SAVE_ENDS)
+    if held is None:
+        return
 
     def at_end(ev: TurnEnd) -> None:
         if ev.actor == foe and c.adjacent(foe):
             c.dazed(on=foe, until=When.EOTNT)
 
-    c.watch(TurnEnd, at_end, until=When.SAVE_ENDS)
+    watcher = c.watch(TurnEnd, at_end, until=When.ENCOUNTER)
+    held.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 @power(
@@ -7094,7 +7101,7 @@ def i2416p1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i2435p1(c: Cast) -> None:
-    c.damage("2d6" if c.points_spent(c.ref) >= 1 else "1d6")
+    c.damage("2d6" if c.augment_with(1) else "1d6", hit=c.trigger)
 
 
 @power(
@@ -7123,7 +7130,7 @@ def i2495p1(c: Cast) -> None:
     on=Trigger(Hit, by_this("i2495p2"), "you hit with the weapon", at_once=True),
 )
 def i2495p2(c: Cast) -> None:
-    c.damage("1d8", dtype=DamageType.COLD)
+    c.damage("1d8", dtype=DamageType.COLD, hit=c.trigger)
     c.slowed(until=When.EONT)
 
 

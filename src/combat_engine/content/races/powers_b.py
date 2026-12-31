@@ -112,6 +112,7 @@ from combat_engine.engine.query import (
     my_hits_this_turn,
     trait_gated_worn,
 )
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.types import Cover
 
 if TYPE_CHECKING:
@@ -754,7 +755,7 @@ def p16034(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="you are hit by an attack",
-    on=Trigger(Hit, targets_me, "you are hit by an attack"),
+    on=Trigger(AttackRolled, would_hit_me, "you are hit by an attack"),
 )
 def p2475(c: Cast) -> None:
     for defence in (AC, FORT, REF, WILL):
@@ -1187,7 +1188,7 @@ def p6189(c: Cast) -> None:
     hit_with = get(ev.power)
     weapon = hit_with is not None and Keyword.WEAPON in hit_with.keywords
     extra = c.w() if weapon else "1d8"
-    c.damage(extra, on=ev.target)
+    c.damage(extra, on=ev.target, hit=ev)
     # After the damage, because f3161's lent clause reads the type this
     # dealt -- "the same damage type as the attack that triggered this".
     lent(c)
@@ -1255,12 +1256,12 @@ def _spread_extra(c: Cast, ev: Any, extra: str) -> None:
     for past in my_hits_this_turn(c.world, me):
         if past.power == ref and past.target not in paid:
             paid.append(past.target)
-            c.damage(extra, on=past.target)
+            c.damage(extra, on=past.target, hit=past)
 
     def also(hit: Hit) -> None:
         if hit.attacker == me and hit.power == ref and hit.target not in paid:
             paid.append(hit.target)
-            c.damage(extra, on=hit.target)
+            c.damage(extra, on=hit.target, hit=hit)
 
     c.watch(Hit, also, until=When.EONT, on=me, label=c.ref)
 

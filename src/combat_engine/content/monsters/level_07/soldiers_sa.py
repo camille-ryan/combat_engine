@@ -771,7 +771,7 @@ def m1806a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.mark()
 
 
@@ -784,7 +784,7 @@ def m1806a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.mark()
 
 
@@ -1028,7 +1028,7 @@ def m2028a0(c: Cast) -> None:
 def m2028a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
         c.push(1)
         c.prone()
 
@@ -1128,7 +1128,7 @@ def m2050a2(c: Cast) -> None:
             c.flat(5, on=victim)
 
     watcher = c.watch(
-        DamageApplied, lashback, until=When.SAVE_ENDS, on=me, label=f"{c.ref} backlash"
+        DamageApplied, lashback, until=When.ENCOUNTER, on=me, label=f"{c.ref} backlash"
     )
     hold.on_end.append(lambda: c.world.effects.end(watcher, "the hold ended"))
 
@@ -1241,7 +1241,7 @@ def m2233a2(c: Cast) -> None:
 def m2249a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.COLD)
+        c.damage("1d6", 0, dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -2187,7 +2187,7 @@ def m5600a5(c: Cast) -> None:
             return
         c.use_power("m5600a1", on=ev.attacker, who=victim)
 
-    watcher = c.watch(Hit, struck, until=When.SAVE_ENDS, on=me, label=f"{ref} beguile watch",
+    watcher = c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=f"{ref} beguile watch",
                       waits=lambda ev: distance_between(c.world, victim, ev.attacker) <= 1)
     hold.on_end.append(lambda: c.world.effects.end(watcher, "no longer beguiled"))
 
@@ -3349,22 +3349,18 @@ def m992a5(c: Cast) -> None:
 
 @power("m992a6", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m992a6(c: Cast) -> None:
-    """`c.no_miss_damage` is unconditional -- a touch wider than "only an
-    area or close attack" -- and the retaliation reads the damage type off
-    the header of whatever just missed."""
+    """Half damage on a miss is announced as "<ref> (half)", with every type it is of, and
+    that is the damage this turns away and answers. #2709."""
     me = c.me
-    c.no_miss_damage(on=me, until=When.ENCOUNTER)
 
-    def scorned(ev: Miss) -> None:
-        if getattr(ev, "target", None) != me:
-            return
-        attacker = getattr(ev, "attacker", None)
-        if attacker is None:
-            return
-        p = get(getattr(ev, "power", "") or "")
-        if p is None or p.reach.kind not in AREA_OR_CLOSE:
-            return
-        dtype = p.damage.dtype if p.damage is not None else DamageType.UNTYPED
-        c.flat(5, dtype=dtype, on=attacker)
+    def grazes(power: str) -> bool:
+        p = get(power.removesuffix(" (half)")) if power.endswith(" (half)") else None
+        return p is not None and p.reach.kind in AREA_OR_CLOSE
 
-    c.watch(Miss, scorned, until=When.ENCOUNTER, on=me, label="m992a6")
+    c.no_miss_damage(on=me, until=When.ENCOUNTER, when=lambda ctx: grazes(str(ctx["power"])))
+
+    def scorned(ev: DamageApplied) -> None:
+        if ev.target == me and ev.source != me and grazes(ev.detail):
+            c.flat(5, dtypes=ev.types(), on=ev.source, from_attack=False)
+
+    c.watch(DamageApplied, scorned, until=When.ENCOUNTER, on=me, label="m992a6")

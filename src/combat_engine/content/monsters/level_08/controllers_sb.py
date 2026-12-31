@@ -814,7 +814,7 @@ def m5540a3(c: Cast) -> None:
         c.forbid("m5540a4", on=c.me, until=When.ENCOUNTER)
     if c.strike():
         c.hit()
-        c.damage("3d6", dtype=DamageType.FIRE)
+        c.damage("3d6", dtype=DamageType.FIRE, hit=c.result)
         c.ongoing(5, DamageType.FIRE)
 
 
@@ -1667,28 +1667,27 @@ def m5960a1(c: Cast) -> None:
     `c.reanimate` stands it back up, at its bloodied value rather than a
     flat number, and `Condition.DOMINATED` is the control already in the
     tree -- no new mechanism for being controlled was needed. It falls for
-    good when the m5960 does, forced through the ordinary damage pipeline
-    rather than by hand-setting hit points."""
+    good when the m5960 does: `c.kill` puts it at 0, so a hero is dying and not dead. #2736."""
     victim = c.target
     if not c.strike():
         return
     me = c.me
 
     def rise(ev: Dropped) -> None:
-        if ev.actor != victim or ev.source != me:
+        if ev.actor != victim or ev.source != me or ev.power != c.ref:
             return
         hp = c.world.get(victim, Health)
         half = hp.max_hp // 2 if hp is not None else 1
-        c.reanimate(on=victim, hp=half)
+        c.reanimate(on=victim, hp=half, team=team(c.world, victim))
         c.condition(Condition.DOMINATED, on=victim, until=When.ENCOUNTER)
 
         def thrall_falls(end_ev: Dropped) -> None:
             if end_ev.actor == me:
-                c.flat(9999, on=victim)
+                c.kill(on=victim)
 
         c.watch(Dropped, thrall_falls, until=When.ENCOUNTER, on=me, label=f"{c.ref} thrall")
 
-    c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} revive")
+    c.watch(Dropped, rise, until=When.EOT, on=me, once=True, label=f"{c.ref} revive")
     c.hit()
     held = c.condition(Condition.DAZED, until=When.ENCOUNTER)
     if held is not None:

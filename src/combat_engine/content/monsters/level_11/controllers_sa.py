@@ -279,7 +279,7 @@ def m1031a0(c: Cast) -> None:
     victim = c.target
     if c.crit:
         c.flat(12)
-        c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC)
+        c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC, hit=c.result)
     else:
         c.hit()
     if victim is not None and _at_zero(c, victim):
@@ -2403,7 +2403,7 @@ def m4460a0(c: Cast) -> None:
     two types -- the poison is rolled on its own and needs no marker."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.POISON)
+        c.damage("1d6", dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -2653,7 +2653,7 @@ def m4488a3(c: Cast) -> None:
     if victim is None or not alive(c.world, victim):
         return
     c.flat(5, on=c.me)
-    c.damage("3d6", on=victim)
+    c.damage("3d6", on=victim, hit=c.trigger)
 
 
 # ==========================================================================
@@ -2958,6 +2958,7 @@ def m5525a2(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
+    victim = c.target or victim        # whoever was struck: a friend may have taken it. #2701
     c.prone(on=victim)
     if not c.attack(c.world.scaling.trim(16, c.level), AC, on=victim, as_="secondary"):
         return

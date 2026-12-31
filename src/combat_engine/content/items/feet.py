@@ -804,8 +804,7 @@ def i1005p1(c: Cast) -> None:
     """The augment is a power point spent to hand the use straight back,
     which is what `c.restore_use` is for."""
     c.shift(1)
-    if c.points() >= 1 and c.may("augment the boots"):
-        c.spend_points(1)
+    if not c.points_spent(c.ref) and c.augment_with(1):
         c.restore_use(c.ref, on=c.me)
 
 

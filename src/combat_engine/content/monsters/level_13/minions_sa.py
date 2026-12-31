@@ -134,7 +134,7 @@ def m115766a0(c: Cast) -> None:
         return
     c.hit()
     if c.is_(Condition.IMMOBILIZED, on=victim):
-        c.flat(5, dtype=DamageType.PSYCHIC)
+        c.flat(5, dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -291,7 +291,7 @@ def m1761a0(c: Cast) -> None:
     already = c.is_(Condition.DAZED, on=victim)
     c.hit()
     if already:
-        c.flat(2)
+        c.flat(2, hit=c.result)
     else:
         c.dazed(until=When.SAVE_ENDS)
 

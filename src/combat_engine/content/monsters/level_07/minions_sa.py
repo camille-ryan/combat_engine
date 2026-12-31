@@ -79,7 +79,7 @@ from combat_engine.engine.query import (
     squares,
     team,
 )
-from combat_engine.engine.triggers import Trigger, about_me, targets_me
+from combat_engine.engine.triggers import Trigger, about_me, save_ends_on_me
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -238,12 +238,10 @@ def m3453a1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger="the creature becomes subject to an effect",
-    on=Trigger(EffectApplied, targets_me, "it becomes subject to an effect"),
+    on=Trigger(EffectApplied, save_ends_on_me, "it becomes subject to an effect"),
 )
 def m3453a2(c: Cast) -> None:
-    ev = c.trigger
-    if isinstance(ev, EffectApplied) and ev.save_ends:
-        c.save(on=c.me, against=ev.label)
+    c.save(on=c.me, against=c.trigger.label)
 
 
 @power("m3453a3", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
@@ -494,7 +492,7 @@ def m5573a1(c: Cast) -> None:
     if victim is not None and (
         c.is_(Condition.GRABBED, on=victim) or c.is_(Condition.UNCONSCIOUS, on=victim)
     ):
-        c.flat(2)
+        c.flat(2, hit=c.result)
     c.grab(dc=16)
 
 
@@ -682,7 +680,7 @@ def m6433a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if has_combat_advantage(c.world, c.me, c.target):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(

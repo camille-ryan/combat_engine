@@ -19,11 +19,13 @@ started, so the next `TurnStart` naming you is already your next turn.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from . import settle
 from .components import Conditions, Health, Mod, Mods
 from .events import (
     ConditionApplied,
@@ -109,6 +111,14 @@ _TARGET_CLOCKED = {When.EOTNT, When.SOTNT, When.SAVE_ENDS}
 #: the grabber dies, death has to -- which is the right answer for a hold
 #: that only its holder sustains.
 _UNREACHABLE = {When.ENCOUNTER, When.STANCE, When.SUSTAIN, When.ESCAPE}
+#: What nobody keeps up once it is done: you are down until you stand, and stone for good.
+_DONE = {Condition.PRONE, Condition.PETRIFIED}
+
+
+def _is_done(eff: Effect) -> bool:
+    """Is this no more than somebody lying down, or turned to stone? #2735."""
+    return bool(eff.when is When.ENCOUNTER and eff.conditions and _DONE.issuperset(eff.conditions)
+                and not (eff.mods or eff.ongoing or eff.relations or eff.escape_dc))
 
 
 @dataclass
@@ -173,6 +183,8 @@ class Effect:
     #: annotation made correct code report as wrong and the real contract
     #: ("called once, result discarded") was unstated.
     on_end: list[Callable[[], object]] = field(default_factory=list)
+    #: Why it ended, for an `on_end` that asks: `escaped`, `saved`, `expired`.
+    ended_by: str = ""
     #: Runs each time the effect is sustained. A sustain line that also
     #: deals damage or moves somebody has a payout half, and the clock
     #: refreshing was all that ever happened -- so that half was silently
@@ -446,6 +458,8 @@ class Effect:
     #: Laid by a creature as it died, so its death does not end it: the watch that makes
     #: a cloud it left behind hurt. #2492.
     outlives: bool = field(default=False, repr=False)
+    #: Keywords the power had been given when it laid this, beyond those on its card. #483.
+    lent: frozenset = field(default=frozenset(), repr=False)
     #: The row this effect **counts as**, where `by` is the row that laid
     #: it. Empty on every effect that is its own doing, which is almost
     #: all of them -- and then `by` answers both questions, as it always
@@ -506,6 +520,15 @@ def _with_weapon(ev: ConditionApplied, eff: Effect) -> ConditionApplied:
     return ev
 
 
+def asked(ev: SavingThrow, ctx: dict[str, Any]) -> SavingThrow:
+    """The throw, carrying what its bonuses were asked with, as an attack roll does.
+
+    A one-shot bonus is spent only by a throw it counted for. Kept off the wire. #2686
+    """
+    ev.ctx = ctx  # ty: ignore[unresolved-attribute]
+    return ev
+
+
 def keywords_of(which: object) -> frozenset:
     """The keywords of the row that laid an effect.
 
@@ -541,13 +564,22 @@ def keywords_of(which: object) -> frozenset:
     # raised `TypeError` -- and the audit board never lays a
     # keyword-bearing hold, so three rows written that way passed clean
     # and only a hand-driven board found it.
-    # **The header, because there is no creature here to ask about.** This
-    # takes a label and nothing else, so `dsl.keywords_of` cannot be used:
-    # a keyword a feat granted one character is invisible at this site.
-    # It matters for one row -- `f1538` grants `FEAR` to every attack, and
-    # a save against a fear effect reads this -- so `f1538` keeps a marker
-    # naming it rather than being written and quietly half-working. #483.
-    return frozenset(p.keywords) if p is not None else frozenset()
+    # The header, and what the source's copy of the row had been given when this was laid
+    # (`f1538`: "every attack you make gains the fear keyword"). A bare label has no source.
+    return frozenset(p.keywords if p is not None else ()) | getattr(which, "lent", frozenset())
+
+
+def _lent_words(world: World, source: int, by: str) -> frozenset:
+    """The keywords the source's copy of that row has beyond its header. #483."""
+    from .components import Powers
+    from .dsl import get
+    from .dsl import keywords_of as all_of
+
+    known = world.get(source, Powers)
+    if known is None or not known.granted_keywords or not by:
+        return frozenset()
+    p = get(by.split()[0])
+    return all_of(world, source, p) - frozenset(p.keywords) if p is not None else frozenset()
 
 
 class Effects:
@@ -777,6 +809,7 @@ class Effects:
             spared_when=spared_when,
             saver=saver,
         )
+        eff.lent = _lent_words(self.world, source, by or label)
         eff.outlives = (owner == source and is_gone(self.world, source) and not (
             eff.conditions or eff.mods or eff.relations or eff.ongoing))
         if self._gone_by is not None and (
@@ -846,6 +879,8 @@ class Effects:
         eff.weapon = weapon
         eff.during, eff.stood_in = self._laid_where(owner, source)
         self.live[eff.id] = eff
+        if eff.ongoing:
+            settle.burns(self.world, owner, eff.ongoing_types or (eff.ongoing[1],))
         if beaten:
             self._outburnt.add(eff.id)
 
@@ -878,6 +913,8 @@ class Effects:
         landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
         # For `triggers._shrugging`: which of them would stop its owner answering.
         landed.conditions = tuple(eff.conditions)  # ty: ignore[missing-attribute]
+        # The hold itself, for "the first saving throw against the effect". #2686
+        landed.effect = eff  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
         # A save made as it landed: laid now, its conditions would have nothing left to
         # take them off again. #2490.
@@ -1183,6 +1220,15 @@ class Effects:
         return use, frozenset(
             z for z, zone in self.world.each(Zone) if zone.squares & here)
 
+    @contextmanager
+    def credited(self, ref: str) -> Iterator[None]:
+        """Name this row for what is done inside, as an earlier `crediting` answered."""
+        self._credit.append(ref)
+        try:
+            yield
+        finally:
+            self._credit.pop()
+
     def crediting(self) -> str:
         """Which row the innermost open `c.credit` block names, or `""`.
 
@@ -1468,7 +1514,7 @@ class Effects:
     def end(self, eff: Effect, why: str = "expired") -> None:
         if eff.ended:
             return
-        eff.ended = True
+        eff.ended, eff.ended_by = True, why
         self.live.pop(eff.id, None)
         self._outburnt.discard(eff.id)
 
@@ -1536,7 +1582,10 @@ class Effects:
     def forget(self, eid: int, why: str = "left play") -> None:
         """End everything `eid` is either end of. Total removal only."""
         for eff in list(self.live.values()):
-            if eff.owner == eid or eff.source == eid or eff.clock == eid:
+            if eff.owner != eid and _is_done(eff):
+                if eid in (eff.source, eff.clock):      # nobody's now
+                    eff.source = eff.clock = eff.owner
+            elif eff.owner == eid or eff.source == eid or eff.clock == eid:
                 self.end(eff, why)
 
     def bereave(self, eid: int, why: str = "died") -> None:
@@ -1562,7 +1611,8 @@ class Effects:
             if eff.outlives:
                 continue
             on_the_corpse = eff.owner == eid
-            nothing_will_end_it = eff.source == eid and eff.when in _UNREACHABLE
+            nothing_will_end_it = eff.source == eid and eff.when in _UNREACHABLE \
+                and not _is_done(eff)
             # A zone is *somewhere*, not something the dead creature is
             # still doing, so its own effect outlives whoever lit it. A
             # death throe that sets a fire "until the end of the encounter"
@@ -2090,7 +2140,7 @@ class Effects:
         # Read back. The outcome is announced first so a listener can
         # change it -- "the target automatically fails the saving throw" is
         # a printed line and had nowhere to go -- and then acted on.
-        rolled = self.world.bus.emit(
+        rolled = self.world.bus.emit(asked(
             SavingThrow(
                 actor=saver,
                 against=str(eff),
@@ -2120,8 +2170,9 @@ class Effects:
                 # `eff.conditions` 55 lines up and already read at the
                 # `saves_twice` test, so this costs nothing. #1391.
                 conditions=tuple(sorted(ctx["conditions"])),
-            )
-        )
+            ),
+            ctx,
+        ))
         # Refusing it is not the same as failing it. A cancelled save never
         # happened: the effect stays and nothing escalates, where a failed
         # one worsens. Making this a `Decision` and reading only `saved`

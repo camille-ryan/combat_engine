@@ -466,7 +466,7 @@ def p315(c: Cast) -> None:
                 # grants combat advantage to the **next** one of your
                 # allies to attack it" -- `once=True` is what "the next
                 # one" means; without it every ally gets it.
-                c.flat(c.con_mod, on=foe)
+                c.flat(c.con_mod, on=foe, hit=c.result)
                 c.grants_advantage(on=foe, to="team", until=When.EONT,
                                    once=True)
         helpers = _beside(c, foe)

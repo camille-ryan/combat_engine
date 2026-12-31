@@ -728,12 +728,8 @@ def m2963a2(c: Cast) -> None:
     victim would get two saving throws against a thing the card prints as
     one.
 
-    `Condition.REMOVED` is what the engine has for a creature that is on the
-    board and not in the fight, which is the level-11 reading of the same
-    sentence. It stops the m2963 acting; nothing stops it being targeted,
-    so that half is noted. Coming back hangs on the hold's own ending rather
-    than on a clock, because "when the target saves" is what the printed
-    line measures and the square is chosen then rather than now.
+    `Condition.REMOVED` stops it acting and being aimed at. It comes back when the hold
+    ends, however that ends, and the square is chosen then.
 
     Reliable is a header keyword the engine already honours: a miss costs no
     use.
@@ -761,7 +757,6 @@ def m2963a2(c: Cast) -> None:
         _put_beside(c, me, victim)
 
     held.on_end.append(emerge)
-    c.note("m2963a2: while merged the m2963 cannot be attacked, and the target learns about it")
 
 
 @power(
@@ -854,6 +849,7 @@ def m337a0(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike():
         return
+    victim = c.target or victim        # whoever was struck: a friend may have taken it. #2701
     c.hit()
     if c.attack(c.world.scaling.trim(18, c.level), FORT, on=victim):
         _burn_and_hold(
@@ -1073,7 +1069,7 @@ def m666a0(c: Cast) -> None:
         return
     c.hit()
     picked = c.choose(list(_M666_ELEMENTS), "m666a0: which element") or DamageType.FIRE
-    c.damage("1d10", dtype=picked)
+    c.damage("1d10", dtype=picked, hit=c.result)
 
 
 @power(

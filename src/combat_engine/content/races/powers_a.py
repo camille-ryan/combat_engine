@@ -769,6 +769,10 @@ def p7442(c: Cast) -> None:
         c.dazed(on=foe, until=When.EONT)
 
 
+def _at_my_will(world: World, me: int, ev: AttackRolled) -> bool:
+    return ev.vs is WILL and hits_me(world, me, ev)
+
+
 @power(
     "p7548",
     level=0,
@@ -778,14 +782,10 @@ def p7442(c: Cast) -> None:
     reach=CloseBurst(5),
     target=Target("team", 99, everyone=True),
     trigger="an enemy hits or misses you with an attack against your Will",
-    on=(
-        Trigger(Hit, targets_me, "an enemy hits you"),
-        Trigger(Miss, targets_me, "an enemy misses you"),
-    ),
+    on=Trigger(AttackRolled, _at_my_will, "an enemy hits or misses your Will"),
 )
 def p7548(c: Cast) -> None:
-    """Neither `Hit` nor `Miss` records which defence was rolled against,
-    so the row answers any attack aimed at the caster."""
+    """Offered on the roll, hit or miss, so the +4 counts against that very attack. #2693."""
     c.bonus(WILL, 4, kind="power", until=When.EONT)
 
 

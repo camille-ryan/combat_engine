@@ -2041,7 +2041,7 @@ def f3678b(c: Cast) -> None:
         if ev.attacker != ally or done:
             return
         done.append(True)
-        c.flat(3, on=ev.target)
+        c.flat(3, on=ev.target, hit=ev)
 
     def missed(ev: Any) -> None:
         if ev.attacker != ally or done:
@@ -2241,7 +2241,7 @@ def p13853(c: Cast) -> None:
     victim = getattr(ev, "target", None)
     if victim is None:
         return
-    c.flat(c.roll(c.dice_for(c.ref, "1d10")), on=victim)
+    c.damage(c.dice_for(c.ref, "1d10"), on=victim, hit=c.trigger)
     c.regain_surge(on=c.me)
 
 
@@ -3458,7 +3458,7 @@ def f3682(c: Cast) -> None:
     `actor` and no source and so cannot say whose attack did it. The
     extra five cannot loop: the second packet is dealt to a creature
     already under half, so the crossing is not made twice."""
-    c.flat(5, on=c.trigger.target)
+    c.flat(5, on=c.trigger.target, hit=c.trigger)
 
 
 @power("f3683", level=1, cls="", usage=ENCOUNTER, action=NONE,

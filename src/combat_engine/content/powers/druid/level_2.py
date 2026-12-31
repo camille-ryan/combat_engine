@@ -17,8 +17,6 @@ report.
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.engine import (
     AC,
     DAILY,
@@ -39,6 +37,7 @@ from combat_engine.engine import (
     YOU_OR_ONE_ALLY,
     Ability,
     AreaBurst,
+    AttackRolled,
     Cast,
     CloseBurst,
     DamageRolled,
@@ -57,12 +56,12 @@ from combat_engine.engine import (
     World,
     both,
     by_melee,
-    get,
     hits_me,
     power,
     spread,
+    would_hit_me,
 )
-from combat_engine.engine.query import types_of
+from combat_engine.engine.query import rolled_with, types_of
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
@@ -89,18 +88,6 @@ def _elemental_damage(world: World, me: int, ev: Event) -> bool:
 
 def _provoked_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "actor", None) == me
-
-
-def _strength_damage(ctx: dict[str, Any]) -> bool:
-    """"Damage rolls that include the target's Strength modifier."
-
-    Read off the attack line of whichever row is rolling: a row that attacks
-    with Strength is a row whose damage adds that modifier, and nothing else
-    on the damage context says so.
-    """
-    p = get(ctx.get("power", "") or "")
-    line = p.attack if p is not None else None
-    return line is not None and line.ability is Ability.STR
 
 
 @power(
@@ -132,12 +119,15 @@ def p12326(c: Cast) -> None:
     keywords=PRIMAL,
 )
 def p13513(c: Cast) -> None:
-    """The damage bonus is the only half with a board to act on; the
-    Athletics and carrying-capacity halves are checks."""
-    c.bonus(
-        "damage", 2, until=When.ENCOUNTER, kind="power", when=_strength_damage
-    )
-    c.note(f"{c.ref}: +2 to Athletics and Strength checks, and four points of carrying")
+    """A roll "that includes the target's Strength modifier" is one of an attack it makes
+    with Strength. How much somebody can carry is asked nowhere."""
+    who = c.target
+    if who is None:
+        return
+    c.bonus("damage", 2, on=who, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: rolled_with(c.world, who, ctx, Ability.STR))
+    for what in ("skill:athletics", "ability:str"):
+        c.bonus(what, 2, on=who, until=When.ENCOUNTER, kind="power")
 
 
 @power(
@@ -451,20 +441,18 @@ def p9647(c: Cast) -> None:
     keywords=PRIMAL,
     trigger="you are hit by a melee attack",
     on=Trigger(
-        Hit, when=both(hits_me, by_melee), text="you are hit by a melee attack"
+        AttackRolled, when=both(would_hit_me, by_melee), text="you are hit by a melee attack"
     ),
 )
 def p9648(c: Cast) -> None:
-    """Declared on the hit rather than on the roll, because the printed
-    trigger is being hit -- but the defences it raises are what may turn the
-    blow aside, so they are laid with `once=True`, which for a defence is
-    spent when the blow lands or misses rather than when it was announced.
+    """Offered on a roll that hits as things stand: the defences are read again once this
+    window closes, so the +2 counts against that very blow. On `Hit` it was too late. #2688.
 
-    "If the triggering attack misses you" cannot be answered here: the
-    outcome is recomputed after this window closes. The slide therefore
-    hangs on the `Miss` that would follow.
+    "If the triggering attack misses you" is known only after that, so the slide hangs on
+    the `Miss` that would follow, and only on the one that tells of the same roll.
     """
     foe = getattr(c.trigger, "attacker", None)
+    roll = getattr(c.trigger, "result", None)
     for d in (AC, FORT, REF, WILL):
         c.bonus(d, 2, on=c.me, until=When.EONT, kind="power")
     if foe is None:
@@ -472,7 +460,7 @@ def p9648(c: Cast) -> None:
     me = c.me
 
     def fumbled(ev: Miss) -> None:
-        if ev.attacker == foe and ev.target == me:
+        if ev.attacker == foe and ev.target == me and ev.result is roll:
             c.slide(2, on=foe)
 
-    c.watch(Miss, fumbled, until=When.EONT, on=me, once=True, label=c.ref, waits=True)
+    c.watch(Miss, fumbled, until=When.EOT, on=me, once=True, label=c.ref, waits=True)

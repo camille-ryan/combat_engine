@@ -1207,7 +1207,7 @@ def f3001(c: Cast) -> None:
     means on an area power -- the trigger fires once per creature struck, so
     the row needs no loop of its own. #496.
     """
-    c.flat(4, on=getattr(c.trigger, "target", None))
+    c.flat(4, on=getattr(c.trigger, "target", None), hit=c.trigger)
 
 
 # -- standing riders on this invoker's own attacks --------------------------

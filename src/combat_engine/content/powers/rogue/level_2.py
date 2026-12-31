@@ -240,7 +240,8 @@ def p10746(c: Cast) -> None:
     ev = c.trigger
     who = getattr(ev, "target", None) or getattr(ev, "actor", None)
     if who is not None:
-        c.flat(c.int_mod, on=who, from_attack=False)
+        # Bloodied is said once the attack's damage is in, so there it stands alone.
+        c.flat(c.int_mod, on=who, from_attack=False, hit=ev if isinstance(ev, Hit) else None)
 
 
 @power(

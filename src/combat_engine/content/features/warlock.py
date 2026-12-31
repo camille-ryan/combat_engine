@@ -230,6 +230,13 @@ def pay_boon(c: Cast) -> bool:
 # -- the pacts ----------------------------------------------------------
 
 
+def shadowed(world: Any, me: int) -> bool:
+    """Concealed by the class feature, and not by a zone or the dark. It is printed on two
+    pages under one name. Its watches are effects too, labelled with the bare ref. #2717."""
+    return any(e.label.startswith(("cf:warlock-f3 concealment", "cf:warlock-binder-f5 concealment"))
+               for e in world.effects.of(me))
+
+
 @power(
     "cf:warlock-f1s0",
     level=0,
@@ -960,10 +967,7 @@ def _vestige_augment(c: Cast, victim: int) -> None:
     who already has the feature it names. The amount is
     `PRIME_SHOT_BONUS` rather than a literal, so the two cannot drift.
 
-    **The third line is not written and wants no symbol.** It defers to the
-    granting power's own entry, and the only such power in the imported
-    tier is `f2035`, which is still marked -- so the clause has nothing to
-    defer to yet rather than a mechanism missing. `#1034` carries it.
+    The third line is `_granted_augment`'s: each daily's own entry, by its ref.
     """
     active = c.active_vestige()
     if active == _PRIMARY_REMNANTS[0]:

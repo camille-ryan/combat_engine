@@ -114,7 +114,7 @@ def p12276(c: Cast) -> None:
         if spent or ev.target != victim or ev.amount <= 0:
             return
         spent.append(True)
-        c.flat(c.roll("1d6"), on=victim)
+        c.damage("1d6", on=victim, hit=ev)
         if steps > 0:
             c.slide(steps, on=victim)
 
@@ -156,7 +156,7 @@ def p14412(c: Cast) -> None:
 def p14413(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.str_mod)
-        c.damage("1d8")
+        c.damage("1d8", hit=c.result)
 
 
 @power(
@@ -246,7 +246,7 @@ def p4934(c: Cast) -> None:
     and only when a second target was actually named."""
     if c.strike():
         c.damage(c.w(1), c.str_mod)
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
     if c.first and len(c.targets) > 1:
         c.shift(1)
 
@@ -271,7 +271,7 @@ def p5213(c: Cast) -> None:
     """
     if c.strike():
         c.damage(c.w(1), c.str_mod)
-        c.damage(c.w(1, hand="off"))
+        c.damage(c.w(1, hand="off"), hit=c.result)
     elif c.first:
         c.flat(c.roll("1d6"), on=c.me)
 

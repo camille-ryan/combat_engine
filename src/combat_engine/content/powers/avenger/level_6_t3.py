@@ -82,7 +82,7 @@ def p11673(c: Cast) -> None:
         return
     if isinstance(ev, Hit):
         dtype = c.choose([DamageType.FORCE, DamageType.RADIANT], "which damage type")
-        c.flat(5, dtype=dtype or DamageType.RADIANT, on=victim)
+        c.flat(5, dtype=dtype or DamageType.RADIANT, on=victim, hit=c.trigger)
         return
     beside = _squares(c.world, victim)
     free = [

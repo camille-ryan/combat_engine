@@ -747,7 +747,7 @@ def f810(c: Cast) -> None:
         if blow.source != me or blow.target != victim:
             return
         p = get(blow.detail)
-        rattles = (p is not None and Keyword.RATTLING in p.keywords) or bool(
+        rattles = (p is not None and Keyword.RATTLING in c.keywords_of(p)) or bool(
             c.total("rattling")
         )
         if rattles:

@@ -137,7 +137,7 @@ def p14403(c: Cast) -> None:
     c.damage(c.w(), c.int_mod, dtype=DamageType.LIGHTNING)
     ally = one_ally(c, c.within(5, of=victim, side="ally"), "who shakes it off")
     if ally is not None and c.save(on=ally, bonus=c.wis_mod):
-        c.flat(5, dtype=DamageType.LIGHTNING, on=victim)
+        c.flat(5, dtype=DamageType.LIGHTNING, on=victim, hit=c.result)
         c.dazed(on=victim, until=When.EONT)
 
 

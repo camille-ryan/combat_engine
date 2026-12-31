@@ -141,6 +141,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.grid import distance as grid_distance
+from combat_engine.engine.query import saving_from
 
 ITEM = "item"
 
@@ -847,7 +848,7 @@ def i859x1(c: Cast) -> None:
 def i859p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.damage("1d10", dtype=DamageType.PSYCHIC, on=foe)
+        c.damage("1d10", dtype=DamageType.PSYCHIC, on=foe, hit=c.trigger)
 
 
 # -- level 6 ----------------------------------------------------------------
@@ -884,7 +885,7 @@ def i1852p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
         return
-    c.damage("2d6", on=foe)
+    c.damage("2d6", on=foe, hit=c.trigger)
     c.end_effect(on=foe, against="curse", why="the bargain is called in")
 
 
@@ -1237,7 +1238,7 @@ def i1884x1(c: Cast) -> None:
 def i1884p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.flat(5 + c.enhancement, dtype=DamageType.RADIANT, on=foe)
+        c.flat(5 + c.enhancement, dtype=DamageType.RADIANT, on=foe, hit=c.trigger)
 
 
 @power(
@@ -1464,7 +1465,7 @@ def i2330x1(c: Cast) -> None:
             return
         if "undead" not in c.kinds_of(on=ev.target):
             return
-        c.damage("1d6", on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(DamageApplied, again, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1585,7 +1586,7 @@ def i2598p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    if c.spend_points(1):
+    if c.augment_with(1):
         here = _square(c, foe)
         for other in c.within(3, of=foe, side="enemy"):
             if other != foe and here is not None:
@@ -1911,16 +1912,15 @@ def i2785x1(c: Cast) -> None:
         if (laying or ev.source != c.me or not ev.save_ends
                 or not _laid_through(c, ev)):
             return
-        label = ev.label
         laying = True
         try:
             c.penalty(
                 "save",
                 2,
                 on=ev.target,
-                until=When.SAVE_ENDS,
+                until=When.ENCOUNTER,
                 once=True,
-                when=lambda ctx: ctx.get("label") == label,
+                when=saving_from(getattr(ev, "effect", None)),
             )
         finally:
             laying = False
@@ -2041,7 +2041,7 @@ def i3087p1(c: Cast) -> None:
     roll has been made is the half nothing can do."""
     foe = _struck(c)
     if foe is not None:
-        c.damage("2d6", dtype=DamageType.NECROTIC, on=foe)
+        c.damage("2d6", dtype=DamageType.NECROTIC, on=foe, hit=c.trigger)
 
 
 @power(
@@ -2164,8 +2164,8 @@ def i3403x1(c: Cast) -> None:
             "save",
             2,
             on=ev.target,
-            until=When.SAVE_ENDS,
-            when=lambda ctx: bool(ctx.get("ongoing")),
+            until=When.ENCOUNTER,
+            when=saving_from(getattr(ev, "effect", None)),
         )
 
     c.watch(EffectApplied, worsen, until=When.ENCOUNTER, on=me, label=c.ref)
@@ -3333,7 +3333,7 @@ def i2806x1(c: Cast) -> None:
         detail = getattr(ev, "detail", "")
         if plus <= 0 or (detail != "p805" and detail not in SANCTIONS):
             return
-        c.flat(plus, dtype=DamageType.RADIANT, on=ev.target)
+        c.flat(plus, dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(DamageApplied, bitten, until=When.ENCOUNTER, on=me, label=c.ref)
 

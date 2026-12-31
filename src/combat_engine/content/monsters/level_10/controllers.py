@@ -598,8 +598,7 @@ def m4783a1(c: Cast) -> None:
     which is the only way "saves against effects that immobilize or restrain"
     can tell one hold from another.
 
-    Escaping a grab is not a roll the engine makes, so that third clause is
-    noted rather than invented.
+    A creature that is grabbed is immobilized, so the third clause always counts there.
     """
     me = c.me
 
@@ -617,7 +616,7 @@ def m4783a1(c: Cast) -> None:
 
     c.bonus("attack", 2, until=When.ENCOUNTER, on=me, kind="untyped", when=held_fast)
     c.bonus("save", 2, until=When.ENCOUNTER, on=me, kind="untyped", when=against_a_hold)
-    c.note("m4783a1: +2 to escape a grab while it is immobilized or restrained")
+    c.bonus("escape", 2, until=When.ENCOUNTER, on=me, kind="untyped", when=held_fast)
 
 
 @power(

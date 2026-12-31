@@ -219,7 +219,7 @@ def p13449(c: Cast) -> None:
     near = sorted(f for f in c.within(1, of=victim, side="enemy") if f != victim)
     mark = c.choose(near, f"{c.ref}: who it swings at") if near else None
     if mark is not None and _missed_after(c, victim, mark):
-        c.damage("1d6", dtype=DamageType.PSYCHIC)
+        c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -645,7 +645,7 @@ def p4095(c: Cast) -> None:
         if spent[0] or ev.target != victim or ev.amount <= 0:
             return
         spent[0] = True
-        c.flat(dose, dtype=DamageType.POISON, on=victim)
+        c.flat(dose, dtype=DamageType.POISON, on=victim, hit=ev)
 
     c.watch(DamageApplied, seep, until=When.EONT)
 

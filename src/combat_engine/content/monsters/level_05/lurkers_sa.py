@@ -468,7 +468,7 @@ def m115741a0(c: Cast) -> None:
         if victim is not None:
             near = len([a for a in c.allies() if c.adjacent_to(a, victim)])
             if near:
-                c.flat(2 * near)
+                c.flat(2 * near, hit=c.result)
 
 
 @power(
@@ -1371,13 +1371,14 @@ def m4241a1(c: Cast) -> None:
     action=MINOR,
     once_per_round=True,
     reach=PERSONAL,
-    target=Target(side="other", count=1, label="one dying creature"),
-    todo=("c.death_save()",),
+    target=Target("other", 1, conditions=frozenset({Condition.DYING}),
+                  label="one dying creature"),
 )
 def m4241a2(c: Cast) -> None:
-    """Refused in play: a monster never rolls a death save at all -- only a
-    character does, per `Health`'s own comment -- so there is no verb to force
-    one here and nothing of the row plays."""
+    """No attack roll: the dying one makes a death saving throw, there and then, and a
+    failure is worth an action point to it."""
+    if c.death_save() is False:
+        c.grant_action_point(on=c.me)
 
 
 @power(
@@ -1683,9 +1684,9 @@ def m5311a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and victim in snapshot:
-            c.flat(c.roll("3d6"), dtype=DamageType.NECROTIC)
+            c.damage("3d6", dtype=DamageType.NECROTIC, hit=c.result)
         else:
-            c.flat(c.roll("1d6"), dtype=DamageType.NECROTIC)
+            c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -2470,7 +2471,7 @@ def m6598a4(c: Cast) -> None:
         return
     c.bonus("attack", 2, on=c.me, until=When.EOT, once=True)
     c.use_power("m6598a1", on=foe)
-    c.flat(8 if c.landed else 4, on=foe)
+    c.flat(8 if c.landed else 4, on=foe, hit=c.swing if c.landed else None)
 
 
 # ==========================================================================

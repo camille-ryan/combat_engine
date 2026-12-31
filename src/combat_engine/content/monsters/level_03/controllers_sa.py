@@ -2888,7 +2888,7 @@ def m6044a0(c: Cast) -> None:
     is a second, flat blow that resistance to force can answer on its own."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.FORCE)
+        c.flat(5, dtype=DamageType.FORCE, hit=c.result)
         c.slide(3)
 
 

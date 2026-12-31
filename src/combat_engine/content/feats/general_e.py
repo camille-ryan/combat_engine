@@ -33,7 +33,6 @@ from combat_engine.engine import (
     ActionType,
     Attack,
     Cast,
-    Gear,
     Keyword,
     Melee,
     Swap,
@@ -42,6 +41,8 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import get
 from combat_engine.engine.query import allies, struck_with
+
+from ._picked import group_for
 
 # **Every clause of this card is written into the row it names**, per #550.
 # `p971`'s moved first and the other three now. None of the four survived
@@ -144,21 +145,15 @@ def f1002(c: Cast) -> None:
 @power("f1032", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f1032(c: Cast) -> None:
-    """"Choose a weapon group" is a build-time choice nothing records,
-    so the group is read as the one the character is carrying -- which
-    is what the choice comes to for a character with one weapon, and
-    every chassis has one."""
-    gear = c.world.get(c.me, Gear)
-    arm = gear.main if gear else None
-    if arm is None:
-        return
-    group = arm.group
-    c.bonus(
-        "attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: struck_with(c.world, c.me, ctx, group)
-        and (p := get(ctx.get("power", ""))) is not None
-        and Keyword.WEAPON in p.keywords,
-    )
+    """The weapon group is asked when the feat is taken. The one in hand for a hero
+    nobody asked. #2448."""
+    group = group_for(c, c.ref)
+    if group:
+        c.bonus("attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
+                when=lambda ctx: struck_with(c.world, c.me, ctx, group)
+                and (p := get(ctx.get("power", ""))) is not None
+                and Keyword.WEAPON in p.keywords)
+
 
 
 @power("f1033", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -182,7 +177,8 @@ def f1033(c: Cast) -> None:
 
 
 @power("f1016", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       asks=("Which ability do you swing with?",))
 def f1016(c: Cast) -> None:
     """Swaps which ability a melee basic attack rolls.
 
@@ -193,12 +189,14 @@ def f1016(c: Cast) -> None:
     two abilities, laid as a gated modifier on the one row. Exactly the
     printed numbers, and the shared header is untouched.
 
-    "Choose an ability other than Strength" is a build-time choice
-    nothing records, so it is read as the character's best other one --
-    the same proxy `f1032` makes for a weapon group, and for the same
-    reason: it is what the choice comes to for the chassis in hand.
+    The ability is asked when the feat is taken. The best one for a hero nobody
+    asked. #2448.
     """
-    best = max(c.dex_mod, c.con_mod, c.int_mod, c.wis_mod, c.cha_mod)
+    # Written out, since the dealer reads here which abilities this is good for.
+    mods = {Ability.DEX: c.dex_mod, Ability.CON: c.con_mod, Ability.INT: c.int_mod,
+            Ability.WIS: c.wis_mod, Ability.CHA: c.cha_mod}
+    pick = c.pick(list(mods), ask=False, usual=max(mods, key=lambda a: mods[a]))
+    best = mods[pick] if pick is not None else c.str_mod
     # A printed "you can", so it is taken only where it is an
     # improvement -- laid unguarded on a chassis whose Strength is the
     # better score it was a **penalty** to the basic attack, which is

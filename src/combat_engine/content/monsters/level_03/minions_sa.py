@@ -209,7 +209,7 @@ def m1928a1(c: Cast) -> None:
             return
         if not _kin_beside(c, ev.target, 3):
             return
-        c.flat(3, dtype=DamageType.NECROTIC, on=ev.target)
+        c.flat(3, dtype=DamageType.NECROTIC, on=ev.target, hit=ev)
         c.ongoing(5, DamageType.NECROTIC, on=ev.target)
 
     c.watch(Hit, harder, until=When.ENCOUNTER, on=me, label=ref)

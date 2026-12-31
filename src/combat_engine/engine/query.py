@@ -682,6 +682,21 @@ def struck_with(world: World, eid: int, by: Any, *words: str, hands: int = 0,
             and (not prop or prop in arm.properties))
 
 
+def rolled_with(world: World, eid: int, by: Any, ability: Ability) -> bool:
+    """Does this creature make that attack with this ability?
+
+    For a card that says *"your Charisma attacks"*. An attack may offer two abilities, or
+    take one from its holder, so what is printed on it is not the answer. `by` is the
+    context of a roll or a blow, or an attack event. #2727.
+    """
+    from .dsl import get
+
+    ref = str((by.get("power") if isinstance(by, dict) else by.power) or "")
+    line = getattr(get(ref), "attack", None)
+    return (line is not None and line.ability is not None
+            and line.ability_for(world, eid, ref) is ability)
+
+
 #: The slots of a thing that is held and attacked with, not worn.
 IN_HAND = ("weapon", "implement")
 
@@ -948,6 +963,17 @@ COUNTS_AS_BLOODIED = "counts-as-bloodied"
 HIDES_BLOODIED = "hides-bloodied"
 
 
+#: "Treated as bloodied by" this creature alone. See `Cast.sees_bloodied`. #2737.
+SEES_BLOODIED = "sees bloodied"
+
+
+def sees_bloodied(world: World, asker: int, eid: int) -> bool:
+    """Is `eid` bloodied as far as `asker` is concerned, whatever its hit points?"""
+    mods = world.get(asker, Mods)
+    return (mods is not None and bool(mods.items)
+            and mods.total(SEES_BLOODIED, {"target": eid}) > 0)
+
+
 def bloodied(world: World, eid: int, *, asked_by: int = -1) -> bool:
     """Is this creature bloodied -- by its hit points, or by a card saying so.
 
@@ -983,6 +1009,8 @@ def bloodied(world: World, eid: int, *, asked_by: int = -1) -> bool:
         return False
     health = world.get(eid, Health)
     if health is not None and health.bloodied:
+        return True
+    if asked_by >= 0 and sees_bloodied(world, asked_by, eid):
         return True
     return any(
         eff.label == COUNTS_AS_BLOODIED for eff in world.effects.of(eid)
@@ -2064,7 +2092,7 @@ def deals_half(world: World, eid: int) -> bool:
 
 
 @cache
-def deals_damage(ref: str) -> bool:
+def deals_damage(ref: str, *, over_time: bool = True) -> bool:
     """Does this power *normally* deal damage -- from either of the two
     places damage comes from?
 
@@ -2088,6 +2116,8 @@ def deals_damage(ref: str) -> bool:
     Cached: the answer is static for a given ref, and it reads source.
     Unknown ref answers **False**, because a rider cannot pay out on a power
     nobody declared and the alternative pays on every typo. #782.
+
+    `over_time=False` leaves out one that only lays damage over time.
     """
     import ast
     import inspect
@@ -2102,23 +2132,53 @@ def deals_damage(ref: str) -> bool:
         return True
     fn = next((getattr(row, a) for a in ("body", "fn", "func")
                if callable(getattr(row, a, None))), None)
-    if fn is None:
-        return False
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    except (OSError, TypeError, SyntaxError):
-        return False
     # **`ast`, not a regex over the source.** `inspect.getsource` includes
     # the docstring, and a row explaining *why* it does not call `c.damage`
     # would have matched a text search -- a false positive in the direction
     # that pays the rider on a power the card excludes. A `Call` node cannot
     # be in a docstring or a comment.
-    return any(
-        isinstance(n, ast.Call)
-        and isinstance(n.func, ast.Attribute)
-        and n.func.attr in {"damage", "flat", "ongoing"}
-        for n in ast.walk(tree)
-    )
+    #
+    # A helper the body hands its `Cast` to is read as well: 27 rows deal all their
+    # damage in one. #2713.
+    todo, seen = [fn], set()
+    while todo:
+        fn = todo.pop()
+        code = getattr(fn, "__code__", None)
+        if code is None or code in seen:
+            continue
+        seen.add(code)
+        try:
+            tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+        except (OSError, TypeError, SyntaxError):
+            continue
+        known = {**fn.__globals__, **{
+            name: cell.cell_contents for name, cell in zip(
+                code.co_freevars, fn.__closure__ or (), strict=True)}}
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            if isinstance(n.func, ast.Attribute):
+                if n.func.attr in {"damage", "half_damage", "flat"} or (over_time and (
+                        n.func.attr == "ongoing" or any(k.arg == "ongoing" for k in n.keywords))):
+                    return True
+            elif isinstance(n.func, ast.Name) and any(
+                    isinstance(a, ast.Name) and a.id == "c" for a in n.args):
+                todo.append(known.get(n.func.id))
+    return False
+
+
+def takes_extra(hit: Any) -> bool:
+    """"An effect that deals no damage cannot deal extra damage": may this hit be added to?
+
+    Asked before a once-a-turn use is spent on somebody's `Hit`, or traded for something
+    else. It reads the card; what the hit then deals, `engine/settle.py` waits for. Damage
+    over time alone does not count: no roll is made for it. A trap, or anything else that
+    is no row, may be added to. #2713.
+    """
+    from .dsl import get
+
+    ref = getattr(hit, "power", "")
+    return not ref or get(ref) is None or deals_damage(ref, over_time=False)
 
 
 #: Roles whose whole point is to stay out of melee, whatever else they can
@@ -3238,10 +3298,10 @@ def refusals(world: World) -> list[Callable[[Any], bool]]:
 
 def can_answer(world: World, eid: int) -> bool:
     """Has this creature an opportunity action to take, whoever gives it the opening?"""
+    if world.get(eid, Budget) is None:      # a conjured thing, which never strikes. #2711
+        return False
     fight = world.encounter
-    if fight is None or world.get(eid, Budget) is None:
-        return can_react(world, eid)
-    return fight.can_spend(eid, ActionType.OPPORTUNITY)
+    return can_react(world, eid) if fight is None else fight.can_spend(eid, ActionType.OPPORTUNITY)
 
 
 def attack_rolls_twice(world: World, eid: int, ctx: dict[str, Any]) -> bool:
@@ -3825,6 +3885,12 @@ def _side_conjurations(world: World, eid: int) -> list[int]:
     ]
 
 
+def _flanks_anyhow(world: World, eid: int) -> int:
+    """`c.flanks_from_anywhere`: 1 for itself, 2 for the allies beside the enemy as well."""
+    mods = world.get(eid, Mods)
+    return mods.total("flanks_from_anywhere", {}) if mods is not None and mods.items else 0
+
+
 def _barred_from_flanking(world: World, eid: int) -> bool:
     """Is this creature under a printed "cannot flank" clause?
 
@@ -4004,7 +4070,13 @@ def flanked_by(
                 for b in pair[n + 1:]:
                     if world.grid.flanks(a, b, space):
                         return True
-    for mate in flankers(world, attacker):
+    mates = flankers(world, attacker)
+    # "You and those allies are considered to be flanking": no line through it. #2744.
+    own = _flanks_anyhow(world, attacker) > 0
+    if any((own or _flanks_anyhow(world, e) > 1) and e != target and can_act(world, e)
+           and _near(world, e, space) for e in mates):
+        return True
+    for mate in mates:
         # **`can_act` needs no exception for a conjuration**, and a plant
         # is what established that: a waiver was written here on the
         # reasoning that "a conjuration never acts, so the furniture rule
@@ -4893,6 +4965,10 @@ def blinded(world: World, eid: int) -> bool:
     return any(rules(c).blind for c in active(world, eid))
 
 
+#: "Enemies 5 or more squares away cannot see him." See `Cast.unseen_from`. #2737.
+UNSEEN_FROM_AFAR = "unseen from afar"
+
+
 def unseen_by(world: World, watcher: int, who: int) -> bool:
     """Is `who` invisible to `watcher`?
 
@@ -4914,9 +4990,11 @@ def unseen_by(world: World, watcher: int, who: int) -> bool:
         return True
     if revealed(world, who):
         return False
-    return world.relations.holds(Relation.HIDDEN_FROM, who, watcher) and not sees_through(
-        world, watcher, who
-    )
+    hidden = world.relations.holds(Relation.HIDDEN_FROM, who, watcher)
+    if not hidden and (veil := world.get(who, Mods)) is not None and veil.items:
+        far = veil.total(UNSEEN_FROM_AFAR, {"attacker": watcher})
+        hidden = far > 0 and distance_between(world, watcher, who) >= far
+    return hidden and not sees_through(world, watcher, who)
 
 
 def revealed(world: World, who: int) -> bool:
@@ -5548,6 +5626,10 @@ def kind_waived(
     return False
 
 
+#: The allies of whoever this creature grabs count it as an enemy for cover. #2737.
+HELD_IS_COVER = "held is cover"
+
+
 def cover_between(
     world: World, attacker: int, target: int, *, ranged: bool = False,
     ctx: dict | None = None, target_at: Square | None = None,
@@ -5610,6 +5692,14 @@ def cover_between(
             and alive(world, other)
             and team(world, other) is side
             for sq in squares(world, other)
+        }
+        bodies |= {
+            sq
+            for by, held in world.relations.pairs(Relation.GRABBED_BY)
+            if held not in (attacker, target)
+            and (grip := world.get(by, Mods)) is not None
+            and grip.total(HELD_IS_COVER, {}) > 0
+            for sq in squares(world, held)
         }
 
     best = Cover.SUPERIOR
@@ -6576,3 +6666,18 @@ def spared_count(world: World, actor: int, p: Power,
     whole = area_of(world, actor, p, origin, branch, augment, spare=False)
     holed = area_of(world, actor, p, origin, branch, augment)
     return len(whole) - len(holed)
+
+
+def saving_from(effect: Any) -> Callable[[dict[str, Any]], bool]:
+    """A gate for a save bonus or penalty: only a throw against this very effect. #2686"""
+    return lambda ctx: effect is not None and ctx.get("effect") is effect
+
+
+def saving_from_row(ref: str, source: int) -> Callable[[dict[str, Any]], bool]:
+    """The same, for anything that creature laid with that power. Burns too, whose label
+    is "ongoing 5" and names no power."""
+    def gate(ctx: dict[str, Any]) -> bool:
+        eff = ctx.get("effect")
+        return eff is not None and eff.source == source and eff.by == ref
+
+    return gate

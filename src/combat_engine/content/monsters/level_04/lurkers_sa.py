@@ -476,7 +476,7 @@ def m4115a0(c: Cast) -> None:
     the whole line both types rather than one line of each."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.LIGHTNING)
+        c.damage("1d8", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -851,7 +851,7 @@ def m4737a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if dark:
-            c.flat(6)
+            c.flat(6, hit=c.result)
 
 
 @power(
@@ -1503,7 +1503,7 @@ def m6582a0(c: Cast) -> None:
 def m6582a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d10", dtype=DamageType.FIRE)
+        c.damage("1d10", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -1616,7 +1616,7 @@ def m6584a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if unseen:
-            c.damage("1d8")
+            c.damage("1d8", hit=c.result)
 
 
 @power(

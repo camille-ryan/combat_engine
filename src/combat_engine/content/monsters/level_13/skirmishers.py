@@ -423,7 +423,7 @@ def m156a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("2d6"))
+        c.flat(c.roll("2d6"), hit=c.result)
 
 
 @power(
@@ -735,7 +735,7 @@ def m2896a0(c: Cast) -> None:
     c.shift(2)
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.ACID)
+        c.damage("2d6", dtype=DamageType.ACID, hit=c.result)
     c.shift(2)
 
 
@@ -925,7 +925,7 @@ def m2916a0(c: Cast) -> None:
     packet rather than a bonus on the declared line."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

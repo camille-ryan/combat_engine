@@ -68,6 +68,7 @@ from combat_engine.content.monsters.level_08.brutes import (
 )
 from combat_engine.content.monsters.level_09.brutes import _volley
 from combat_engine.content.monsters.payback import hit_me_since_my_turn, pay_back
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -139,6 +140,7 @@ from combat_engine.engine.query import (
     alive,
     distance_between,
     flanked_by,
+    lingers,
     squares,
     team,
     types_of,
@@ -333,45 +335,6 @@ def _opportunity_rider(c: Cast, apply: Any) -> None:
             apply(ev.target)
 
     c.watch(Hit, landed, until=When.ENCOUNTER, on=me, label=f"{c.ref} opening")
-
-
-def _rises_unless(c: Cast, hp: int, *types: DamageType) -> None:
-    """Down but not out: back up at the top of its next turn, with `hp`.
-
-    `c.revives_unless` implements nothing -- its own docstring says so -- it
-    records the fact so the policy stops writing a body at 0 hit points off
-    as finished. The watches below are what stands it up. `Dropped` says who
-    struck the blow and not what with, so the damage type comes off the
-    `DamageApplied` immediately before it; the same flag answers the printed
-    "if an attack deals acid or fire damage while it lies there, it does not
-    return".
-    """
-    me = c.me
-    c.revives_unless(*types, on=me)
-    state = {"burned": False, "down": False, "used": False}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me and set(types) & set(ev.types()):
-            state["burned"] = True
-
-    def fall(ev: Dropped) -> None:
-        if ev.actor != me or state["burned"] or state["used"]:
-            return
-        state["used"] = True
-        state["down"] = True
-        state["burned"] = False
-        c.condition(Condition.UNCONSCIOUS, until=When.SONT, on=me)
-
-    def wake(ev: TurnStart) -> None:
-        if ev.actor != me or not state["down"]:
-            return
-        state["down"] = False
-        if not state["burned"]:
-            c.reanimate(on=me, hp=hp)
-
-    c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} burns")
-    c.watch(Dropped, fall, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls")
-    c.watch(TurnStart, wake, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 def _element_guard(c: Cast, amount: int) -> None:
@@ -943,9 +906,7 @@ def m115903a0(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m115903a1(c: Cast) -> None:
-    """Fifteen back at the top of its next turn, unless acid or fire put it
-    down -- or reached it while it lay there."""
-    _rises_unless(c, 15, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 15, DamageType.ACID, DamageType.FIRE)
 
 
 @power(
@@ -1710,10 +1671,7 @@ def m1590a3(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1590a4(c: Cast) -> None:
-    """Ten back at the top of its next turn. "As a move action" is not a cost
-    the engine owes a body at 0 hit points, and a creature that waits a round
-    is one `threat_removed` has already written off."""
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -3090,7 +3048,7 @@ def m3932a1(c: Cast) -> None:
     line means by two sentences."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.LIGHTNING)
+        c.damage("1d8", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -3104,10 +3062,10 @@ def m3932a1(c: Cast) -> None:
     attack=Attack(vs=REF, printed=17),
     damage=Damage("2d6", 5, kind=LIMITED),
     dropped=("c.carries(leave=)",),
+    recharge_while=lambda world, eid: not lingers(world, "m3932a2", by=eid),
 )
 def m3932a2(c: Cast) -> None:
-    """Grabbed, restrained and inside it, all until it escapes. It has the use back when
-    nobody is.
+    """Grabbed, restrained and inside it, all until it escapes.
 
     Killing the m3932 lets the victim out at once, where the card has it spend a move
     action on that.
@@ -3121,8 +3079,6 @@ def m3932a2(c: Cast) -> None:
     hold = c.grab(on=victim)
     c.condition(Condition.RESTRAINED, until=When.ESCAPE, on=victim)
     c.shut_in(c.carries(hold, on=victim), on=victim, but=me)
-    if hold is not None:
-        hold.on_end.append(lambda: c.restore_use(c.ref, on=me))
 
 
 @power(
@@ -4100,7 +4056,7 @@ def m5502a1(c: Cast) -> None:
     own -- which is what the card's two sentences mean."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.FIRE)
+        c.damage("2d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 _M5502_SWUNG = (
@@ -4554,16 +4510,9 @@ _M5683_WARDED = "the m5683 gains temporary hit points"
     target=NO_TARGET,
     trigger=_M5683_WARDED,
     on=Trigger(TempHP, when=targets_me, text=_M5683_WARDED),
-    dropped=("c.temp_hp(remove=)",),
 )
 def m5683a3(c: Cast) -> None:
-    """The ally's share is given; the caster's is not taken away.
-
-    `TempHP` names its subject `target`, so `targets_me` is the predicate and
-    `about_me` -- which reads `actor` and only `actor` -- would be false
-    forever. Nothing takes temporary hit points *off* a creature, so the
-    "transfers" half is named: the ally gains and the m5683 keeps.
-    """
+    """"Transfers": what the ally gains comes off its own."""
     amount = getattr(c.trigger, "amount", 0)
     if amount < 5:
         return
@@ -4571,7 +4520,7 @@ def m5683a3(c: Cast) -> None:
     mates = sorted(mate for mate in c.within(10, side="ally") if mate != c.me)
     mate = c.choose(mates, f"{c.ref}: who gets it") if mates else None
     if mate is not None:
-        c.temp_hp(share, on=mate)
+        c.temp_hp(c.lose_temp_hp(share), on=mate)
 
 
 # ==========================================================================

@@ -72,6 +72,10 @@ class Relations:
     def targets(self, kind: Relation, source: int) -> list[int]:
         return [t for (k, s, t) in self._live if k is kind and s == source]
 
+    def pairs(self, kind: Relation) -> list[tuple[int, int]]:
+        """Everybody in it, as (source, target)."""
+        return [(s, t) for (k, s, t) in self._live if k is kind]
+
     def anyone(self, kind: Relation, target: int) -> bool:
         return any(k is kind and t == target for (k, s, t) in self._live)
 

@@ -90,9 +90,9 @@ from combat_engine.content.monsters.level_10.lurkers import EVERY_DEFENCE
 from combat_engine.content.monsters.level_11.controllers import _held_and_softened
 from combat_engine.content.monsters.level_12.artillery import _one_hold, _wilted
 from combat_engine.content.monsters.level_12.brutes import _DULLED, _refuse
-from combat_engine.content.monsters.level_12.brutes_sa import _rises_unless
 from combat_engine.content.monsters.level_12.minions import _squares_moved_this_turn
 from combat_engine.content.monsters.payback import pay_back
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1001,7 +1001,7 @@ def m1105a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.FORCE)
+            c.flat(c.roll("3d6"), dtype=DamageType.FORCE, hit=c.result)
 
 
 @power(
@@ -1062,7 +1062,7 @@ def m1105a4(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.RADIANT)
+            c.flat(c.roll("3d6"), dtype=DamageType.RADIANT, hit=c.result)
         c.dazed(until=When.EONT)
 
 
@@ -1082,7 +1082,7 @@ def m1105a5(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.FORCE)
+            c.flat(c.roll("3d6"), dtype=DamageType.FORCE, hit=c.result)
         c.push(3)
         c.prone()
 
@@ -1131,7 +1131,7 @@ def m1105a6_attack(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.COLD)
+            c.flat(c.roll("3d6"), dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -1177,7 +1177,7 @@ def m1105a6(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("3d6"), dtype=DamageType.COLD)
+        c.flat(c.roll("3d6"), dtype=DamageType.COLD, hit=c.result)
     held = c.grab(on=victim, by=shape or None)
     if held is None:
         return
@@ -1220,18 +1220,11 @@ def m1105a7(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.ILLUSION],
-    dropped=("c.invisible(when=)",),
 )
 def m1105a8(c: Cast) -> None:
-    """"+2 power bonus to all defenses" is four modifiers, and the word the
-    card prints in front of "bonus" is the type.
-
-    Being unseeable only by whoever is five squares off or more cannot be
-    said: `c.invisible` is held against one creature or against everybody and
-    takes no gate, and the distance is re-asked every time somebody looks.
-    """
     for defended in EVERY_DEFENCE:
         c.bonus(defended, 2, on=c.me, until=When.ENCOUNTER, kind="power")
+    c.unseen_from(5)
 
 
 # ==========================================================================
@@ -1475,9 +1468,18 @@ def m1609a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    if not c.use_power("m1609a1", on=victim, spend=False) or not c.landed:
+    # The shot itself, and not the venom's own attack after it.
+    shots: list[Hit] = []
+    sub = c.world.bus.on(Hit, lambda ev: shots.append(ev)
+                         if (ev.attacker, ev.target, ev.power) == (c.me, victim, "m1609a1")
+                         else None)
+    try:
+        c.use_power("m1609a1", on=victim, spend=False)
+    finally:
+        c.world.bus.off(sub)
+    if not shots:
         return
-    c.damage("1d6", 1, dtype=DamageType.FIRE, on=victim)
+    c.damage("1d6", 1, dtype=DamageType.FIRE, on=victim, hit=shots[0])
     for other in sorted(c.within(1, of=victim, side="any")):
         if other != victim and alive(c.world, other):
             c.damage("1d6", 1, dtype=DamageType.FIRE, on=other)
@@ -1641,7 +1643,7 @@ def m1785a1(c: Cast) -> None:
         return
     c.hit()
     if c.origin is not None and c.origin in squares_of(c.world, victim):
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
 
 
 @power(
@@ -1671,15 +1673,7 @@ def m1785a2(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m1785a3(c: Cast) -> None:
-    """It gets back up unless acid or fire put it down.
-
-    `c.revives_unless` implements nothing -- its own docstring says so; it
-    records the fact for the policy, which otherwise writes off anything at
-    0 hit points. The watch pair is what stands the creature up, and the
-    damage type comes off the `DamageApplied` immediately before the
-    `Dropped` because `Dropped` says who struck the blow and not what with.
-    """
-    _rises_unless(c, 10, DamageType.ACID, DamageType.FIRE)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -2319,7 +2313,7 @@ def m2555a4(c: Cast) -> None:
         return
     c.hit()
     if crowd:
-        c.flat(crowd, dtype=DamageType.LIGHTNING)
+        c.flat(crowd, dtype=DamageType.LIGHTNING, hit=c.result)
     # *"Any ally damaged by the attack gains a +1 bonus to any recharge
     # rolls at the start of its next turn."* `actions.recharge` reads the
     # `recharge` key now.

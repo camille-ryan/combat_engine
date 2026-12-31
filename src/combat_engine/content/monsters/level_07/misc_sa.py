@@ -323,4 +323,4 @@ def m5607a6(c: Cast) -> None:
     `ev.result.advantage`, read off the `Hit` rather than asked again."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.flat(c.roll("1d6"), on=victim)
+        c.damage("1d6", on=victim, hit=c.trigger)

@@ -38,6 +38,8 @@ already gets elsewhere in this project.
 
 from __future__ import annotations
 
+from typing import Any
+
 from combat_engine.content.monsters.forms import _shapechange, _shapes
 from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
@@ -78,6 +80,8 @@ from combat_engine.engine import (
     Melee,
     Powers,
     Ranged,
+    SavingThrow,
+    SkillCheck,
     UpTo,
     Usage,
     When,
@@ -86,6 +90,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.events import AdjacencyGained, AttackRolled, Bloodied, Hit, TurnStart
 from combat_engine.engine.monster_math import LIMITED, MINION
+from combat_engine.engine.query import enemies
 from combat_engine.engine.triggers import Trigger, about_me, both, by_melee, targets_me
 
 # --------------------------------------------------------------------------
@@ -388,7 +393,7 @@ def m1823a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -406,7 +411,7 @@ def m1823a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(5, dtype=DamageType.NECROTIC)
+            c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -871,7 +876,7 @@ def m3643a3(c: Cast) -> None:
 def m3982a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtypes=(DamageType.LIGHTNING, DamageType.POISON))
+        c.damage("1d6", dtypes=(DamageType.LIGHTNING, DamageType.POISON), hit=c.result)
 
 
 _M3982_HIT = "it is hit by a melee attack"
@@ -1333,12 +1338,39 @@ def m6191a3(c: Cast) -> None:
     action=MINOR,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.store_roll()",),
 )
 def m6191a4(c: Cast) -> None:
-    """Refused in play: there is no way to bank one d20 result and later
-    substitute it for an arbitrary roll made by an arbitrary creature the
-    caster can see."""
+    """One d20, kept until the end of its next turn, in place of any one roll made by
+    somebody it can see. It is asked at each roll, "yes" first where the swap would help
+    its side: a miss of theirs made a hit, or a hit of ours made a miss."""
+    me = c.me
+    kept = [c.roll("1d20")]
+
+    def swap(ev: Any, kind: str, who: int, now: bool, then: bool) -> None:
+        if not kept or not c.able(FREE) or (who != me and not c.can_see(who)):
+            return
+        friend = who not in enemies(c.world, me)
+        if c.may(f"use the {kept[0]} it kept in place of this roll", who=me, on=who,
+                 worth_it=lambda: then != now and then == friend):
+            c.replace_roll(kept.pop(), kind=kind, ev=ev)
+
+    def attack(ev: AttackRolled) -> None:
+        r = ev.result
+        if r is not None and kept:
+            swap(ev, "attack", ev.attacker, r.total >= r.target_defence,
+                 r.total - r.natural + kept[0] >= r.target_defence)
+
+    def save(ev: SavingThrow) -> None:
+        if kept:
+            swap(ev, "save", ev.actor, ev.saved, kept[0] + ev.bonus >= 10)
+
+    def check(ev: SkillCheck) -> None:
+        if kept:
+            swap(ev, "check", ev.actor, ev.success, ev.dc <= 0 or kept[0] + ev.bonus >= ev.dc)
+
+    c.watch(AttackRolled, attack, until=When.EONT, on=me, label=c.ref)
+    c.watch(SavingThrow, save, until=When.EONT, on=me, label=c.ref)
+    c.watch(SkillCheck, check, until=When.EONT, on=me, label=c.ref)
 
 
 @power(

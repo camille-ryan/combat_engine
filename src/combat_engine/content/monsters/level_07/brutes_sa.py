@@ -564,10 +564,10 @@ def m2058a0(c: Cast) -> None:
         return
     if c.crit:
         c.flat(c.roll("1d12") + 17)
-        c.flat(c.roll("1d6") + 16, dtype=DamageType.LIGHTNING)
+        c.flat(c.roll("1d6") + 16, dtype=DamageType.LIGHTNING, hit=c.result)
     else:
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.LIGHTNING)
+        c.damage("1d6", 0, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 _M2058_HIT = "it is hit by an adjacent enemy"
@@ -879,7 +879,7 @@ def _m377x_charge_fire(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and bool(getattr(ev, "charge", False)) and tally["n"]:
-            c.flat(2 * tally["n"], dtype=DamageType.FIRE, on=ev.target)
+            c.flat(2 * tally["n"], dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(TurnStart, reset, until=When.ENCOUNTER, on=me, label=f"{c.ref} reset")
     c.watch(Moved, moved, until=When.ENCOUNTER, on=me, label=f"{c.ref} tally")
@@ -1036,7 +1036,7 @@ def m3835a2(c: Cast) -> None:
 def _dragon_a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("2d6", 0, dtype=DamageType.LIGHTNING)
+        c.damage("2d6", 0, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 def _dragon_a1(c: Cast) -> None:
@@ -2531,25 +2531,23 @@ def m5956a2(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.basic(half_on_miss=)",),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
 )
 def m5956a3(c: Cast) -> None:
-    """"Makes a melee basic attack" is `c.basic()`, which rolls whichever
-    row that creature's basic actually is and returns only hit-or-miss --
-    there is no door to read back the roll it made, so the printed
-    half-damage-on-a-miss has nowhere to read a number from.
-
-    The row declares no target, so the creature it is about to swing at is
-    picked *before* the move rather than after it -- the move is what brings
-    it into reach, and it cannot be aimed at a choice not yet made."""
+    """Whom it runs down is picked before it moves, since the move is what brings it into
+    reach. A miss deals half of what that basic attack prints, with the +8."""
     foe = c.choose(c.enemies(), f"{c.ref}: who to run down")
     c.move(c.speed_of() * 2, toward=foe)
     if foe is None:
         return
-    c.bonus("damage", 8, kind="power", on=c.me, until=When.EOT, once=True)
+    me, before = c.me, len(c.world.bus.log)
+    c.bonus("damage", 8, kind="power", on=me, until=When.EOT, once=True)
     c.basic(on=foe)
+    missed = next((ev for ev in c.world.bus.log[before:] if isinstance(ev, Miss)
+                   and ev.attacker == me and ev.target == foe), None)
+    if missed is not None:
+        Cast(world=c.world, me=me, ref=missed.power, target=foe, targets=[foe]).hit(half=True)
 
 
 @power(
@@ -2788,7 +2786,7 @@ def m6112a3(c: Cast) -> None:
 def m6393a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 6, dtype=DamageType.FORCE)
+        c.damage("1d6", 6, dtype=DamageType.FORCE, hit=c.result)
 
 
 @power(
@@ -2807,7 +2805,7 @@ def m6393a1(c: Cast) -> None:
     hit = c.strike()
     if hit:
         c.hit()
-        c.damage("1d6", 6, dtype=DamageType.FORCE)
+        c.damage("1d6", 6, dtype=DamageType.FORCE, hit=c.result)
     victim = c.target
     if victim is None:
         return
@@ -2836,7 +2834,7 @@ def m6393a2(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    c.flat(c.roll("1d10"), dtype=DamageType.FORCE, on=victim)
+    c.damage("1d10", dtype=DamageType.FORCE, on=victim, hit=c.trigger)
     c.prone(on=victim)
 
 
@@ -3138,7 +3136,7 @@ def m6639a1(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.flat(2)
+        c.flat(2, hit=c.result)
 
 
 # ==========================================================================

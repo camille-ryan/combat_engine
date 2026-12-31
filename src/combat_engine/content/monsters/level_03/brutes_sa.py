@@ -433,9 +433,9 @@ def m1402a0(c: Cast) -> None:
     and it is the printed condition on the third die."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         if c.opportunity:
-            c.damage("1d6", dtype=DamageType.COLD)
+            c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -551,7 +551,7 @@ def m1659a0(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -947,7 +947,7 @@ def m3547a1(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("1d8")
+        c.damage("1d8", hit=c.result)
 
 
 @power(
@@ -1983,7 +1983,7 @@ def m5847a3(c: Cast) -> None:
         return
     c.use_power("m5847a1", on=victim)
     if c.landed:
-        c.damage("2d6", on=victim)
+        c.damage("2d6", on=victim, hit=c.swing)
     else:
         c.flat(c.roll("1d6"), on=c.me)
 
@@ -2470,7 +2470,7 @@ def m6631a2(c: Cast) -> None:
     touched."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("1d10", on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)
 
 
 @power(
@@ -2795,7 +2795,7 @@ def m907a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.opportunity:
-            c.damage("1d6", dtype=DamageType.COLD)
+            c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

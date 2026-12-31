@@ -59,6 +59,7 @@ from combat_engine.content.monsters.level_08.artillery_sa import (
     _two_allies_flank,
 )
 from combat_engine.content.monsters.level_08.brutes import _squeezes_freely
+from combat_engine.content.monsters.rising import gets_back_up
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -103,6 +104,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.components import Undying
 from combat_engine.engine.ecs import PerFight
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -315,50 +317,6 @@ def _adjacent_enemy_starts_prone(world: World, me: int, ev: Any) -> bool:
     if who is None or ev.ghost or team(world, who) is team(world, me):
         return False
     return distance_between(world, me, who) <= 1 and query_is(world, who, Condition.PRONE)
-
-
-def _revives_once(c: Cast, hp: int, *excluded: DamageType, delayed: bool = False) -> None:
-    """A body that rises once, on the strength of what killed it.
-
-    Immediate (`delayed=False`) is `m3533a3`'s own troll shape: it stands
-    up inside the `Dropped` window. `delayed=True` waits one more beat, for
-    the printed lines that say it rises on its *own next turn* instead.
-    """
-    me = c.me
-    label = f"{c.ref} risen"
-    if any(e.label == label for e in c.world.effects.of(me)):
-        return
-    c.effect(label, until=When.ENCOUNTER, on=me)
-    c.revives_unless(*excluded, on=me)
-    clean = {"ok": True}
-
-    def took(ev: DamageApplied) -> None:
-        if ev.target == me:
-            clean["ok"] = not any(t in ev.types() for t in excluded)
-
-    if delayed:
-        pending = {"down": False}
-
-        def marked(ev: Dropped) -> None:
-            if ev.actor == me and clean["ok"]:
-                pending["down"] = True
-
-        def rise(ev: TurnStart) -> None:
-            if not ev.ghost and ev.actor == me and pending["down"]:
-                pending["down"] = False
-                c.reanimate(on=me, hp=hp)
-
-        c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-        c.watch(Dropped, marked, until=When.ENCOUNTER, on=me, label=f"{c.ref} falls")
-        c.watch(TurnStart, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
-    else:
-
-        def rise(ev: Dropped) -> None:
-            if ev.actor == me and clean["ok"]:
-                c.reanimate(on=me, hp=hp)
-
-        c.watch(DamageApplied, took, until=When.ENCOUNTER, on=me, label=f"{c.ref} last blow")
-        c.watch(Dropped, rise, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
 
 
 _M6614_AURA: PerFight[dict[int, int]] = PerFight(dict)
@@ -1243,9 +1201,7 @@ def m2613a5(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m2613a6(c: Cast) -> None:
-    """Rises on its own next turn rather than inside the `Dropped` window
-    itself -- the troll shape, timed to a turn boundary instead."""
-    _revives_once(c, 10, DamageType.ACID, DamageType.FIRE, delayed=True)
+    gets_back_up(c, 10, DamageType.ACID, DamageType.FIRE, as_move=True)
 
 
 # ==========================================================================
@@ -1432,7 +1388,7 @@ def m3786a1(c: Cast) -> None:
         return
     c.charge_at(foe, "m3786a0")
     if c.landed:
-        c.flat(c.roll("1d10"), on=foe)
+        c.damage("1d10", on=foe, hit=c.swing)
         c.mark(on=foe, until=When.EONT)
 
 
@@ -1724,12 +1680,12 @@ def m4397a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.flat(c.roll("1d8") + 2, dtype=DamageType.ACID)
+    c.damage("1d8", 2, dtype=DamageType.ACID, hit=c.result)
     victim = c.target
     if victim is not None and (
         c.is_(Condition.IMMOBILIZED, on=victim) or c.is_(Condition.PRONE, on=victim)
     ):
-        c.flat(c.roll("1d8"))
+        c.damage("1d8", hit=c.result)
 
 
 @power(
@@ -1954,7 +1910,7 @@ def m4487a1(c: Cast) -> None:
     if victim is None:
         return
     c.flat(5, on=c.me)
-    c.flat(c.roll("3d6"), on=victim)
+    c.flat(c.roll("3d6"), on=victim, hit=c.trigger)
 
 
 # ==========================================================================
@@ -2655,26 +2611,9 @@ def m5734a5(c: Cast) -> None:
     keywords=[Keyword.HEALING],
 )
 def m5798a0(c: Cast) -> None:
-    """Falls unconscious instead of dying to anything but acid or fire,
-    and rises on its own next turn with 30 hit points -- the troll shape,
-    timed to a turn boundary. Both remaining clauses play as well.
-
-    `c.revives_unless` was never where the reach was missing: it writes
-    `Undying` for the policy to read and implements none of the rising.
-    The rising is `_revives_once`'s own three watchers, and every one of
-    them is laid with a label opening on this row's ref -- so "he does not
-    return to life in this way" and "the other loses this trait" are the
-    same operation, ending those holds, and the clock they were given
-    never comes round.
-
-    The twin is findable because the two brothers share one stat block:
-    the other creature on the board whose `Ident.ref` is this one's, which
-    is how `m3997a1`'s block asks the same question. `Died` is the
-    moment -- not `Dropped`, which is what this trait exists to stop
-    being fatal."""
+    """The two share one stat block, so the twin is the other creature with this ref."""
     me = c.me
     kind = _ref_of(c, me)
-    _revives_once(c, 30, DamageType.ACID, DamageType.FIRE, delayed=True)
 
     def brother() -> int | None:
         if not kind:
@@ -2684,37 +2623,26 @@ def m5798a0(c: Cast) -> None:
                 return other
         return None
 
-    def lose_the_trait(why: str) -> None:
-        from combat_engine.engine.components import Undying
-
-        for held in list(c.world.effects.of(me)):
-            if held.label.startswith(c.ref):
-                c.world.effects.end(held, why)
-        # `c.revives_unless` writes a **component**, not an effect, so the
-        # sweep above cannot reach it -- and leaving it would tell the
-        # policy a body on the floor is still going to stand up.
-        c.world.drop(me, Undying)
-
-    def burned_while_down(ev: DamageApplied) -> None:
-        if ev.target != me or not c.is_(Condition.UNCONSCIOUS, on=me):
-            return
-        if not {DamageType.ACID, DamageType.FIRE} & set(ev.types()):
-            return
+    def near_him() -> bool:
         twin = brother()
-        if twin is not None and distance_between(c.world, me, twin) <= 5:
-            lose_the_trait("burned while down, within 5 of its brother")
+        return twin is not None and distance_between(c.world, me, twin) <= 5
+
+    gets_back_up(c, 30, DamageType.ACID, DamageType.FIRE, burns=near_him)
 
     def brother_died(ev: Died) -> None:
         if ev.actor == me or not kind:
             return
         ident = c.world.get(ev.actor, Ident)
-        if ident is not None and ident.ref == kind:
-            lose_the_trait("its brother is dead")
+        if ident is None or ident.ref != kind:
+            return
+        fallen = c.is_(Condition.UNCONSCIOUS, on=me)
+        for held in list(c.world.effects.of(me)):
+            if held.label.startswith(c.ref):
+                c.world.effects.end(held, "its brother is dead")
+        c.world.drop(me, Undying)
+        if fallen:
+            c.kill(on=me)
 
-    c.watch(
-        DamageApplied, burned_while_down, until=When.ENCOUNTER, on=me,
-        label=f"{c.ref} burned down",
-    )
     c.watch(Died, brother_died, until=When.ENCOUNTER, on=me,
             label=f"{c.ref} twin died")
 
@@ -2945,7 +2873,7 @@ def m6145a0(c: Cast) -> None:
         return
     extra = sum(1 for a in c.allies() if c.adjacent_to(a, c.me) and c.adjacent_to(a, victim))
     if extra:
-        c.flat(extra)
+        c.flat(extra, hit=c.result)
 
 
 # ==========================================================================

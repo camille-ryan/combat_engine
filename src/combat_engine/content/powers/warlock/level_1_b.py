@@ -76,7 +76,9 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.components import Defences
 from combat_engine.engine.events import MoveEnd, PowerResolved
+from combat_engine.engine.query import saving_from
 from combat_engine.engine.query import squares as squares_of
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
@@ -94,17 +96,30 @@ ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
     attack=Attack(CON, vs=WILL),
 )
 def p10378(c: Cast) -> None:
-    """Losing every resistance and immunity is a named hold and nothing more.
-
-    Nothing suppresses a creature's resistances, so the save-ends effect is
-    applied for its own sake: it can be seen, it can be saved against, and
-    it is what the Infernal Pact's penalty to the first save attaches to.
-    """
+    """One save gives everything back, so one hold carries the rest with it."""
     if c.strike():
         c.damage("3d10", c.con_mod, dtype=DamageType.PSYCHIC)
-        c.effect(f"{c.ref}: resistances and immunities suppressed")
+        bare = c.effect(f"{c.ref}: resistances and immunities suppressed")
+        if bare is None:
+            return
+        taken = [c.resist(-much, kind, on=c.target) for kind, much in c.resistances().items()]
+        for hold in taken:
+            if hold is not None:
+                bare.on_end.append(lambda e=hold: c.end_effect(e, why="saved"))
+        shell = c.world.get(c.target, Defences)
+        if shell is not None:
+            had = set(shell.immune), shell.immune_keywords, shell.immune_conditions
+            shell.immune.clear()
+            shell.immune_keywords, shell.immune_conditions = frozenset(), frozenset()
+
+            def back() -> None:
+                shell.immune |= had[0]
+                shell.immune_keywords |= had[1]
+                shell.immune_conditions |= had[2]
+
+            bare.on_end.append(back)
         if c.build("infernal"):
-            c.penalty("save", 2, once=True)
+            c.penalty("save", 2, until=When.ENCOUNTER, once=True, when=saving_from(bare))
     else:
         backlash(c)
 
@@ -156,10 +171,7 @@ def p11303(c: Cast) -> None:
     after this body has finished. The leg offers this remnant to a
     warlock that `c.knows` this row. #1346.
 
-    **The `p6855` augment this card also prints is NOT written.** That
-    is a second clause with a second home -- `_vestige_augment`, keyed
-    the same way -- and `p6855` is the same card as `cf:warlock-f1c11`
-    under a second compendium id. #1348.
+    The `p6855` augment is in `features.warlock._vestige_augment`. #1348.
     """
     if c.int_mod > 0 and (c.must_close() or c.may("step", who=c.me)):
         c.shift(c.int_mod)  # "before or after"; before is what a body can take
@@ -282,7 +294,8 @@ def p12887(c: Cast) -> None:
         if spent:
             c.instead_of(
                 "fell_might_damage",
-                lambda: c.damage("1d8", dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC)),
+                lambda: c.damage("1d8", hit=c.result,
+                                 dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC)),
             )
 
 
@@ -853,4 +866,4 @@ def p16350(c: Cast) -> None:
     if c.target is not None and c.strike():
         c.damage("1d6", c.cha_mod)
         if c.build("fey"):
-            c.flat(c.int_mod, dtype=DamageType.POISON)
+            c.flat(c.int_mod, dtype=DamageType.POISON, hit=c.result)

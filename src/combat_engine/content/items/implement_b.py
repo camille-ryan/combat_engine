@@ -1431,7 +1431,7 @@ def i1015x1(c: Cast) -> None:
         # arming would be the wrong one.
         running = c.total(TALLY)
         if running > 0:
-            c.flat(running, on=foe)
+            c.flat(running, on=foe, hit=ev)
 
     c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1700,7 +1700,7 @@ def i1533p2(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    c.damage("1d8", dtype=DamageType.FIRE, on=foe)
+    c.damage("1d8", dtype=DamageType.FIRE, on=foe, hit=c.trigger)
     c.push(3, on=foe)
 
 
@@ -2371,12 +2371,10 @@ def i1972p1(c: Cast) -> None:
         "you hit with a psychic power using this orb", creature=True),
 )
 def i1990p1(c: Cast) -> None:
-    """`c.points_spent` reads how much was put into this row, which is the
-    Augment line asked as a question rather than written as a branch."""
     foe = _struck(c)
     if foe is None:
         return
-    augmented = c.points_spent(c.ref) >= 2
+    augmented = c.augment_with(2)
 
     def failed(ev: SavingThrow) -> None:
         if ev.actor != foe or ev.saved:
@@ -2417,7 +2415,7 @@ def i1993p1(c: Cast) -> None:
     if foe is None:
         return
     c.grants_advantage(on=foe, until=When.EONT, to="team")
-    if c.points_spent(c.ref) >= 2:
+    if c.augment_with(2):
         c.dazed(on=foe, until=When.EONT)
 
 
@@ -2460,7 +2458,7 @@ def i1994p1(c: Cast) -> None:
     victim = c.choose(near, "the enemy attacks this one")
     if victim is None:
         return
-    plus = c.wis_mod if c.points_spent(c.ref) >= 2 else 0
+    plus = c.wis_mod if c.augment_with(2) else 0
     c.grant_attack(foe, on=victim, attack_bonus=plus)
 
 
@@ -2493,7 +2491,7 @@ def i1995p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         c.invisible(on=c.me, until=When.EONT)
     else:
         c.invisible(to=foe, on=c.me, until=When.EONT)
@@ -3368,7 +3366,7 @@ def i2489p1(c: Cast) -> None:
 def i2596p1(c: Cast) -> None:
     for enemy in c.within(1, side="enemy"):
         c.push(c.enhancement, on=enemy)
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         c.resist(3 + c.wis_mod, on=c.me, until=When.EONT)
 
 
@@ -3546,7 +3544,7 @@ def i2619p1(c: Cast) -> None:
     declared, which is as close as the engine gets to enlarging an attack
     mid-flight. `c.restore_use` is the Augment's own line."""
     c.widen_areas(1, on=c.me, until=When.EONT)
-    if c.points_spent(c.ref) >= 2:
+    if c.augment_with(2):
         c.restore_use(c.ref, on=c.me)
 
 
@@ -3717,7 +3715,7 @@ def i2639p1(c: Cast) -> None:
     in place for the blow that triggered it."""
     amount = 5 + c.enhancement
     c.resist(amount, on=c.me, until=When.SONT)
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         for mate in c.within(1, side="ally"):
             c.resist(amount, on=mate, until=When.SONT)
 
@@ -3939,9 +3937,9 @@ def i2803p1(c: Cast) -> None:
     if foe is None:
         return
     if c.floored_me_since(foe, or_an_ally=True):
-        c.flat(c.roll("2d8"), on=foe)
+        c.flat(c.roll("2d8"), on=foe, hit=c.trigger)
     elif c.hurt_me_since(foe, or_an_ally=True):
-        c.flat(c.roll("1d8"), on=foe)
+        c.flat(c.roll("1d8"), on=foe, hit=c.trigger)
 
 
 @power(
@@ -4193,7 +4191,7 @@ def i2912x1(c: Cast) -> None:
         # has no power block of its own at all -- `i2912` carries only
         # this Property -- so there is no row here to put it on.
         c.penalty(
-            "save", c.enhancement, on=ev.target, until=When.SAVE_ENDS,
+            "save", c.enhancement, on=ev.target, until=When.ENCOUNTER,
             when=ends_my_primal_burn,
         )
 
@@ -4704,7 +4702,7 @@ def i3431x1(c: Cast) -> None:
             return
         if "elemental" not in c.kinds_of(on=ev.target):
             return
-        c.flat(2 * c.enhancement, dtype=DamageType.RADIANT, on=ev.target)
+        c.flat(2 * c.enhancement, dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(DamageApplied, on_blood, until=When.ENCOUNTER)
 
@@ -4764,7 +4762,7 @@ def i3432p1(c: Cast) -> None:
         if paid or ev.target != foe:
             return
         paid.append(1)
-        c.flat(3 + c.enhancement, dtype=DamageType.COLD, on=foe)
+        c.flat(3 + c.enhancement, dtype=DamageType.COLD, on=foe, hit=ev)
 
     c.watch(DamageApplied, release, until=When.ENCOUNTER)
     c.watch(DamageApplied, bite, until=When.EONT)
@@ -5518,7 +5516,7 @@ def i2602p1(c: Cast) -> None:
 def i2624p1(c: Cast) -> None:
     """The Augment grows the burst, which the header cannot do at run
     time, so the reach is measured in the body instead."""
-    radius = 2 if c.points_spent(c.ref) >= 1 else 1
+    radius = 2 if c.augment_with(1) else 1
     for enemy in c.within(radius, side="enemy"):
         c.vulnerable(5, DamageType.PSYCHIC, on=enemy, until=When.SAVE_ENDS)
 
@@ -5838,7 +5836,7 @@ def i2724p1(c: Cast) -> None:
 def i2757p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.damage("1d10", on=foe)
+        c.damage("1d10", on=foe, hit=c.trigger)
 
 
 @power(
@@ -6035,7 +6033,7 @@ def i3192p1(c: Cast) -> None:
     h = c.world.get(c.me, Health)
     spent = max(0, h.max_surges - h.surges) if h is not None else 0
     if spent:
-        c.flat(spent, dtype=DamageType.PSYCHIC, on=foe)
+        c.flat(spent, dtype=DamageType.PSYCHIC, on=foe, hit=c.trigger)
 
 
 @power(

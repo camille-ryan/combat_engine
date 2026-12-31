@@ -128,6 +128,7 @@ from combat_engine.engine.events import (
     DamageRolled,
     Dropped,
     Hit,
+    Miss,
     MoveEnd,
     MoveStart,
     PowerUsed,
@@ -148,6 +149,7 @@ from combat_engine.engine.query import (
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
+    both,
     by_me,
     by_melee,
     targets_me,
@@ -242,14 +244,15 @@ def m1111a1(c: Cast) -> None:
     "m1111a2", level=9, usage=AT_WILL, action=INTERRUPT, reach=Melee(1), target=NO_TARGET,
     attack=Attack(vs=FORT, printed=14), damage=Damage("1d6", 5),
     trigger="it is hit by a melee attack",
-    on=Trigger(Hit, _targeted_by_melee, "it is hit by a melee attack"),
+    on=Trigger(AttackRolled, both(would_hit_me, _targeted_by_melee), "it is hit by a melee attack"),
 )
 def m1111a2(c: Cast) -> None:
+    """The +2 is part of its hit, and in time to turn the blow it answers. #2693."""
     attacker = getattr(c.trigger, "attacker", None)
     if attacker is not None and c.strike(on=attacker):
         c.hit(on=attacker)
-    for which in (AC, REF):
-        c.bonus(which, 2, on=c.me, until=When.EONT)
+        for which in (AC, REF):
+            c.bonus(which, 2, on=c.me, until=When.EONT)
 
 
 @power(
@@ -549,7 +552,7 @@ def m1817a1(c: Cast) -> None:
 def m1817a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.PSYCHIC)
+        c.damage("1d8", 0, dtype=DamageType.PSYCHIC, hit=c.result)
         c.vulnerable(10, DamageType.PSYCHIC, until=When.EONT)
 
 
@@ -708,7 +711,7 @@ def m1915a3(c: Cast) -> None:
 def m1915a4(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("2d6", 0, dtype=DamageType.NECROTIC)
+        c.damage("2d6", 0, dtype=DamageType.NECROTIC, hit=c.result)
     else:
         c.hit(half=True)
         c.half_damage("2d6", 0, dtype=DamageType.NECROTIC)
@@ -1115,7 +1118,7 @@ def m3249a3(c: Cast) -> None:
     if victim is None:
         return
     extra = "1d8" if getattr(c.trigger, "power", "") == "m3249a1" else "1d10"
-    c.flat(c.roll(extra), on=victim)
+    c.damage(extra, on=victim, hit=c.trigger)
 
 
 @power(
@@ -1127,39 +1130,18 @@ def m3249a4(c: Cast) -> None:
     c.temp_hp(5)
 
 
+def _it_charged(_world: World, me: int, ev: Hit | Miss) -> bool:
+    return ev.attacker == me and ev.charge
+
+
 @power(
-    "m3249a5", level=9, usage=AT_WILL, action=STANDARD, reach=PERSONAL, target=NO_TARGET,
-    dropped=("query.charged(world, eid)",),
+    "m3249a5", level=9, usage=AT_WILL, action=FREE, reach=PERSONAL, target=NO_TARGET,
+    trigger="it charges",
+    on=(Trigger(Hit, _it_charged, "it charges"), Trigger(Miss, _it_charged, "it charges")),
 )
 def m3249a5(c: Cast) -> None:
-    """"Usable after it charges" cannot be asked from a `requires=` gate --
-    nothing persists the fact that this creature's last action was a
-    charge, only the live `c.charge` on the use in flight.
-
-    **The grant was pointed at `c.command` and could never have fired.**
-    That verb reads `summon=` off the row's own header -- it is for
-    spending an action on a creature you conjured, with that block's
-    attack line -- and this row declares none, so it returned `None` on its
-    second statement. The ally is an ordinary ally, not a summon, so the
-    swing is `c.grant_attack`; and that needs a victim, which was the
-    second half of the same fault. #631.
-
-    **The run-in is written now, and `c.charge_at(who=)` is the verb** --
-    its own comment names this printed line. It sets `Movement.charging`,
-    walks the runner into reach and spends the swing with `charge=True`,
-    so the +1 and every rider that reads a charge apply where
-    `c.grant_attack` gave the swing alone. `c.no_provoke` is laid before
-    the run, since that is the movement it excuses.
-
-    **The victim is ranked from the ally, not from the caster.** With the
-    move in hand the enemy no longer has to be standing beside the runner,
-    which is what the old adjacency bound was working around, so the
-    offered list is every enemy nearest-first from where the ally stands
-    and `c.charge_at` answers False if the run cannot reach it.
-
-    Still dropped: `query.charged(world, eid)`, the "usable after it
-    charges" gate.
-    """
+    """A free action as its own charge ends, hit or miss: a turn that charged has no
+    other to spend."""
     near = sorted((a for a in c.allies()
                    if a != c.me and c.distance(a) <= 10 and c.chargeable(a)), key=c.distance)
     mate = c.choose(near, "m3249a5: which ally charges") if near else None
@@ -1424,7 +1406,7 @@ def m3592a1(c: Cast) -> None:
 def m3592a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.heal(48)
+        c.heal(48, on=c.me)
 
 
 @power(
@@ -1656,7 +1638,7 @@ def m3998a3(c: Cast) -> None:
 def m4004a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1861,7 +1843,7 @@ def m4005a4(c: Cast) -> None:
 def m4122a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.ACID)
+        c.damage("1d6", 0, dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -2250,7 +2232,13 @@ def m5604a4(c: Cast) -> None:
     # was never the right call. `m1815a4` is the same shape: strike, then the
     # consequence.
     me = c.me
-    insane = c.effect(f"{c.ref} insane", until=When.SAVE_ENDS, on=victim)
+    label = f"{c.ref} insane"
+    # The same thing twice is one die a turn, not two.
+    if any(e.label == label and e.source == me for e in c.world.effects.of(victim)):
+        return
+    insane = c.effect(label, until=When.SAVE_ENDS, on=victim)
+    if insane is None:
+        return
 
     def roll(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != victim or insane not in c.world.effects.of(victim):
@@ -2258,7 +2246,8 @@ def m5604a4(c: Cast) -> None:
         if c.roll("1d6") % 2 == 1:
             c.condition(Condition.DOMINATED, until=When.SOTNT, on=victim)
 
-    c.watch(TurnStart, roll, until=When.SAVE_ENDS, on=me, label=f"{c.ref} {victim}")
+    watcher = c.watch(TurnStart, roll, until=When.ENCOUNTER, on=me, label=f"{c.ref} {victim}")
+    insane.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 # ==========================================================================
@@ -2753,7 +2742,7 @@ def m5904a0(c: Cast) -> None:
 def m5904a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
     c.mark()
 
 

@@ -288,7 +288,7 @@ def m255a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("2d12"))
+        c.flat(c.roll("2d12"), hit=c.result)
 
 
 _M255_FRIEND_SWUNG_AT = "an enemy within 2 squares of the m255 attacks an ally of it"
@@ -650,7 +650,7 @@ def m3033a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("4d6"))
+        c.flat(c.roll("4d6"), hit=c.result)
 
 
 @power(
