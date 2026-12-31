@@ -133841,7 +133841,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     # struck now, so that weight may move it; `showed` holds that no step sees it.
     planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
                 "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
-                "is_total_defence", "is_hide", "is_delay", "stance_gain", "hold_lost"}
+                "is_total_defence", "is_hide", "is_delay", "stance_gain", "hold_lost",
+                "is_burn_body"}
     later = planning - {"takes_flank"}
     wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
             for x in (-1000.0, 1000.0)]
@@ -135617,6 +135618,142 @@ def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
     w, _, _ = must(threat._bench(*near), "a practice board")
     out.that(not list(w.each(Zone)), "trying it leaves no area behind on the practice board")
     out.that(untyped(threat.inside)(*near, "mba") is None, "a plain blow makes no area")
+
+
+def it_burns_a_body_that_would_get_up(out: Result) -> None:
+    """A fallen foe that rises on its next turn is burned, walked to for that, and is
+    otherwise no reason to stand beside it. #2690."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Budget, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.query import alive
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    pol = D.DoctrinePolicy()
+    BODY = (10, 6)
+
+    def scene(at: tuple[int, int], *refs: str, who: str = "m2068",
+              fell: bool = True) -> tuple[Any, ...]:
+        """A fighter's turn, with only these attacks, and one foe that has fallen or not."""
+        T.clear()
+        D.forget()
+        w = World(Grid(24, 14), Rng(3), Bus())
+        me = chargen.spawn(w, chargen.Character("fighter", 10, [], race="r7"), at)
+        foe = loader.spawn(w, who, BODY, team=Team.ENEMY)
+        w.need(me, Powers).known[:] = refs
+        w.encounter = enc = Encounter(w)
+        enc.start()
+        while w.turn != me:
+            enc.advance()
+        if fell:
+            deal_damage(w, me, foe, 2000, DamageType.UNTYPED, "drivers", unpreventable=True)
+        T.keep_up(w)
+        return w, enc, me, foe
+
+    def turn(pose: tuple[Any, ...]) -> list[str]:
+        """What it does until the body is burned or its turn is over."""
+        w, enc, me, foe = pose
+        did = []
+        for _ in range(5):
+            did.append(pol.act(w, enc, me, legal(w, enc, me)))
+            if did[-1].kind == "end":
+                break
+            perform(w, enc, me, did[-1])
+            if not alive(w, foe):
+                break
+        return [a.kind for a in did]
+
+    # -- beside it
+    w, enc, me, foe = near = scene((9, 6))
+    burn = [a for a in legal(w, enc, me) if a.kind == "burn_body"]
+    got = pol.weighed(w, enc, me, burn[0]) if burn else {}
+    out.that(bool(burn) and w.need(foe, Health).hp == 1, "THE CONTROL: it lies there to be burned")
+    worth = T.output(w, foe)
+    out.that(bool(burn) and worth > 0 and abs(got.get("hp_swing", 0.0) - worth) < 1e-6,
+             "burning it is worth all it could still do", f"{worth}, {got}")
+    kinds = turn(near)
+    out.that(kinds[-1:] == ["burn_body"] and not alive(w, foe), "**a hero beside it burns it**",
+             f"{kinds}")
+
+    # -- a walk away
+    far = scene((5, 6))
+    w, enc, me, foe = far
+    walks = {a.dest: pol.weighed(w, enc, me, a).get("reach_gained", 0.0)
+             for a in legal(w, enc, me) if a.kind == "move" and a.dest in ((9, 6), (7, 6))}
+    worth = T.output(w, foe)
+    out.that(len(walks) == 2 and worth > 0 and abs(walks[9, 6] - worth) < 1e-6
+             and abs(walks[7, 6]) < 1e-6,
+             "**walking up to it is worth burning it, and half the way is worth nothing**",
+             f"{walks}, {worth}")
+    kinds = turn(far)
+    out.that(kinds == ["move", "burn_body"] and not alive(far[0], far[3]),
+             "**and one a walk away goes there and burns it**", f"{kinds}")
+    flat = {}
+    for fell in (False, True):
+        w, enc, me, foe = scene((9, 6), "mba", fell=fell)
+        blow = next(a for a in legal(w, enc, me) if a.ref == "mba" and a.targets == (foe,))
+        flat[fell] = pol.weighed(w, enc, me, blow)["is_power"]
+    out.that(flat == {False: 1.0, True: 0.0},
+             "**a blow that can't end it is not worth an attack, as it is while it stands**",
+             f"{flat}")
+    burn = [a for a in legal(w, enc, me) if a.kind == "burn_body"]
+    over = pol.score(w, enc, me, burn[0]) - T.output(w, foe) if burn else 0.0
+    out.that(over > pol.weights["is_power"] - 1, "**and burning it is worth one**", f"{over}")
+    kinds = turn(scene((9, 6), "mba"))
+    out.that(kinds == ["burn_body"], "**it doesn't strike the body instead**", f"{kinds}")
+    kinds = turn(scene((5, 6), "rba"))
+    out.that(kinds == ["move", "burn_body"], "**nor shoot at it from where it stands**",
+             f"{kinds}")
+    spent = scene((5, 6))
+    spent[0].need(spent[2], Budget).standard = 0
+    T.keep_up(spent[0])
+    D.forget()
+    out.that(not D.helps(spent[0], spent[1], spent[2]), "not with its main action gone")
+    out.that(not D.helps(*scene((5, 6), fell=False)[:3]), "nor while the foe still stands")
+
+    # -- a blow that can't end it is no reason to stand there
+    def stands(fell: bool, at: tuple[int, int] = (9, 6), charge: bool = False) -> float:
+        w, _, me, _ = scene((5, 6), "mba", fell=fell)
+        return D.best_from(w, me, at, charge=charge)
+
+    out.that(stands(False) > 0, "THE CONTROL: a standing foe is worth standing beside")
+    out.that(stands(True) == 0, "**one that lies there, to a plain blow, is not**",
+             f"{stands(True)}")
+    run = {fell: stands(fell, (6, 6), True) for fell in (False, True)}
+    out.that(run[False] > 0 and run[True] == 0,
+             "**nor is it worth charging at, as it is while it stands**", f"{run}")
+
+    # -- one that wears another block is priced as that one, and as itself again after. #2388
+    for who, turns in (("m419", "m419a2"), ("m420", "m420a3")):
+        w, _, me, foe = scene((9, 6), "mba", who=who, fell=False)
+
+        def priced(w: World = w, foe: int = foe) -> tuple[Any, ...]:
+            return (T.potential(w, foe), T.per_round(w, foe),
+                    {r: T.row_damage(w, foe, r) for r in T.swings(w, foe)})
+
+        def afresh(w: World = w) -> tuple[Any, ...]:
+            T.clear()
+            D.forget()
+            T.keep_up(w)
+            return priced()
+
+        own = priced()
+        use(w, foe, turns)
+        T.keep_up(w)
+        worn, true = priced(), afresh()
+        out.that(worn == true and worn[2].keys() != own[2].keys(),
+                 f"{who}: in the other block it is priced as that one", f"{worn[:2]}, {true[:2]}")
+        for eff in [e for e in w.effects.of(foe) if e.label == f"{turns} shape"]:
+            w.effects.end(eff, "drivers")
+        T.keep_up(w)
+        again = priced()
+        out.that(again == own, f"{who}: and back in its own as before", f"{again[:2]}, {own[:2]}")
 
 
 def it_walks_to_a_friend_who_is_down(out: Result) -> None:
@@ -246624,6 +246761,11 @@ DRIVERS = {
     "old_prices": (
         it_drops_a_price_that_has_gone_old,
         "a price isn't kept once a step or a longer reach has changed it (#2664)",
+    ),
+    "burns_the_body": (
+        it_burns_a_body_that_would_get_up,
+        "a hero burns a fallen foe that would rise, walks to it for that, and else leaves"
+        " it; a foe in another's block is priced as that one (#2690, #2388)",
     ),
     "walks_to_help": (
         it_walks_to_a_friend_who_is_down,
