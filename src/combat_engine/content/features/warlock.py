@@ -1094,7 +1094,7 @@ def warlock_f1c11(c: Cast) -> None:
         # *"...if the creature is already cursed by you, you can deal your
         # cf:warlock-f4 extra damage to that creature instead of to the
         # target."* A printed **may**, so it is offered rather than taken,
-        # and `pay_extra` answers whether the once-per-round window was
+        # and `pay_extra` answers whether the once-per-turn window was
         # still open -- which is how "declined" is told from "already
         # spent" without this row keeping a latch of its own.
         #
@@ -1104,9 +1104,9 @@ def warlock_f1c11(c: Cast) -> None:
         # placement.
         if c.choose([pick], f"{c.ref}: deal the curse's damage to it now",
                     optional=True) is not None:
-            pay_extra(c, CURSE, "1d6", on=pick)
+            pay_extra(c, CURSE, "1d6", on=pick, per_turn=True)
         return
-    extra_damage(c, "1d6", applies=lambda t: t == pick, label=CURSE)
+    extra_damage(c, "1d6", applies=lambda t: t == pick, label=CURSE, per_turn=True)
 
 
 @power(
