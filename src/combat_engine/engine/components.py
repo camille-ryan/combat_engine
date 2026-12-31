@@ -1078,6 +1078,10 @@ class Trap:
     last_went: tuple[int, int] = (-1, -1)
     #: Its hit points are one square's, so one lying on several can't be broken whole.
     each_square: bool = False
+    #: There is nothing to hit until it is set off.
+    hit_awake: bool = False
+    #: Getting out of its hold takes a standard action, not a move.
+    slow_escape: bool = False
     #: A scene's word that its own monsters neither suffer this trap nor set it off.
     spares_foes: bool = False
 
