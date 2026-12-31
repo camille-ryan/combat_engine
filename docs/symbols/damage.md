@@ -21,7 +21,7 @@ Points off and points back on, and the dice behind them.
   - Roll and apply damage. A critical hit maxes the dice, as printed.
 - `c.deals(self, dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, *, dtypes: 'Sequence[DamageType]' = (), until: 'When' = <When.ENCOUNTER: 'end of encounter'>, on: 'int | None' = None, implement: 'bool' = False, through: 'Keyword | None' = None, from_: 'DamageType | Sequence[DamageType] | None' = None, once: 'bool' = False, add: 'bool' = False, half: 'bool' = False, ranged: 'bool' = False, ref: 'str' = '', vs_kind: 'str' = '', when: 'Callable[[dict], bool] | None' = None) -> 'Effect | None'`
   - This creature's weapon attacks deal that type from now on.
-- `c.flat(self, amount: 'int', *, dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, dtypes: 'Sequence[DamageType]' = (), unpreventable: 'bool' = False, from_attack: 'bool | None' = None, on: 'int | None' = None, hit: 'Hit | None' = None) -> 'int'`
+- `c.flat(self, amount: 'int', *, dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, dtypes: 'Sequence[DamageType]' = (), unpreventable: 'bool' = False, from_attack: 'bool | None' = None, on: 'int | None' = None, hit: 'Hit | AttackResult | None' = None) -> 'int'`
   - Damage that is not rolled. `dtypes` is one blow of several types.
 - `c.floor_damage_dice(self, face: 'int', *, keyword: 'Keyword | None' = None, ref: 'str' = '', on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "Treat all rolls of a 1 or 2 on the damage dice as though the

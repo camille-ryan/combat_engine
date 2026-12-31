@@ -1475,9 +1475,18 @@ def m1609a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    if not c.use_power("m1609a1", on=victim, spend=False) or not c.landed:
+    # The shot itself, and not the venom's own attack after it.
+    shots: list[Hit] = []
+    sub = c.world.bus.on(Hit, lambda ev: shots.append(ev)
+                         if (ev.attacker, ev.target, ev.power) == (c.me, victim, "m1609a1")
+                         else None)
+    try:
+        c.use_power("m1609a1", on=victim, spend=False)
+    finally:
+        c.world.bus.off(sub)
+    if not shots:
         return
-    c.damage("1d6", 1, dtype=DamageType.FIRE, on=victim)
+    c.damage("1d6", 1, dtype=DamageType.FIRE, on=victim, hit=shots[0])
     for other in sorted(c.within(1, of=victim, side="any")):
         if other != victim and alive(c.world, other):
             c.damage("1d6", 1, dtype=DamageType.FIRE, on=other)

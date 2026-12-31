@@ -4550,7 +4550,7 @@ def i2759p1(c: Cast) -> None:
     if foe is None or not (c.basic(on=foe) and c.landed):
         return
     if c.marked(on=foe):
-        c.flat(c.roll("1d10"), on=foe)
+        c.flat(c.roll("1d10"), on=foe, hit=c.swing)
 
 
 @power(

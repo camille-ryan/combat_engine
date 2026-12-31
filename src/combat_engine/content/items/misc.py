@@ -2787,7 +2787,7 @@ def i3446p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
         return
-    c.damage("1d6", dtype=DamageType.LIGHTNING, on=foe)
+    c.damage("1d6", dtype=DamageType.LIGHTNING, on=foe, hit=c.trigger)
     for other in c.within(1, of=foe, side="enemy"):
         if other != foe:
             c.damage("1d6", dtype=DamageType.THUNDER, on=other)

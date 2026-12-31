@@ -2653,7 +2653,7 @@ def m4488a3(c: Cast) -> None:
     if victim is None or not alive(c.world, victim):
         return
     c.flat(5, on=c.me)
-    c.damage("3d6", on=victim)
+    c.damage("3d6", on=victim, hit=c.trigger)
 
 
 # ==========================================================================

@@ -1910,7 +1910,7 @@ def m4487a1(c: Cast) -> None:
     if victim is None:
         return
     c.flat(5, on=c.me)
-    c.flat(c.roll("3d6"), on=victim)
+    c.flat(c.roll("3d6"), on=victim, hit=c.trigger)
 
 
 # ==========================================================================

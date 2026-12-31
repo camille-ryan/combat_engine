@@ -2135,7 +2135,7 @@ def i1292x1(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.damage(dice, dtype=DamageType.FIRE, on=foe)
+    c.damage(dice, dtype=DamageType.FIRE, on=foe, hit=c.trigger)
     for other in c.within(1, of=foe):
         if other != foe:
             c.damage(dice, dtype=DamageType.FIRE, on=other)

@@ -2821,7 +2821,7 @@ def m5845a3(c: Cast) -> None:
     foe = c.target
     c.use_power("m5845a2", on=foe, again=True)
     if c.landed:
-        c.damage("2d6", on=foe, detail=c.ref)
+        c.damage("2d6", on=foe, detail=c.ref, hit=c.swing)
     else:
         c.damage("1d6", on=c.me, detail=c.ref)
 

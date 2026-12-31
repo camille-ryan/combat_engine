@@ -122292,6 +122292,127 @@ def a_powers_own_extra_dice_are_on_its_blow(out: Result) -> None:
                  f"{ref}: a critical hit maxes the extra dice", f"{dice} {most}")
 
 
+def extra_damage_of_items_and_monsters_is_on_the_blow(out: Result) -> None:
+    """The same for items and monsters: what the victim loses goes up by a bonus once, and
+    down by a resistance once. #2702."""
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Condition, DamageType
+
+    def nothing(_c: Cast, _foe: int) -> None:
+        pass
+
+    def bloodied(c: Cast, _foe: int) -> None:
+        c.world.need(c.me, Health).hp = 249
+
+    def prone(c: Cast, foe: int) -> None:
+        c.prone(on=foe)
+
+    def stuck(c: Cast, foe: int) -> None:
+        c.immobilized(on=foe, until=When.ENCOUNTER)
+
+    def ahead(c: Cast, _foe: int) -> None:
+        c.gains_advantage(lambda ctx: True, on=c.me, until=When.ENCOUNTER)
+        c.bonus("crit_range", 5, on=c.me, until=When.ENCOUNTER)
+
+    def keen(c: Cast, _foe: int) -> None:
+        c.bonus("crit_range", 5, on=c.me, until=When.ENCOUNTER)
+
+    def nearly(c: Cast, foe: int) -> None:
+        c.world.need(foe, Health).hp = 251
+
+    def hurt(c: Cast, foe: int) -> None:
+        c.world.rng.loaded = 20
+        use(c.world, foe, c.world.need(foe, Powers).basic, targets=[c.me], spend=False)
+        c.world.rng.loaded = 15
+
+    def marked(c: Cast, foe: int) -> None:
+        c.mark(on=foe)
+
+    #: The row, what makes its extra damage due, how many parts the blow has, how far off.
+    cards: tuple[tuple[str, Callable[[Cast, int], None], int, int], ...] = (
+        ("i2803p1", hurt, 2, 1), ("i2759p1", marked, 3, 1),
+        ("i3446p1", nothing, 2, 1), ("i2402p1", nothing, 3, 1),
+        ("m2821a5", prone, 2, 4), ("m5846a2", bloodied, 2, 1), ("m1402a0", nothing, 2, 1),
+        ("m5847a3", bloodied, 2, 1), ("m5845a3", bloodied, 2, 1), ("m5843a5", bloodied, 2, 1),
+        ("m5675a1", nearly, 2, 1), ("m3010a0", ahead, 3, 1), ("m6068a3", nothing, 4, 1),
+        ("m47a0", nothing, 2, 1), ("m4487a1", nothing, 2, 1), ("m4488a3", nothing, 2, 1),
+        ("m1609a3", nothing, 2, 4), ("m6149a2", keen, 3, 1), ("m2640a0", stuck, 3, 1),
+        ("m2654a0", stuck, 3, 1))
+    #: These answer a hit, so somebody has to land one: a basic attack, or one with the item.
+    answers = {"i2803p1": "p13939", "i2759p1": "p13939",
+               "i3446p1": "", "i2402p1": "", "m4487a1": "", "m4488a3": ""}
+
+    def played(ref: str, due: Callable[[Cast, int], None], far: int, *, plus: int = 0,
+               resist: int = 0) -> list[int]:
+        world, me, _ = _board(ref, 1)
+        foes = enemies(world, me)
+        foe = foes[0]
+        for who in (me, *foes):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        world.decider = lambda actor, kind, options, prompt="": (
+            0 if kind == "amount" else next((o for o in options if o), options[0])
+            if options else None)
+        world.rng = Rng(1)
+        for held in list(world.effects.of(me)):
+            if Condition.WEAKENED in held.conditions:
+                world.effects.end(held, "drivers")
+        x, y = world.need(me, Position).square
+        place(world, foe, (x + far, y))
+        c = Cast(world, me, "drivers", target=foe)
+        world.rng.loaded = 15
+        due(c, foe)
+        if ref in answers:      # no other item of theirs answers the same hit
+            known = world.need(me, Powers)
+            known.known[:] = [r for r in known.known if r[0] != "i" or r == ref]
+        if plus:
+            c.bonus("damage", plus, on=me, until=When.ENCOUNTER, kind="untyped")
+        if resist:
+            Cast(world, foe, "drivers").resist(resist, on=foe)
+        lost: list[int] = []
+        world.bus.on(DamageApplied, lambda ev: lost.append(ev.amount)
+                     if ev.source == me and ev.target == foe else None)
+        world.rng.loaded = 15
+        world.turn = me
+        if ref in answers:
+            use(world, me, answers[ref] or world.need(me, Powers).basic, targets=[foe],
+                spend=False)
+        else:
+            use(world, me, ref, targets=[foe], spend=False)
+        return lost
+
+    for ref, due, parts, far in cards:
+        plain = played(ref, due, far)
+        #: `m6068a3` is three attacks, each with its own damage, and `i2759p1` a second one.
+        blows = {"m6068a3": 3, "i2759p1": 2}.get(ref, 1)
+        more, less = played(ref, due, far, plus=3), played(ref, due, far, resist=2)
+        # i2402p1's hero is a rogue, who adds some too.
+        out.that(len(plain) == parts, f"{ref}: the extra damage is paid", f"{plain}")
+        out.that(sum(more) == sum(plain) + 3 * blows and sum(less) == sum(plain) - 2 * blows,
+                 f"**{ref}: +3 to damage adds 3 to a blow, and resist 2 takes 2**",
+                 f"{plain}, {more}, {less}")
+
+    # -- the venom rolls an attack of its own, after the bolt's ------------------
+    world, me, _ = _board("m1609a3", 1)
+    foe = enemies(world, me)[0]
+    world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+    x, y = world.need(me, Position).square
+    place(world, foe, (x + 4, y))
+    Cast(world, foe, "drivers").bonus("fort", 40, on=foe, until=When.ENCOUNTER)
+    fire: list[int] = []
+    world.bus.on(DamageApplied, lambda ev: fire.append(ev.amount)
+                 if ev.target == foe and ev.dtype is DamageType.FIRE else None)
+    world.rng.loaded = 15
+    use(world, me, "m1609a3", targets=[foe], spend=False)
+    out.that(len(fire) == 1, "**m1609a3: the bolt bursts though its venom misses**", f"{fire}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -135177,6 +135298,8 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
         if kind is Ledger:
             c._setup([])
         c.result = AttackResult(hit=hit, critical=crit, target=them, natural=20)
+        if kw.pop("later", False):
+            kw["hit"] = c.result
         said = getattr(c, verb)(*a, on=them, **kw)
         return float(worth(c.lines)) if kind is Ledger else float(said or 0)
 
@@ -135185,7 +135308,11 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
              ("half on a miss", False, False, "half_damage", ("1d8", 2), {}),
              ("a flat amount", False, True, "flat", (5,), {}),
              ("a flat amount that is no attack", False, True, "flat", (5,),
-              {"from_attack": False})]
+              {"from_attack": False}),
+             # The bonus went on with the hit's first damage. #2702.
+             ("a later part of a hit", False, True, "damage", ("1d8", 2), {"later": True}),
+             ("a later part of a critical", True, True, "damage", ("1d8", 2), {"later": True}),
+             ("a later flat part of a hit", False, True, "flat", (5,), {"later": True})]
     # What the item in hand adds to a critical is not what this half asks.
     mods.items = [m for m in standing if m.what not in ("damage", "crit_damage")]
     bare = list(mods.items)
@@ -135194,7 +135321,8 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     lay.bonus("damage", 4, on=me, until=When.ENCOUNTER, label="flat")
     lay.bonus("crit_damage", 0, dice="4d1", on=me, until=When.ENCOUNTER, label="crit")
     want = {"a hit": 4, "a critical": 8, "half on a miss": 4, "a flat amount": 4,
-            "a flat amount that is no attack": 0}
+            "a flat amount that is no attack": 0, "a later part of a hit": 0,
+            "a later part of a critical": 0, "a later flat part of a hit": 0}
     for n, c, h, v, a, k in blows:
         real = one(Cast, c, h, v, *a, **k) - plain[n][0]
         said = one(Ledger, c, h, v, *a, **k) - plain[n][1]
@@ -251179,6 +251307,10 @@ DRIVERS = {
     "an_items_augment_is_asked_for": (
         an_items_augment_is_asked_for,
         "a power point for an item's better half is asked for, not taken (#2699)",
+    ),
+    "own_extra_monsters": (
+        extra_damage_of_items_and_monsters_is_on_the_blow,
+        "and so is an item's or a monster's (#2702)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

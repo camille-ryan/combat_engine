@@ -93,7 +93,7 @@ CATEGORIES: dict[str, dict] = {
                 "see_from", "see_from_as_well",
                 "disarm",
                 "flurry_of_blows", "grant_attack", "grant_basic", "hit", "hit_becomes",
-                "landed", "oversized", "keep_a_hand_free",
+                "landed", "swing", "oversized", "keep_a_hand_free",
                 "provoke",
                 # Beside `provoke` and not beside `no_provoke`, because the
                 # pair that matters to an author is "who gets the opening":

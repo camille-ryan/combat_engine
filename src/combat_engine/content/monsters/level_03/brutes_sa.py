@@ -433,9 +433,9 @@ def m1402a0(c: Cast) -> None:
     and it is the printed condition on the third die."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         if c.opportunity:
-            c.damage("1d6", dtype=DamageType.COLD)
+            c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -1983,7 +1983,7 @@ def m5847a3(c: Cast) -> None:
         return
     c.use_power("m5847a1", on=victim)
     if c.landed:
-        c.damage("2d6", on=victim)
+        c.damage("2d6", on=victim, hit=c.swing)
     else:
         c.flat(c.roll("1d6"), on=c.me)
 

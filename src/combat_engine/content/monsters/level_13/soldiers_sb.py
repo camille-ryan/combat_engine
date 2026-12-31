@@ -1589,9 +1589,9 @@ def m2640a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d10", dtype=DamageType.PSYCHIC)
+    c.damage("1d10", dtype=DamageType.PSYCHIC, hit=c.result)
     if c.is_(Condition.IMMOBILIZED):
-        c.damage("2d10", dtype=DamageType.PSYCHIC)
+        c.damage("2d10", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -1847,9 +1847,9 @@ def m2654a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d10", dtype=DamageType.PSYCHIC)
+    c.damage("1d10", dtype=DamageType.PSYCHIC, hit=c.result)
     if c.is_(Condition.IMMOBILIZED):
-        c.damage("2d10", dtype=DamageType.PSYCHIC)
+        c.damage("2d10", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(

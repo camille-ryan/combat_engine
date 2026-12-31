@@ -460,9 +460,9 @@ def m47a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d10", dtype=DamageType.COLD)
+    c.damage("1d10", dtype=DamageType.COLD, hit=c.result)
     if c.opportunity:
-        c.damage("1d10", dtype=DamageType.COLD)
+        c.damage("1d10", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

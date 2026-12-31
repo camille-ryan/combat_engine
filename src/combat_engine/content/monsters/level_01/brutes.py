@@ -229,7 +229,7 @@ def m2821a5(c: Cast) -> None:
         was_prone = c.is_(Condition.PRONE)
         c.hit()
         if was_prone:
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
         c.prone()
     else:
         c.flat(3, on=c.me)
