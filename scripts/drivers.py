@@ -144480,6 +144480,31 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
                  "and after the third time it is the place's own line, and nothing made up", got)
         got = Talk(scene()).say("I look at the ladle. any marks on it?", bad)
         out.that("nothing about it stands out" in got, "or nothing stands out, with none", got)
+    # A page with a noisy crowd had its voices turned down three times, half a minute. #2721.
+    for heard_there in ("You hear voices and laughter over it.", "You see someone lean on it."):
+        for tells, told in ((" The market outside is busy.", True), (" The door is shut.", False)):
+            talk = Talk(scene(tells=tells))
+            got = talk.say(LOOK, heard_there)
+            out.that((got == heard_there) == told and len(talk.sent) == (1 if told else 3),
+                     f"{'with' if told else 'without'} a crowd on the page, "
+                     f"{'told at once' if told else 'not told'}: {heard_there}", got)
+    got = Talk(scene(tells=" The market outside is busy.")).say(LOOK, "You see fresh footprints.")
+    out.that("footprints" not in got, "and a crowd lets in no clue that isn't one of a crowd", got)
+    # "Trips over his own feet" was said as "trips over my own feet". #2720.
+    for bad in ("Trips over my own feet, and sits.", "Trips over his own feet, and sits."):
+        talk = Talk(scene(voice="quiet, trips over his own feet"))
+        got = talk.say("Good evening to you, Halvard.", bad, "Evening. Sit where you like.")
+        out.that("feet" not in got and "Sit where you like" in got,
+                 f"nobody says aloud the note on how they speak: {bad}", got)
+        talk = Talk(scene(voice="quiet, trips over his own feet"), small=True)
+        got = talk.say("what do you put in the soup?", bad, "Onions, mostly.")
+        out.that("feet" not in got and "Onions" in got and len(talk.sent) == 2
+                 and "own feet" in talk.sent[0] and "own feet" not in talk.sent[1]
+                 and "peace" not in talk.sent[1],
+                 "nor in small talk, and it is asked again without the note in view", got)
+    got = Talk(scene(voice="quiet, trips over his own feet")).say(
+        "Good evening to you, Halvard.", "Mind your own feet, the floor is wet.")
+    out.that("feet" in got, "and may say a word or two that is in it", got)
     talk = Talk(scene())
     got = talk.say(LOOK, "You see a long scratch across the base. You find gold.")
     out.that(got == "You see a long scratch across the base." and len(talk.sent) == 1,
@@ -144496,6 +144521,17 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
              got)
 
     ASKS = "what do you put in the soup?"
+    # The same question about what somebody hides was put to the model three times. #2666.
+    for fits in (True, False):
+        put: list[str] = []
+        holds = Talk(scene(hides=("he is a thief", "he is a spy")), small=True)
+        with patch.object(Quiet, "_fits", lambda _d, note, _asks, fits=fits, put=put: (
+                put.append(note), fits)[1]):
+            got = holds.say(ASKS, "Onions, mostly.")
+        out.that(sorted(put) == (["he is a thief"] if fits else ["he is a spy", "he is a thief"]),
+                 "whether they hide the answer is asked once for each thing they hide", f"{put}")
+        out.that(("Onions" in got) != fits, "and one who does puts it off"
+                 if fits else "and one who doesn't answers", got)
     talk = Talk(scene(), small=True)
     got = talk.say(ASKS, "Onions, mostly, and whatever is left over.")
     out.that("Onions" in got and "do not know" not in got,
@@ -171392,6 +171428,8 @@ def the_answer_is_shown_before_a_friend_speaks(out: Result) -> None:
 
     campaign = run.begin(made, seed=7)
     campaign.control = ["human"] + ["ai"] * (len(campaign.party.sheets) - 1)
+    # Spoken of by name, a friend may speak up in the next exchange.
+    sent[0] = f'Halvard says, "One. And who is {campaign.persona(1).name}?"'
     typed = ["Good day, Halvard.", "I am no miller, Halvard, but let me see to it.",
              "We will be off, Halvard."]
     with patch.object(llm, "structured", lambda *_a, **_k: {}), \
@@ -171656,12 +171694,14 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "news that comes back as something else is given as the page has it", got)
 
     # -- the companions
-    # A friend's own business waits its turn: after the answer, every second time. #2654
+    # A friend speaks up unasked when the last exchange was about them, and then after
+    # the answer. #2654
     told: list[str] = []
+    greets = ("Halvard", "", "Good day to you, and to Mira.")
     aye, later = ("Halvard", "", "Aye."), ("Halvard", "", "That it is.")
 
-    def friend(own: str, sorts: Any = None) -> tuple[str, str, Talk]:
-        talk = Talk([good, aye, later], declares=(own, ""))
+    def friend(own: str, sorts: Any = None, begins: Any = greets) -> tuple[str, str, Talk]:
+        talk = Talk([begins, aye, later], declares=(own, ""))
         if sorts is not None:
             talk.director.sorts = sorts
         heard_of = threading.Event()
@@ -171675,7 +171715,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
         return talk.says("Hello."), talk.says("A fine mill you have."), talk
 
     first, second, talk = friend("Is the wheel old?")
-    out.that("Mira" not in first, "a friend doesn't cut in on the first thing said", first)
+    out.that("Mira says" not in first, "a friend doesn't cut in on the first thing said", first)
     out.that(-1 < second.find("Aye.") < second.find('Mira says, "Is the wheel old?"')
              < second.find("That it is."),
              "in the second, whoever was spoken to answers first, then the friend speaks "
@@ -171691,6 +171731,33 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     talk.sends = [aye]
     third = talk.says("And a fine pond.")
     out.that("Mira" not in third, "and the time after that the friend is quiet", third)
+    talk = Talk([greets, ("Halvard", "", "Aye, Mira."), ("Halvard", "", "Ask Mira.")],
+                declares=("Is the wheel old?", ""))
+    said = [talk.says(x) for x in ("Hello.", "A fine mill you have.", "And a fine pond.")]
+    out.that("Mira says" in said[1] and "Mira says" not in said[2],
+             "even if the answer named the friend: never twice running", str(said))
+    calls = bt.Actor(1, "Mira of the Fen", "rogue", calls=("Mira", "Fen", "rogue", "elf"))
+    for about, says in ((True, 'Halvard says, "What does the rogue want?"'),
+                        (True, 'Halvard says, "I never met an elf before."'),
+                        (True, "Halvard looks Mira up and down."),
+                        (False, "An elf goes by with a sack."), (False, "Halvard nods."),
+                        (False, "Mira of the Fen says, \"I am Mira.\""),
+                        (False, 'Halvard says, "Of the two, take this one."')):
+        talk.playing.beats = [bt.Beat(1, "", reaction=says)]
+        out.that(bt.touched(calls, talk.playing) is about,
+                 f"about a friend in person: {about}", says)
+    talk.playing.beats = [bt.Beat(1, "", reaction='Halvard says, "A human built it."')]
+    out.that(not bt.touched(bt.Actor(1, "Mira", "rogue", calls=("Mira", "rogue", "human")),
+                            talk.playing), "a human isn't meant whenever humans are spoken of")
+    knew = bt.Recalled("the mill is old", "history", 10, [(1, calls.name)])
+    talk.playing.beats = [bt.Beat(1, "", reaction="Halvard nods.", recalled=[knew])]
+    out.that(bt.touched(calls, talk.playing), "or who just knew something")
+    for n in (2, 3, 4):
+        _, second, talk = friend("Is the wheel old?", begins=good)
+        for _ in range(n):
+            second += talk.says("A fine day.")
+        out.that("Mira" not in second and not told[1:],
+                 f"nothing about them, nothing from them, {n + 2} exchanges long", second)
 
     # And only with something put to somebody there, or a try of their own.
     out.that(told == ["see it done"], "the page is told once what a friend wants", str(told))
@@ -171751,7 +171818,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "win": "the wheel holds", "lose": "the wheel slips"}]
 
     def settles(slot: int | None, way: str, *lines: str) -> tuple[Any, Talk]:
-        talk = Talk([good, aye, later, later, later], scene(affordances=pond),
+        talk = Talk([greets, aye, later, later, later], scene(affordances=pond),
                     declares=("I can see to that.", "opens the sluice"))
         talk.director.match = (  # ty: ignore[invalid-assignment]
             lambda _p, i: {x.slot: way for x in i if slot in (x.slot, None)})
@@ -171930,8 +171997,8 @@ def a_stranger_says_who_they_are(out: Result) -> None:
         def _retell(self, *_a: Any, **_k: Any) -> str:
             return self.news
 
-        def clash(self, says: str, record: list[str]) -> bool:
-            del says, record
+        def clash(self, says: str, record: list[str], about: str = "") -> bool:
+            del says, record, about
             return False
 
     def play(module: Any, news: str = "", camp: Any = None,
@@ -172302,8 +172369,11 @@ def whoever_is_asked_rolls(out: Result) -> None:
              "a skill the page does not list is theirs to try as well", f"{first}")
 
     # A check the whole party makes has no one die, and was told as if nobody had rolled.
-    for dc, went in ((1, "It works, and everybody gets past it."),
-                     (60, "It fails, and it goes badly for everybody.")):
+    # And it's told what the try was for: "it works" alone left out what it won. #2635.
+    for dc, went in ((1, "It works, and everybody gets past it, and this is what they get "
+                         "done: try athletics."),
+                     (60, "It fails, and it goes badly for everybody. They do not manage to "
+                          "try athletics, and what happens shows it.")):
         whole = mod.parse({
             "id": "pG", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
                 {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
@@ -172319,6 +172389,22 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  f"{first} | {tried}")
         out.that("all together" in str(step.played.beats[0].rulings[0]),
                  "and it is written down as everybody's", str(step.played.beats[0].rulings))
+
+    # "One of the companions: hums. It changes nothing" was told as the player's. #2635.
+    sent.clear()
+    one_way = mod.parse({
+        "id": "pO", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
+            {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
+             "complexity": 1, "exits": [], "primary": [
+                 {"skill": "athletics", "what": "try athletics", "dc": 2}]}]},
+        Path("<driver>"))
+    step, _, _ = play(one_way, "climb the wall")
+    idle = [i for i in step.played.beats[0].intents if i.played]
+    note = sent[0].partition("WHAT WAS TRIED:\n")[2].split("\n\n")[0] if sent else ""
+    out.that(bool(idle) and note.startswith("Sten: climb the wall. It works")
+             and "\n" not in note and "changes nothing" not in note,
+             "a friend who rolled for nothing isn't in what the DM is told was tried",
+             f"{len(idle)} friends spoke | {note}")
 
     # #2380: two of them in one line. The second was dropped without a word.
     sent.clear()
@@ -187884,6 +187970,77 @@ def a_companions_moment_has_something_in_it(out: Result) -> None:
              "in a story begun before, too, unless they were given one", f"{now}")
 
 
+def a_reply_is_held_against_the_whole_record(out: Result) -> None:
+    """#2666: one letter for each sentence, with all of a short record in view.
+
+    With only the lines that share a word it caught 63 clashes of 76, with all of it 71.
+    """
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm, onrecord
+
+    record = ["Oda keeps the mill by the ford.", "Her sons went to sea.",
+              "The bridge fell in spring."]
+    likely = {"C": .9, "S": .05, "N": .05}
+    asked: list[tuple[str, tuple[str, ...]]] = []
+    forms: list[str] = []
+    odds: dict[str, dict[str, float]] = {}
+
+    def letter(_role: Any, messages: list[dict], letters: tuple[str, ...]) -> dict[str, float]:
+        put = messages[-1]["content"]
+        asked.append((put, letters))
+        line = put.rpartition("THE NEW LINE: ")[2]
+        return odds.get(line, {"C": .1, "S": .1, "N": .8})
+
+    def form(_role: Any, messages: list[dict], _schema: dict, **_k: Any) -> dict:
+        forms.append(messages[-1]["content"])
+        return {"record_line": "", "verdict": "cannot both be true"}
+
+    dm = bt.Director(roles=llm.ROLES)
+
+    def clash(says: str, held: list[str], about: str = "") -> bool:
+        asked.clear()
+        forms.clear()
+        with patch.object(llm, "odds", letter), patch.object(llm, "structured", form):
+            return dm.clash(says, held, about)
+
+    wrong = "I never had any children at all."
+    odds[wrong] = likely
+    out.that(clash(wrong, record) and not forms,
+             "a sentence that is most likely against the record is stopped, by one question",
+             f"{len(asked)} letters, {len(forms)} forms")
+    lines = [x[2:] for x in asked[0][0].splitlines() if x.startswith("- ")] if asked else []
+    out.that(lines == record, "and the whole of a short record is shown, in its own order, "
+             "though the sentence shares no word with it", f"{lines}")
+    odds[wrong] = {"C": .4, "S": .3, "N": .3}
+    out.that(not clash(wrong, record), "one that is less likely wrong than right goes through",
+             f"{odds[wrong]}")
+    odds[wrong] = likely
+    out.that(clash(f"The bridge fell last spring. {wrong}", record) and len(asked) == 2,
+             "each sentence is asked about by itself", f"{len(asked)} asked")
+    out.that(not clash("Good evening!", record) and not asked,
+             "a greeting is asked nothing", f"{asked}")
+    out.that(not clash(wrong, []) and not asked and not forms,
+             "and with nothing on record there is nothing to go against", f"{asked}{forms}")
+
+    long = [f"The well at farm {n} is dry." for n in range(30)]
+    long[3] = "Oda keeps the mill by the ford."
+    clash("Oda never kept a mill here.", long)
+    lines = [x[2:] for x in asked[0][0].splitlines() if x.startswith("- ")] if asked else []
+    out.that(len(lines) == onrecord.MOST and long[3] in lines and lines[-1] == long[-1]
+             and lines == [x for x in long if x in lines],
+             "of a long record it's the lines that share its words, and then the latest",
+             f"{lines}")
+    clash("Nobody here says so, not one.", long, "Who keeps the mill?")
+    out.that(bool(asked) and long[3] in asked[0][0],
+             "and what was asked counts for which lines those are", f"{asked[:1]}")
+
+    odds[wrong] = {}
+    out.that(clash(wrong, record) and len(forms) == 1,
+             "with no odds from the model, the form is asked as before", f"{len(forms)} forms")
+
+
 def a_name_nobody_has_heard_of_still_reaches_the_dm(out: Result) -> None:
     """Camille, playing 2026-10-29:
 
@@ -187931,6 +188088,13 @@ def a_name_nobody_has_heard_of_still_reaches_the_dm(out: Result) -> None:
         "sentence does not produce a standing about a common word",
         f"{beat_mod.unresolved('I ask the friar about the cellar.', [])}",
     )
+    # `"Look, we can pay"` was told as somebody nobody there has heard of. #2718.
+    for line, names in (('"Look, we can pay."', []), ('I say, "Something smells here."', []),
+                        ('"Look, Orveth sent us."', ["Orveth"]),
+                        ('She calls it "Orveth".', ["Orveth"])):
+        out.that(beat_mod.unresolved(line, []) == names,
+                 f"the first word of what is said is no name for its capital: {line}",
+                 f"{beat_mod.unresolved(line, [])}")
     out.that(
         beat_mod.unresolved("The guard nods. Yes, I will.", []) == [],
         "and a capitalised word that only starts a sentence is not taken "
@@ -252579,6 +252743,10 @@ DRIVERS = {
     "cold_hours": (
         hours_in_the_cold_cost_the_party_healing_surges,
         "hours in the cold cost the party healing surges (#971)",
+    ),
+    "whole_record": (
+        a_reply_is_held_against_the_whole_record,
+        "what somebody says is held against the whole record, one letter a sentence (#2666)",
     ),
     "unknown_name": (
         a_name_nobody_has_heard_of_still_reaches_the_dm,

@@ -58,7 +58,7 @@ from typing import Any
 from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
-from . import heard, llm, meant, tabletalk, whosays
+from . import heard, llm, meant, onrecord, tabletalk, whosays
 from .graph import Fact
 from .module import SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
@@ -1009,6 +1009,32 @@ def deed(what: str) -> str:
                  and not _QUESTION.match(part)), "")
 
 
+def touched(actor: Actor, playing: Playing) -> bool:
+    """Whether the last exchange was about this companion in person. #2654.
+
+    Somebody spoke to them or of them by name, or of their class or ancestry, or they
+    knew something. **Not twice running**: the answer to a friend names the friend.
+    """
+    if not playing.beats:
+        return False
+    last = playing.beats[-1]
+    if any(i.slot == actor.slot for i in last.intents):
+        return False
+    if any(name == actor.name for r in last.recalled for _, name in r.knew):
+        return True
+    said = "\n".join(x for x in last.reaction.splitlines()
+                     if not x.strip().startswith(actor.name))
+    aloud = " ".join(re.findall(r'["\u201c]([^"\u201d]*)["\u201d]', said))
+
+    def has(words: Iterable[str], text: str) -> bool:
+        return any(re.search(rf"\b{re.escape(w)}s?\b", text, re.I) for w in words)
+
+    own = {w for w in actor.name.split() if w[0].isupper()}
+    # Nearly everybody a party meets says "human" of somebody else.
+    kind = {w for w in actor.calls if w not in own and w.lower() != "human"}
+    return has(own, said) or has(kind, aloud)
+
+
 def _put_to(playing: Playing, intent: Intent) -> bool:
     """Whether what a companion says is put to somebody there. #2654."""
     return "?" in intent.speech or any(
@@ -1201,13 +1227,6 @@ def _same(one: str, two: str) -> bool:
 def _to_the_word(one: str, two: str) -> bool:
     a, b = (re.findall(r"[a-z0-9']+", x.lower()) for x in (one, two))
     return bool(a) and a == b
-
-
-def _reads_out(says: str, voice: str) -> bool:
-    """Four words running of how somebody speaks, said aloud."""
-    words = _bare(voice)
-    said = " ".join(_bare(says))
-    return any(" ".join(words[n:n + 4]) in said for n in range(len(words) - 3))
 
 
 def _new_names(says: str, known: str) -> list[str]:
@@ -1500,6 +1519,12 @@ _CLUE = re.compile(
     r"locks?|locked|mechanisms?|levers?|doors?|doorways?|hatch|writing|written|letters?|runes?|"
     r"symbols?|sigils?|carv\w+|engrav\w+|inscri\w+|voices?|whisper\w*|laugh\w*|figures?|"
     r"shadows?|somebody|someone|suddenly|leading|heading|recent(?:ly)?|fresh)\b", re.I)
+
+#: Where the page has a crowd, or the noise of one, these are no news. #2721.
+_CROWD = re.compile(
+    r"\b(?:crowd\w*|busy|bustl\w*|noisy|noise from|alehouse|tavern|taproom|inn|market\w*|stalls?|"
+    r"bazaar|festival|customers|patrons|townsfolk|villagers|drinkers|revel\w*)\b", re.I)
+_OF_A_CROWD = re.compile(r"(?:voices?|laugh\w*|somebody|someone)$", re.I)
 
 #: Skills that no look is a try at.
 _OF_HANDS = frozenset(("athletics", "acrobatics", "thievery", "stealth", "endurance", "bluff",
@@ -1998,6 +2023,10 @@ def unresolved(text: str, known: Iterable[str]) -> list[str]:
         # `finditer` rather than `findall` because the only way to know is
         # the offset: the first word of the line, or the first after `.!?`.
         before = said[:hit.start()].rstrip()
+        # `"Look, we can pay"` opens a sentence too, and so does `I say, "Look"`. #2718.
+        spoken = before.rstrip("\"\u201c")
+        if spoken != before and spoken.rstrip()[-1:] in ("", ",", ":", *_ENDS):
+            continue
         if not before or before[-1] in _ENDS:
             continue
         low = word.lower()
@@ -2749,19 +2778,21 @@ class Director:
             # Picked from their own short list, where the long one had none.
             # asked: how do we get inside? 18.
             intent = replace(intent, note=npc.knows[got - 1])
-        if not intent.note and intent.unsaid != "later" and any(
-                self._fits(h, intent.speech) for h in npc.hides):
+        # Asked three times over it was 4 seconds of a 10 second wait. #2666.
+        secret: bool | None = None
+        if not intent.note and intent.unsaid != "later" and (secret := any(
+                self._fits(h, intent.speech) for h in npc.hides)):
             # What they hide is the answer. The writer is not shown it, and
             # guessed it: a sage said how little he could do. #1917.
             # asked: will you come with us? 22.
             intent = replace(intent, unsaid="later")
         small = not intent.note and self.small_talk(intent.speech)
-        if intent.unsaid == "later" and not (small and not any(
-                self._fits(h, intent.speech) for h in npc.hides)):
+        if intent.unsaid == "later" and secret is None:
+            secret = any(self._fits(h, intent.speech) for h in npc.hides)
+        if intent.unsaid == "later" and not (small and not secret):
             # Written here and not by the model, which wandered off instead.
             # asked: what are you so afraid of? 38.
-            lines = PUT_OFFS if any(self._fits(h, intent.speech)
-                                    for h in npc.hides) else NOT_YET
+            lines = PUT_OFFS if secret else NOT_YET
             # One not yet used here, while there is one: the same words twice sound canned.
             used = {i.says for b in playing.beats for i in b.intents}
             lines = [x for x in lines if x not in used] or lines
@@ -2875,7 +2906,7 @@ class Director:
                 # asked: did you wait for your escort? 2.
                 says = PUT_OFFS[3]
                 break
-            if not again and _reads_out(says, npc.voice):
+            if not again and whosays.reads_out(says, npc.voice):
                 # Some are written as stage directions, and it read them out.
                 # asked: which way is it to the hold? 2.
                 told[0] = who.removesuffix(voice)
@@ -2895,7 +2926,7 @@ class Director:
             # refused for it. asked: who is the lord here? #2199.
             if not says or (intent.note and _to_the_word(says, bare)) or (not (
                     intent.note and _stretched(says, known)) and not self.clash(
-                    says, nearest(f"{intent.wondered} {says}", record))):
+                    says, record, intent.wondered)):
                 break
             # asked: who are the mages of this hall? 19 asked again, and 11 of
             # those still went against the record.
@@ -3001,12 +3032,17 @@ class Director:
             # What it said before comes back in front of the answer, and it goes on and on.
             says = whosays.new_only(says, before)
             says = " ".join(x.strip() for x in re.findall(r"[^.!?]+[.!?]*", says)[:3])
+            if whosays.reads_out(says, npc.voice):
+                # asked: when did you last eat? "Trips over my own feet." #2720.
+                told[0] = f"YOU ARE {npc.name}. {npc.looks}."
+                self.refused.append("they said how they speak")
+                continue
             big = [w for w in _BIG.findall(says) if w.lower() not in have]
             if says and not big and not _empty(says) and not in_another_script(says) \
                     and not _new_names(says, known) \
                     and not whosays.as_another(npc.name, says, asks) \
                     and not self._tells(says, npc.hides, list(npc.knows)) \
-                    and not self.clash(says, nearest(f"{asks} {says}", record)):
+                    and not self.clash(says, record, asks):
                 return sentence(says)
             self.refused.append(f"a small answer: {big or says[:80]}")
             # Told nothing new, it writes the same line three times.
@@ -3121,11 +3157,18 @@ class Director:
         return any(self._compare(re.split(r",? but ", x, maxsplit=1)[-1], record)
                    == _COMPARED[0] for x in re.findall(r"[^.!?]+[.!?]*", says))
 
-    def clash(self, says: str, record: list[str]) -> bool:
-        """Does any of this go against what is on record?"""
-        return any(self._compare(line, record) == _COMPARED[1]
-                   for line in re.findall(r"[^.!?]+[.!?]*", says)
-                   if _could_clash(line, record))
+    def clash(self, says: str, record: list[str], about: str = "") -> bool:
+        """Does any of this go against what is on record? `about`: what it answers."""
+        near = nearest(f"{about} {says}", record)
+        whole = onrecord.shown(near, record)
+        for line in re.findall(r"[^.!?]+[.!?]*", says):
+            if whole and _could_clash(line, near):
+                wrong = onrecord.against(self.roles["match"], line, whole)
+                if wrong is None:       # no odds from this one, so the form it was before
+                    wrong = self._compare(line, near) == _COMPARED[1]
+                if wrong:
+                    return True
+        return False
 
     def _fits(self, note: str, asks: str) -> bool:
         """Does this note answer the question at all? 0 of 14 that do not got
@@ -3720,7 +3763,8 @@ class Director:
                 does, says = whosays.clean(
                     npc.name, str(row.get("does", "")), str(row.get("says", "")))
                 says = tabletalk.said(says)
-                near = nearest(says, [*record, *npc.knows, npc.aims, npc.looks])
+                held = [*record, *npc.knows, npc.aims, npc.looks]
+                near = nearest(says, held)
                 if does and (whosays.did(does, so_far) or (
                         "beard" in does and "beard" not in npc.looks)):
                     does = ""
@@ -3736,7 +3780,7 @@ class Director:
                     or ("it gave away what they keep to themselves"
                         if _gives_away(says, list(npc.hides)) else "")
                     or (f"it went against what is true: {' '.join(near[:3])}"
-                        if says and self.clash(says, near) else ""))
+                        if says and self.clash(says, held) else ""))
                 if why[npc.name]:
                     self.refused.append(why[npc.name])
                 else:
@@ -3812,8 +3856,11 @@ class Director:
             "party": list(playing.party),
             "kinds": list(playing.party.values())}
 
+        crowd = _CROWD.search(" ".join((scene.seen, *true)))
+
         def amiss(line: str) -> str:
-            big = [w for x in (_BIG, _CLUE) for w in x.findall(line) if w.lower() not in have]
+            big = [w for x in (_BIG, _CLUE) for w in x.findall(line) if w.lower() not in have
+                   and not (crowd and _OF_A_CROWD.match(w))]
             return ("it was in another alphabet" if in_another_script(line) else
                     f'you brought in "{big[0]}"' if big else
                     "you brought in a name" if _new_names(line, known) else
@@ -3837,8 +3884,7 @@ class Director:
                 parts = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", happens)]
                 if len(parts) > 1 and not amiss(parts[0]):
                     happens, why = parts[0], ""
-            if not why and self.clash(
-                    happens, nearest(f"{words} {happens}", [*true, *kept])):
+            if not why and self.clash(happens, [*true, *kept], words):
                 why = "it went against what is true there"
             if not why:
                 if playing.told is not None:
@@ -3898,6 +3944,11 @@ class Director:
                 continue
             # The player's own words: the way's are the list's, and one line of it covers
             # a wall, a roof and a river. Only a companion who was asked has a name.
+            if (i.played and way is None and playing.way is not None
+                    and any(not x.played for x in intents)):
+                # A friend with no roll. "It changes nothing" was told of the player, and
+                # their deed was written in place of the typed one. #2635.
+                continue
             who, own = i.name, heard.deed(i.doing or i.speech)
             if i.slot in playing.asked_to:
                 who = f"{i.name}, a companion, does this because the player asked"
@@ -3914,9 +3965,15 @@ class Director:
                        else "It fails, and it goes badly for everybody")
             if r is not None and way is not None and r.rolled and r.roll is not None and r.dc:
                 how += NARROWLY.get((r.won, margin(r.roll.total, r.dc)), "")
+            own_words = bool(own.strip(" ."))
             own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own
             if not i.played or i.slot in playing.asked_to:
                 floor = f"{how}."
+            if (own_words and way is not None and way.what and r is not None and r.rolled
+                    and playing.way is not None):
+                # What the try was for. "It works" alone left out what it won. #2635.
+                how += (f", and this is what they get done: {way.what}" if r.won else
+                        f". They do not manage to {way.what}, and what happens shows it")
             tried.append(f"{who}: {own}. {how}.")
         told.append("WHAT WAS TRIED:\n" + "\n".join(tried) if tried else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. Time passes there.")
@@ -4326,15 +4383,14 @@ def one_beat(
     # time -- but a person deciding what to say is several seconds of a GPU
     # doing nothing, and that is the time this takes back. `joins` asks no
     # model, so it is answered first and the player can be told. #1776.
-    joining = set(director.joins(playing, actors))
-    # **Where a player talks with somebody, a friend's own business waits its turn**: after
-    # the answer, in every second exchange and never in the first. It is written while the
-    # player types, so put in front of the answer it was about something else in 106 of 120
+    # **Where a player talks with somebody, a friend speaks up unasked only when what just
+    # happened was about them**, and after the answer. It is written while the player
+    # types, so put in front of the answer it was about something else in 106 of 120
     # lines. #2654.
     apart = bool(playing.way is None and playing.cast() and scene.vignette is None
                  and not director.scripted and any(not a.played for a in actors))
-    if apart and len(playing.beats) % 2 == 0:
-        joining = set()
+    joining = set(director.joins(playing, [
+        a for a in actors if not (apart and a.played) or touched(a, playing)]))
     chosen = [a for a in actors if a.played and a.slot in joining]
     beat.joined = [a.slot for a in chosen]
     if director.moment is not None:

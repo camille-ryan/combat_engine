@@ -368,7 +368,7 @@ def wrong(who: str, does: str, says: str, *, knows: str, here: Iterable[str],
     met = {w for what in party.values() for w in _words(what)} | set(_words(knows))
     if stray := [w for w in _words(line) if w in kinds and w not in met]:
         return f"there is no {stray[0]} here"
-    if voice and _runs(voice, says, 4):
+    if reads_out(says, voice):
         return "it read out how they speak"
     if any(_runs(x, says, 6) for x in before):
         return "they have said that already"
@@ -381,6 +381,20 @@ def _runs(one: str, two: str, n: int) -> bool:
     """`n` words running of the one in the other."""
     a, b = _words(one), f" {' '.join(_words(two))} "
     return any(f" {' '.join(a[i:i + n])} " in b for i in range(len(a) - n + 1))
+
+
+_WHOSE = {**dict.fromkeys(("his", "her", "their", "my", "its", "your"), "my"),
+          **dict.fromkeys(("himself", "herself", "themselves", "themself", "itself"), "myself")}
+
+
+def reads_out(says: str, voice: str) -> bool:
+    """Four words running of how somebody speaks, said aloud. #2720.
+
+    "Trips over his own feet" came back as "trips over my own feet".
+    """
+    mine, said = (" ".join(_WHOSE.get(w, w) for w in re.findall(r"[a-z0-9']+", x.lower()))
+                  for x in (voice, says))
+    return _runs(mine, said, 4)
 
 
 #: What can stand by itself after a name. "Name stirs." cannot.
