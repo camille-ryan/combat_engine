@@ -423,20 +423,32 @@ def picked(session: Session, index: int, ids: list[str]) -> list[int]:
     return whom
 
 
+def _may_be_hit(world, eid: int) -> bool:  # noqa: ANN001
+    """Would the engine let a hero attack this trap? Not one that is done, unless it has
+    hold of somebody."""
+    return any(eid in traps.breakable(world, who) for who, side in world.each(Side)
+               if side.team is Team.PC)
+
+
 def _body(world, eid: int, trap, does: list[str]) -> dict[str, Any]:  # noqa: ANN001
     """What a trap does, and what it takes to break it where its card says. #2076."""
     health, pos = world.get(eid, Health), world.get(eid, Position)
     # Hit points that are one square's own say nothing of a trap on several.
     if health is None or pos is None or (trap.each_square and len(pos.squares) > 1):
         return {"does": does}
+    awake = world.get(eid, Initiative) is not None
     if health.hp <= 0:
-        does = ["Broken"]
-    elif not trap.disabled:
+        # One that is about to fall still has its attack to make. #2579.
+        does = ["Broken"] if trap.disabled or not awake else does
+    elif trap.hit_awake and not awake:
+        does = [*does, "Can be attacked once it is set off"]
+    elif _may_be_hit(world, eid):
         # One its card has no number for is set out of reach, and is left out.
         has = [f"{word} {defence(world, eid, d)}" for word, d in (
             ("AC", Defense.AC), ("Fortitude", Defense.FORT), ("Reflex", Defense.REF),
             ("Will", Defense.WILL)) if world.need(eid, Defenses).values[d] < 90]
         does = [*does, f"Can be attacked: {', '.join(has)}"]
+        does += dangers.struck(trap, awake)
     res = world.get(eid, Defences)
     return {"does": does, "hp": max(0, health.hp), "hp_max": health.max_hp,
             "resist": _damage_line(res.resist if res else {}),

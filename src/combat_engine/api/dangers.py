@@ -183,6 +183,8 @@ def _wakers(it: Trap, who: str) -> str:
             said.append(f"{'' if who else f'anybody{but} '}taking damage{_where(how[0])}")
         elif what == "caught":
             last = f"{_power(how[0]) if how[0] else 'any power'} whose area covers it"
+        elif what == "broken":
+            last = "an attack that damages it"
     if said:
         said[0] = who + said[0]
     # A word of the rules that is new here must not take the board down with it.
@@ -194,7 +196,9 @@ def _harm(it: Trap) -> str:
     """The plain damage of a hit. Some roll what kind it is."""
     kinds = _and(list(it.any_type or it.damage_types), "or" if it.any_type else "and") \
         if it.any_type or it.damage_types else ""
-    return "".join(_hit(it.damage, kinds, 0, "")) + (" (rolled each time)" if it.any_type else "")
+    late = ("same type",) in it.woken_on and it.damage and not kinds
+    return "".join(_hit(it.damage, kinds, 0, "")) + (
+        " (rolled each time)" if it.any_type else " of the kind that set it off" if late else "")
 
 
 def _blow(it: Trap, woke: str = "") -> tuple[str, str]:
@@ -233,13 +237,20 @@ def _else(it: Trap) -> list[str]:
     return [*instead(it.on_a_hit, _harm(it)), *([f"Miss: {', '.join(does)}"] if does else [])]
 
 
+def _another(it: Trap, when: str, how: Mapping[str, object], whom: str = "") -> list[str]:
+    """An attack beside its first, with what differs from that. `whom` is as in `_blow`."""
+    other = replace(it, **how)
+    at, does = _blow(other, whom)
+    said = [f"{when}: {at}"]
+    if does and does != _blow(it)[1]:
+        said.append(f"Hit: {does}")
+    return said + (rest if (rest := _else(other)) != _else(it) else [])
+
+
 def _also(it: Trap) -> list[str]:
     """Its other attacks, each with when it comes. #2110."""
     out = []
-    _, first = _blow(it)
-    same = _else(it)
     for what, *how in it.also:
-        other = replace(it, **how[-1])
         far = _where(how[0]) if len(how) > 1 else ""
         when = {"then": "On its turn, after that", "near": "On its turn instead, if it can",
                 "enters": f"On somebody {'coming' if how[0] else 'stepping'}{far}",
@@ -249,13 +260,34 @@ def _also(it: Trap) -> list[str]:
                     what, "At another time")
         if len(how) > 1:
             when += ", once each turn" if how[1] == "turn" else ", once"
-        whom, does = _blow(other, "them" if len(how) > 1 else "")
-        out.append(f"{when}: {whom}")
-        if does and does != first:
-            out.append(f"Hit: {does}")
-        if (rest := _else(other)) != same:
-            out += rest
+        out += _another(it, when, how[-1], "them" if len(how) > 1 else "")
     return out
+
+
+def struck(it: Trap, awake: bool) -> list[str]:
+    """What an attack on it brings, and what it does as it breaks, in the words of
+    `traps._answers` and `traps._breaks`. #2579."""
+    said = []
+    for what, *how in it.when_struck:
+        if what == "wake" and not awake:
+            said.append("When attacked: it is set off")
+        elif what == "attack":
+            said += _another(it, "When attacked, it attacks back, once each round",
+                             how[0] if how else {}, "whoever attacked it")
+        elif what == "draws":
+            said.append(f"When attacked: +{how[0]} to hit whoever did it, on its next attack "
+                        "on them")
+        elif what == "hurts":
+            said.append(f"When hit: {how[0]} {how[1]} damage to everybody {_near(how[2])}")
+    for what, *how in it.when_broken:
+        if what == "attack":
+            said += _another(it, "When broken, it attacks", how[0])
+        elif what == "rubble":
+            said.append("When broken: leaves difficult terrain "
+                        f"{_near(how[0]) if how[0] else 'where it stood'}")
+        elif what == "free":
+            said.append(f"When broken: whoever it holds comes free: {steps(how)}")
+    return said
 
 
 def spent(it: Trap, awake: bool) -> bool:
@@ -276,7 +308,9 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
         words = {what: how for what, *how in it.woken_on}
         if words.get("bloodied") == [True]:
             said.append("Then moves beside them")
-        if it.initiative is not None:
+        if "broken" in words:
+            said.append("Then attacks once, on its own turn, and is gone")
+        elif it.initiative is not None:
             said.append("Then attacks at once, and every round" if "at once" in words
                         else "Then attacks every round")
         elif it.goes_on is not None:
@@ -285,9 +319,12 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
                 f"on each of its next {turns} turns" if turns else "every round"))
         elif "again" in words:
             said.append(f"Can go off once each {words['again'][0]}")
+        if "same type" in words:
+            said.append("Then immune to the kind of damage that set it off")
     else:
         left = it.goes_on[1] if it.goes_on is not None else 0
-        said.append(f"Attacks every round, {left} more time{'s'[:left > 1]}" if left
+        said.append("Attacks once, on its own turn, and is gone" if ("falls",) in it.when_broken
+                    else f"Attacks every round, {left} more time{'s'[:left > 1]}" if left
                     else "Attacks every round")
     whom, does = _blow(it, "whoever set it off" if only_who_woke_it(it) else "")
     said.append(f"Attack: {whom}")
@@ -297,7 +334,10 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
         second = next((v for k, v in _AGAINST.items() if k.startswith(it.secondary[1])), "")
         said += [f"On a hit, a second attack{f' vs. {second}' if second else ''}",
                  f"Hit: {', '.join(_hit('', '', *it.secondary_rider))}"]
-    said += [*_else(it), *_also(it)]
+    said += _else(it)
+    if it.slow_escape:
+        said.append("Escaping takes a standard action")
+    said += _also(it)
     if it.spares_foes or it.aims == "enemies":
         said.append("Does not attack your foes")
     return said
