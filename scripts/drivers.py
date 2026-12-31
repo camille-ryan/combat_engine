@@ -80558,6 +80558,7 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
         ZoneCreated,
     )
     from combat_engine.engine.lost import still_reached
+    from combat_engine.engine.movement import teleport
     from combat_engine.engine.types import Ability, Team, Window
 
     hero, friend, foe = (4, 6), (4, 7), (5, 6)
@@ -80568,6 +80569,7 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
                area: bool = False, by_hand: bool = False, foe_at: tuple[int, int] = foe,
                second: bool = False, points: int = 0,
                to: tuple[int, int] = (-1, -1), stopped: bool = False,
+               whisked: str = "",
                told: dict[tuple[int, int], bool] | None = None) -> Any:
         """The foe strikes the hero, who holds `mine`, and whose friend holds `theirs`."""
         world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
@@ -80612,6 +80614,10 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
         if stopped:
             world.bus.on(AttackDeclared, lambda ev: ev.cancel("no") if ev.target == me else None,
                          window=Window.BEFORE)
+        if whisked:
+            # The answer to the damage carries the hero off. #2729.
+            world.bus.on(EffectApplied, lambda ev: teleport(world, me, (15, 10))
+                         if ev.label.startswith(whisked) else None)
         if by_hand:
             Cast(world=world, me=it, ref=strike, target=me, targets=[me]).strike()
         else:
@@ -80646,6 +80652,14 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
         out.that(it.hits == 0 and it.rolled == (ref == "p6902"),
                  f"**{ref}: its power has no hit to its name, and a lost swing isn't rolled**",
                  f"{it.hits} hits, {it.rolled} rolls")
+    it = played(mba, theirs=("p13555",), whisked="p13555")
+    out.that("p13555" in it.used and it.at == (15, 10) and it.lost[it.me] == 0
+             and it.said == [f"{it.it}'s attack on {it.me} is lost: out of reach"],
+             "**carried off by an answer to the damage: lost, and it is said (#2729)**",
+             f"{it.used} {it.at} {it.lost} {it.said}")
+    it = played(mba, theirs=("p13555",))
+    out.that("p13555" in it.used and not it.said,
+             "and one who only has the damage taken for them has not left", str(it.said))
     it = played(mba, mine=("p6902",), refuse=True)
     out.that(it.lost[it.me] > 0, "and it lands if the power is not used", str(it.lost))
     it = played(mba, mine=("i788p1",), near=True)
