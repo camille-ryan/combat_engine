@@ -110,7 +110,7 @@ from combat_engine.engine.query import (
     level_term,
     team,
 )
-from combat_engine.engine.triggers import Trigger, about_me, by_me
+from combat_engine.engine.triggers import Trigger, about_me, by_me, felled_by_enemy_attack
 
 # --------------------------------------------------------------------------
 # Shared shapes
@@ -471,7 +471,7 @@ _M115842_DOWN = "a non-fire attack reduces it to 0 hit points"
     reach=Ranged(10),
     target=NO_TARGET,
     trigger=_M115842_DOWN,
-    on=Trigger(Dropped, about_me, _M115842_DOWN),
+    on=Trigger(Dropped, felled_by_enemy_attack, _M115842_DOWN),
     attack=Attack(vs=WILL, printed=13),
 )
 def m115842a1(c: Cast) -> None:

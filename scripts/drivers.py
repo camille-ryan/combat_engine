@@ -123631,6 +123631,58 @@ def the_cloud_raises_who_falls_in_it(out: Result) -> None:
              "and one healed before their turn is not taken", f"{health.hp}")
 
 
+def a_death_throe_answers_who_did_it(out: Result) -> None:
+    """*"If an enemy reduces you to 0 or fewer hit points with an attack, it takes 10 thunder
+    damage."* The feat hit whoever the damage came from: its own hero, for a burn of their
+    own, and they died of it. #2732."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, PowerUsed, TurnStart
+    from combat_engine.engine.types import DamageType, Team
+
+    def falls(ref: str, how: str) -> tuple[bool, list[str]]:
+        """Is it answered, and whom does it hurt? `how` is who does it, and with what."""
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = dummy.spawn(world, 10, (5, 5), team=Team.PC)
+        pal = dummy.spawn(world, 10, (4, 5), team=Team.PC)
+        foe = dummy.spawn(world, 10, (6, 5), team=Team.ENEMY)
+        world.need(me, Powers).known = [ref]
+        world.need(me, Health).dies_at_zero = False
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        who, blow = {"me": me, "pal": pal, "foe": foe}[how.split()[0]], how.split()[1]
+        used: list[str] = []
+        hurt: list[int] = []
+        world.bus.on(PowerUsed, lambda ev: used.append(ev.power))
+        world.bus.on(DamageApplied, lambda ev: hurt.append(ev.target) if ev.detail == ref
+                     else None)
+        world.need(me, Health).hp = 1
+        if blow == "attack":
+            world.need(who, Powers).known = ["mba"]
+            world.turn, world.rng.loaded = who, 19
+            use(world, who, "mba", targets=[me], spend=False)
+        else:
+            Cast(world=world, me=who, ref="mba").ongoing(
+                10, DamageType.NECROTIC, on=me, until=When.SAVE_ENDS)
+            world.bus.emit(TurnStart(actor=me, round=world.round))
+        out.that(world.need(me, Health).hp <= 0, f"{ref}: down, by {how}")
+        return ref in used, [["me", "pal", "foe"][[me, pal, foe].index(w)] for w in hurt]
+
+    for ref, burn in (("f3524", False), ("m115842a1", False), ("m6692a2", True)):
+        got = {how: falls(ref, how)[0] for how in (
+            "foe attack", "pal attack", "foe burn", "me burn")}
+        out.that(got == {"foe attack": True, "pal attack": False, "foe burn": burn,
+                         "me burn": False},
+                 f"**{ref} answers an enemy{'' if burn else chr(39) + 's attack'}, "
+                 "and nobody else**", f"{got}")
+    out.that(falls("f3524", "foe attack")[1] == ["foe"], "and f3524 hurts that enemy",
+             str(falls("f3524", "foe attack")))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252430,6 +252482,8 @@ DRIVERS = {
         "a feat that asks for the race's own power is there for whoever has it (#2719)"),
     "cloud_raises": (the_cloud_raises_who_falls_in_it,
                      "a zone raises whoever is brought to 0 in it, and healing frees them (#2723)"),
+    "death_answers": (a_death_throe_answers_who_did_it,
+                      "a card that answers a fatal blow answers the enemy who struck it (#2732)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",

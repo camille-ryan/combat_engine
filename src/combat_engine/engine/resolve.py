@@ -2789,7 +2789,8 @@ def deal_damage(
         crossed = Bloodied(actor=target, source=source, power=detail)
         crossed.weapon = weapon  # ty: ignore[missing-attribute]
         world.bus.emit(crossed)
-    _check_down(world, target, health, source, crit, detail, weapon, was_up=was_up)
+    _check_down(world, target, health, source, crit, detail, weapon, was_up=was_up,
+                attacked=by_attack or result is not None)
     return landed
 
 
@@ -2956,7 +2957,7 @@ def temp_hp(
 def _check_down(world: World, eid: int, health: Health,
                 source: int | None = None, crit: bool = False,
                 power: str = "", weapon: str = "",
-                silent: bool = False, was_up: bool = True) -> None:
+                silent: bool = False, was_up: bool = True, attacked: bool = False) -> None:
     from .query import is_
 
     if health.hp > 0:
@@ -2990,6 +2991,8 @@ def _check_down(world: World, eid: int, health: Health,
     # the `Effect.by` precedent, which is also why `Bloodied` does it this
     # way. #698.
     went_down.weapon = weapon  # ty: ignore[missing-attribute]
+    # Did an attack do it, by a hit or by what its miss pays? Off the wire too. #2732.
+    went_down.attacked = attacked  # ty: ignore[missing-attribute]
     # Somebody already at 0 or fewer does not drop again. #2414.
     if was_up:
         world.bus.emit(went_down)
