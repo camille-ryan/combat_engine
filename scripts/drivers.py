@@ -123553,6 +123553,68 @@ def the_ability_an_attack_rolled(out: Result) -> None:
             f"{fits}")
 
 
+def the_cloud_raises_who_falls_in_it(out: Result) -> None:
+    """*"A living creature reduced to 0 hit points or fewer within the zone rises on its turn
+    with 1 hit point and is dominated (no save), but can use only basic attacks. Any healing
+    used on a dominated target works normally and ends the dominated effect."* A hero who was
+    down and not dead lay where they were; one who had died rose on the other side with a
+    maximum of 1, which no healing could lift. #2723."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Conditions, Health, Position
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.query import team
+    from combat_engine.engine.resolve import deal_damage, heal
+    from combat_engine.engine.types import Condition, DamageType, Team
+
+    def fallen(blow: int, *, away: bool = False, helped: bool = False) -> Any:
+        """A hero brought low, in the cloud or out of it, as their next turn begins."""
+        world = World(bus=Bus(), grid=Grid(30, 14), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("fighter", 5, feats=["f166"]), (5, 5))
+        chargen.spawn(world, chargen.Character("cleric", 5, feats=["f166"]), (25, 5))
+        foe = loader.spawn(world, "m3645", (12, 5), team=Team.ENEMY)
+        fight = Encounter(world)
+        fight.start()
+        while world.turn != foe:
+            fight.advance()
+        world.rng.loaded = 1
+        use(world, foe, "m3645a3", targets=None, spend=False)    # an area aims itself
+        world.rng.loaded = None
+        health = world.need(me, Health)
+        if away:
+            world.need(me, Position).square = (5, 12)
+        health.hp = 10
+        deal_damage(world, foe, me, blow, DamageType.UNTYPED, "m3645a1")
+        low = health.hp
+        if helped:
+            heal(world, me, me, 40)    # the cloud hurts them again as it begins
+        for _ in range(6):
+            if world.turn != me:
+                fight.advance()
+        return world, me, health, low
+
+    for blow, word in ((13, "down"), (400, "killed")):
+        world, me, health, low = fallen(blow)
+        had = world.need(me, Conditions).counts
+        full = health.max_hp
+        out.that(low <= 0 and health.hp == 1 and had.get(Condition.DOMINATED, 0) > 0,
+                 f"**a hero {word} in it rises on their turn with 1, and is dominated**",
+                 f"{low}, then {health.hp}, {dict(had)}")
+        out.that(not had.get(Condition.UNCONSCIOUS) and team(world, me) is Team.PC and full > 1,
+                 "awake, on their own side, with their own maximum",
+                 f"{dict(had)} {team(world, me)} {full}")
+        heal(world, me, me, 8)
+        out.that(health.hp == 9 and not had.get(Condition.DOMINATED),
+                 "**healing works on them, and ends the hold**", f"{health.hp} {dict(had)}")
+
+    world, me, health, low = fallen(13, away=True)
+    out.that(low == -3 and health.hp <= 0, "one who falls outside it stays down", f"{health.hp}")
+    world, me, health, low = fallen(13, helped=True)
+    out.that(health.hp > 0 and not world.need(me, Conditions).counts.get(Condition.DOMINATED),
+             "and one healed before their turn is not taken", f"{health.hp}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252350,6 +252412,8 @@ DRIVERS = {
     "born_with": (
         feats_for_what_a_hero_was_born_with,
         "a feat that asks for the race's own power is there for whoever has it (#2719)"),
+    "cloud_raises": (the_cloud_raises_who_falls_in_it,
+                     "a zone raises whoever is brought to 0 in it, and healing frees them (#2723)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",

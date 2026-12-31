@@ -131,7 +131,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
-from combat_engine.engine.components import Movement, Powers
+from combat_engine.engine.components import Health, Movement, Powers
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackRolled,
@@ -161,6 +161,7 @@ from combat_engine.engine.query import (
     scenery,
 )
 from combat_engine.engine.query import squares as squares_of
+from combat_engine.engine.query import team as side_of
 from combat_engine.engine.triggers import (
     Trigger,
     about_me,
@@ -2908,8 +2909,15 @@ def m3645a3(c: Cast) -> None:
             if who not in waiting:
                 return
             waiting.discard(who)
-            if not c.reanimate(on=who, hp=1):
+            health = c.world.need(who, Health)
+            if health.hp > 0:
+                return      # up again before its turn came
+            # On its own side and with its own maximum: "any healing used on a dominated
+            # target works normally", and then it is nobody's but its own. #2723.
+            full = health.max_hp
+            if not c.reanimate(on=who, hp=1, team=side_of(c.world, who)):
                 return
+            health.max_hp = full
             hold = c.dominate(on=who, by=me, until=When.ENCOUNTER)
             if hold is None:
                 return
@@ -2930,7 +2938,9 @@ def m3645a3(c: Cast) -> None:
 
             hold.subs.append(c.world.bus.on(Healed, mended, owner=me))
 
-        def felled(ev: Died) -> None:
+        # `Dropped` for a hero, who is down and not dead; `Died` for one finished off in
+        # it later. #2723.
+        def felled(ev: Dropped | Died) -> None:
             who = ev.actor
             if who == me or who in waiting:
                 return
@@ -2943,7 +2953,8 @@ def m3645a3(c: Cast) -> None:
 
         cloud = c.world.get(ring, Zone)
         if cloud is not None and cloud.effect is not None:
-            cloud.effect.subs.append(c.world.bus.on(Died, felled, owner=me))
+            for news in (Dropped, Died):
+                cloud.effect.subs.append(c.world.bus.on(news, felled, owner=me))
         # Whoever fell in it still rises when it has gone.
         c.watch(TurnStart, rises, until=When.ENCOUNTER, on=me, label=f"{c.ref} rises")
     if c.strike():
