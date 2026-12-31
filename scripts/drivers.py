@@ -10017,13 +10017,15 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
     as anybody's, struck first, and stepped after or not at all. #2502."""
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World
     from combat_engine.engine import actions as A
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Health, Powers
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import has_combat_advantage
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
 
     stab, swing = "p2248", "mba"
 
@@ -10062,6 +10064,21 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
     out.that(then.ref == stab and then.targets == (foe,)
              and has_combat_advantage(w, me, foe, stab, mode="melee"),
              "and strikes from there, with the edge", f"{then}")
+
+    # A thing a power left standing: hit points, a place, and no ability score to swing with.
+    w, enc, me, foe = fight("rogue", stab, (6, 4))
+    thing = Cast(world=w, me=foe, ref="p3041").conjure(
+        at=(4, 5), label="p3041", until=When.ENCOUNTER, sustain=None, hp=40, defences_of=foe)
+    walks = [a for a in A.legal(w, enc, me) if a.kind == "move" and a.available
+             and D._would_flank(w, me, a.dest, foe)]
+    first = pick(w, enc, me)
+    w.need(me, Health).hp = 1
+    T.clear()
+    out.that(any(thing in D.provoked(w, me, a) for a in walks)
+             and first.kind == "shift" and D._would_flank(w, me, first.dest, foe)
+             and D.still_up(w, me, [thing]) == 1.0 > D.still_up(w, me, [foe]),
+             "**a conjured thing beside it drops nobody, and the step is weighed all the same**",
+             f"{len(walks)} walks, {first}")
 
     w, enc, me, foe = fight("rogue", stab, (6, 4))
     w.need(me, Budget).move = 0
@@ -123390,6 +123407,55 @@ def feats_for_what_a_hero_was_born_with(out: Result) -> None:
 
     out.that(bool(dealt(ask)), "**a dealt hero can hold one**")
     out.that(not dealt(other), "and never for the power they passed over")
+
+
+def the_ability_an_attack_rolled(out: Result) -> None:
+    """A row that pays "the ability modifier to the attack" asked an attack that offers two
+    for one of them, and the fight crashed. #2724."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Ability, Team
+
+    def board(row: str, *known: str, **mods: int) -> tuple[World, int, int, list[int]]:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character(
+            cls="warlock", level=1, feats=[row] if row[0] == "f" else ["f166"], race="r7"), (5, 5))
+        for a in Ability:
+            world.need(me, Stats).scores[a] = 10 + 2 * mods.get(a.value, 0)
+        foe = dummy.spawn(world, 1, (6, 5), team=Team.ENEMY)
+        world.need(me, Powers).known += [r for r in (row, *known) if r[0] == "p"]
+        fight = Encounter(world)
+        fight.start()
+        world.turn = me
+        got: list[int] = []
+        world.bus.on(DamageApplied, lambda ev: got.append(ev.amount)
+                     if ev.target == foe and ev.detail == row else None)
+        return world, me, foe, got
+
+    def stung(shot: str, **mods: int) -> int:
+        world, me, foe, got = board("f1342", shot, **mods)
+        world.rng.loaded = 15
+        use(world, me, shot, targets=[foe], spend=False)
+        out_ = sum(got)
+        world.turn = foe
+        use(world, foe, "dummy:mba", targets=[me], spend=False)
+        assert out_ == 0, "premise: it waits to be attacked"
+        return sum(got)
+
+    for shot in ("p1333", "p1457", "p12887", "p7402"):
+        line = must(REGISTRY[shot].attack, shot)
+        assert line.ability == (Ability.CHA, Ability.CON), shot
+        out.that((stung(shot, cha=4, con=2), stung(shot, cha=1, con=3)) == (4, 3),
+                 f"**f1342 pays the better of the two for {shot}**")
+    plain = next(r for r, p in sorted(REGISTRY.items()) if p.cls == "wizard" and p.attack
+                 and p.usage.value == "at-will" and p.attack.ability is Ability.INT
+                 and p.reach.kind == "ranged" and not p.todo)
+    out.that(stung(plain, int=3, cha=5) == 3, "and the one there is for an attack with one", plain)
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -253801,6 +253867,9 @@ DRIVERS = {
         shrouds_are_hung_and_paid,
         "the assassin hangs its shrouds before the blow, and every one of them can be paid",
     ),
+    "rolled_ability": (
+        the_ability_an_attack_rolled,
+        "a row that pays the modifier of an attack knows which of two it rolled (#2724)"),
     "a_shot_that_spreads_sees_who_stands_there": (
         a_shot_that_spreads_sees_who_stands_there,
         "the AI counts who stands beside the target of a shot that spreads",
