@@ -122402,6 +122402,102 @@ def extra_damage_of_items_and_monsters_is_on_the_blow(out: Result) -> None:
     out.that(len(fire) == 1, "**m1609a3: the bolt bursts though its venom misses**", f"{fire}")
 
 
+def each_part_of_a_hit_meets_its_own_resistance(out: Result) -> None:
+    """ "If you have resist 5 fire, then any time you take fire damage, you reduce that
+    damage by 5." So of 10 cold plus 10 fire, resist 5 cold and resist 5 fire take 5 each.
+    Resist 5 to everything takes 5 from the whole hit. Camille, #2705: "yeah resist is once
+    per hit". And of one amount that is both: "if the damage is 15 cold and fire, then you
+    have to have both resistances". #2707.
+    """
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import DamageType as D
+
+    cold, fire, plain = D.COLD, D.FIRE, D.UNTYPED
+    both = (cold, fire)
+    #: What is resisted, what it is vulnerable to, the parts, and what should be lost.
+    cases: list[tuple[str, dict, dict, list, int]] = [
+        ("nothing", {}, {}, [(10, cold), (10, fire)], 20),
+        ("5 cold", {cold: 5}, {}, [(10, cold), (10, fire)], 15),
+        ("5 cold and 5 fire", {cold: 5, fire: 5}, {}, [(10, cold), (10, fire)], 10),
+        ("10 cold and 5 fire", {cold: 10, fire: 5}, {}, [(12, cold), (10, fire)], 7),
+        ("5 cold and 5 fire, in three parts", {cold: 5, fire: 5}, {},
+         [(10, plain), (10, cold), (10, fire)], 20),
+        ("5 to all", {None: 5}, {}, [(10, cold), (10, fire)], 15),
+        ("5 to all, a small first part", {None: 5}, {}, [(2, cold), (10, fire)], 7),
+        ("5 to all and 10 cold", {None: 5, cold: 10}, {}, [(12, cold), (10, fire)], 7),
+        ("10 to all and 5 cold", {None: 10, cold: 5}, {}, [(12, cold), (10, fire)], 12),
+        ("5 to all but cold", {None: 5, cold: -5}, {}, [(10, cold), (10, fire)], 15),
+        ("5 to all but cold, only cold", {None: 5, cold: -5}, {}, [(10, cold)], 10),
+        ("5 fire, twice fire", {fire: 5}, {}, [(10, fire), (10, fire)], 15),
+        ("5 cold and 5 fire, one amount of both", {cold: 5, fire: 5}, {}, [(10, both)], 5),
+        ("5 cold, one amount of both", {cold: 5}, {}, [(15, both)], 15),
+        ("5 to all, one amount of both and one of cold", {None: 5}, {},
+         [(15, both), (10, cold)], 20),
+        ("10 cold and 5 fire, one amount of both", {cold: 10, fire: 5}, {},
+         [(20, both)], 15),
+        ("10 cold, vulnerable 5 fire", {cold: 10}, {fire: 5}, [(3, cold), (10, fire)], 15),
+        ("vulnerable 5 cold and 5 fire", {}, {cold: 5, fire: 5},
+         [(10, cold), (10, fire)], 25),
+    ]
+    for says, resists, weak, parts, lost in cases:
+        world, me, _ = _board()
+        foe = enemies(world, me)[0]
+        held = world.get(foe, Defences) or world.add(foe, Defences())
+        held.resist, held.vulnerable, held.immune = {}, dict(weak), set()
+        c, theirs = Cast(world, me, "drivers", target=foe), Cast(world, foe, "drivers")
+        for kind, amount in resists.items():
+            theirs.resist(amount, kind, on=foe)
+        life = must(world.get(foe, Health), "hit points")
+        life.hp = life.max_hp = 900
+        life.temp = 0
+        blow = AttackResult(hit=True)
+        for amount, kind in parts:
+            if isinstance(kind, tuple):
+                c.flat(amount, dtypes=kind, on=foe, hit=blow)
+            else:
+                c.flat(amount, dtype=kind, on=foe, hit=blow)
+        out.that(900 - life.hp == lost, f"resist {says}: {lost} lost", f"{900 - life.hp}")
+
+    def lost_by(resists: dict, weak: dict, more: D | None, parts: list, rides: int) -> int:
+        """What is lost when 3 more is resisted, and `rides` fire damage goes with a blow."""
+        world, me, _ = _board()
+        foe = enemies(world, me)[0]
+        held = world.get(foe, Defences) or world.add(foe, Defences())
+        held.resist, held.vulnerable, held.immune = {}, dict(weak), set()
+        c, theirs = Cast(world, me, "drivers", target=foe), Cast(world, foe, "drivers")
+        for kind, amount in resists.items():
+            theirs.resist(amount, kind, on=foe)
+        if not rides:
+            theirs.resist(3, more, on=foe, more=True)
+        else:
+            c.bonus("damage", rides, on=me, dtype=fire, until=When.ENCOUNTER)
+        life = must(world.get(foe, Health), "hit points")
+        life.hp = life.max_hp = 900
+        life.temp = 0
+        blow = None if rides else AttackResult(hit=True)
+        for amount, kind in parts:
+            c.flat(amount, dtype=kind, on=foe, hit=blow)
+        return 900 - life.hp
+
+    two = [(10, cold), (10, fire)]
+    got = lost_by({cold: 5, fire: 5}, {}, None, two, 0)
+    out.that(got == 7, "resist 5 cold and 5 fire, and 3 off besides: 7 lost", str(got))
+    got = lost_by({cold: 5, fire: 5}, {}, fire, two, 0)
+    out.that(got == 7, "resist 5 cold and 5 fire, the fire one 3 more: 7 lost", str(got))
+    # A bonus with a type of its own is a part of the very same amount.
+    got = lost_by({None: 5}, {}, None, [(10, plain)], 10)
+    out.that(got == 15, "resist 5 to all, 10 fire riding on a blow of 10: 15 lost", str(got))
+    got = lost_by({cold: 5, fire: 5}, {}, None, [(10, cold)], 10)
+    out.that(got == 10, "resist 5 cold and 5 fire, fire riding on cold: 10 lost", str(got))
+    got = lost_by({cold: 10}, {fire: 5}, None, [(3, cold)], 10)
+    out.that(got == 15, "resist 10 cold, vulnerable 5 fire, fire riding on cold: 15 lost",
+             str(got))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -251136,6 +251232,11 @@ DRIVERS = {
     "own_extra_monsters": (
         extra_damage_of_items_and_monsters_is_on_the_blow,
         "and so is an item's or a monster's (#2702)",
+    ),
+    "resisted_by_the_part": (
+        each_part_of_a_hit_meets_its_own_resistance,
+        "each part of a hit meets the resistance to its own type, and resist all counts "
+        "once for the hit (#2707)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
