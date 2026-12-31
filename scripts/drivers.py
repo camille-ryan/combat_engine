@@ -9534,7 +9534,9 @@ def a_shot_that_spreads_sees_who_stands_there(out: Result) -> None:
         T.clear()
         D.forget()
         board = World(Grid(24, 14), Rng(3), Bus())
-        return board, chargen.spawn(board, chargen.Character(cls, 10, list(refs)), at)
+        # A named feat, or the deal may bring one that trades the power away. #2719.
+        return board, chargen.spawn(
+            board, chargen.Character(cls, 10, list(refs), feats=["f166"]), at)
 
     def takes(cls: str, ref: str, side: Team = Team.ENEMY) -> list[float]:
         """What it takes off somebody 1, 2, 3, 4 and 5 squares from the target."""
@@ -192986,7 +192988,8 @@ def the_ai_leaves_a_shape_that_stops_it_acting(out: Result) -> None:
 
     def shaped() -> tuple[Any, Any, int]:
         w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
-        hero = chargen.spawn(w, chargen.Character("fighter", 10, []), (5, 6))
+        # A named feat: the deal may bring one with a free action, which the shape allows.
+        hero = chargen.spawn(w, chargen.Character("fighter", 10, feats=["f166"]), (5, 6))
         w.need(hero, Powers).known.append(ref)
         loader.spawn(w, "m1007", (6, 6), team=Team.ENEMY)
         D.forget()
