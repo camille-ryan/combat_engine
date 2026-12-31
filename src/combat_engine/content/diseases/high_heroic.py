@@ -165,22 +165,17 @@ def x5_22(c: Cast) -> None:
     damage": a sword finishing somebody who merely *has* the disease leaves
     them dying as usual.
 
-    The discriminator is `DamageApplied.detail` -- *"what dealt it, a power
-    ref where one did"* -- and **not** `ev.power`, which does not exist on
-    this event. A first draft read `ev.power` through `getattr` with a
-    default, so the gate was permanently true and the clause could never
-    have fired: `engine/CLAUDE.md`'s "read the event before reading a field
-    off it, a `getattr` with a default hides the mistake", exactly.
+    A burn's damage carries `str(effect)` in `DamageApplied.detail`, never the ref of the row
+    that laid it. #2689.
     """
     me = c.me
     lost_surges(c, 1)
 
     def dies_from_the_burn(ev: DamageApplied) -> None:
         """The burn, and only the burn, kills outright."""
-        if ev.target != me or ev.detail != c.ref:
-            return
-        if DamageType.NECROTIC not in (getattr(ev, "dtypes", None) or
-                                       (getattr(ev, "dtype", None),)):
+        if ev.target != me or not any(
+                ev.detail == str(e) and getattr(e, "by", "") == c.ref
+                for e in c.world.effects.of(me) if e.ongoing):
             return
         from combat_engine.engine.components import Health
 

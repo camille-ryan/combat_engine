@@ -104,6 +104,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.basic import MELEE as BASIC_MELEE
 from combat_engine.engine.durations import keywords_of
+from combat_engine.engine.events import AttackRolled
 from combat_engine.engine.grid import distance as square_distance
 from combat_engine.engine.grid import neighbours
 from combat_engine.engine.query import (
@@ -114,7 +115,7 @@ from combat_engine.engine.query import (
     team,
     types_in,
 )
-from combat_engine.engine.triggers import under_my
+from combat_engine.engine.triggers import under_my, would_land
 
 #: A racial power or trait the benefit names in prose rather than by ref.
 RACIAL = ("c.on_racial_power()",)
@@ -2111,8 +2112,9 @@ _granted("f1765", "f1765b", swap=Swap(6, utility=True))
 @power("f1765b", level=1, cls="", usage=ENCOUNTER, action=INTERRUPT,
        reach=Ranged(5), target=ONE_ALLY, keywords=DIVINE,
        trigger="an ally in range is hit by an attack",
-       on=Trigger(Hit, lambda w, me, ev: (
-           ev.target != me
+       on=Trigger(AttackRolled, lambda w, me, ev: (
+           would_land(w, me, ev)
+           and ev.target != me
            and team(w, ev.target) == team(w, me)
            and distance_between(w, me, ev.target) <= 5
        ), "an ally in range is hit"))

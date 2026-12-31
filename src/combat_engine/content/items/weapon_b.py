@@ -6563,13 +6563,16 @@ def i1557p1(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    c.penalty("attack", 2, on=foe, until=When.SAVE_ENDS)
+    held = c.penalty("attack", 2, on=foe, until=When.SAVE_ENDS)
+    if held is None:
+        return
 
     def at_end(ev: TurnEnd) -> None:
         if ev.actor == foe and c.adjacent(foe):
             c.dazed(on=foe, until=When.EOTNT)
 
-    c.watch(TurnEnd, at_end, until=When.SAVE_ENDS)
+    watcher = c.watch(TurnEnd, at_end, until=When.ENCOUNTER)
+    held.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 @power(

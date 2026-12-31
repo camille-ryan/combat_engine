@@ -140,9 +140,9 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Defences
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import Bloodied, Event, ForcedMove
-from combat_engine.engine.grid import spread
+from combat_engine.engine.grid import distance, spread
 from combat_engine.engine.movement import stand as get_up
-from combat_engine.engine.query import types_of
+from combat_engine.engine.query import squares, types_of
 from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.zones import Zone
 
@@ -4465,12 +4465,13 @@ def i3484p1(c: Cast) -> None:
        trigger="an enemy hits you",
        on=Trigger(Hit, targets_me, "an enemy hits you"))
 def i550p1(c: Cast) -> None:
-    """The augment moves the neighbours too, and `share=True` is what
-    carries them along."""
-    if c.spend_points(1):
-        c.teleport(5, share=True)
+    beside = [ally for ally in c.allies() if c.adjacent(ally)]
+    along = c.spend_points(1) > 0
+    if not c.teleport(5) or not along:
         return
-    c.teleport(5)
+    for ally in beside:
+        c.teleport(10, who=ally, into=lambda sq: min(
+            distance(sq, mine) for mine in squares(c.world, c.me)) == 1)
 
 
 @power("i962x1", level=10, cls=ITEM, action=ActionType.NONE,

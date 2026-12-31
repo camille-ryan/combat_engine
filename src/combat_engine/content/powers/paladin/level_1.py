@@ -394,6 +394,12 @@ def p1268(c: Cast) -> None:
         c.half_damage("3d8", c.cha_mod)
 
     victim, die = c.target, "1d8" if hit else "1d4"
+    if victim is None:
+        return
+    # On the target, which is who saves against it.
+    held = c.effect(c.ref, until=When.SAVE_ENDS, on=victim)
+    if held is None:
+        return
     struck: dict[int, int] = {}
 
     def recoil(ev: AttackDeclared) -> None:
@@ -402,9 +408,10 @@ def p1268(c: Cast) -> None:
         if struck.get(victim) == c.world.round:
             return  # once per round, and no more
         struck[victim] = c.world.round
-        c.flat(c.world.rng.roll(die).total, on=victim)
+        c.flat(c.world.rng.roll(die).total, on=victim, from_attack=False)
 
-    c.watch(AttackDeclared, recoil, until=When.SAVE_ENDS, label=f"{c.ref} recoil")
+    watcher = c.watch(AttackDeclared, recoil, until=When.ENCOUNTER, label=f"{c.ref} recoil")
+    held.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 @power(

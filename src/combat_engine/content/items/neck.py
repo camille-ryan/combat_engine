@@ -122,6 +122,7 @@ from combat_engine.engine.query import (
     types_in,
     types_of,
 )
+from combat_engine.engine.triggers import would_land
 
 ITEM = "item"
 
@@ -863,7 +864,7 @@ def i492x1(c: Cast) -> None:
 @power("i504p1", level=3, cls=ITEM, usage=DAILY, action=INTERRUPT,
        reach=PERSONAL, target=NO_TARGET,
        trigger="an ally adjacent to you is hit by an attack",
-       on=Trigger(Hit, _adjacent_ally_hit, "an adjacent ally is hit"))
+       on=Trigger(AttackRolled, both(would_land, _adjacent_ally_hit), "an adjacent ally is hit"))
 def i504p1(c: Cast) -> None:
     ally = getattr(c.trigger, "target", None)
     if ally is not None:

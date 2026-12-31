@@ -2385,17 +2385,18 @@ def m3469a3(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    c.ongoing(10, DamageType.FIRE)
+    burn = c.ongoing(10, DamageType.FIRE)
     c.prone()
-    if victim is None:
+    if victim is None or burn is None:
         return
     me = c.me
 
     def tick(ev: DamageApplied) -> None:
-        if ev.target == victim and DamageType.FIRE in ev.types() and ev.detail == c.ref:
+        if ev.target == victim and ev.detail == str(burn):
             c.temp_hp(5, on=me)
 
-    c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    feed = c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    burn.on_end.append(lambda: c.world.effects.end(feed, "the burn ended"))
 
 
 @power(
@@ -2694,17 +2695,18 @@ def m3476a3(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    c.ongoing(10, DamageType.FIRE)
+    burn = c.ongoing(10, DamageType.FIRE)
     c.prone()
-    if victim is None:
+    if victim is None or burn is None:
         return
     me = c.me
 
     def tick(ev: DamageApplied) -> None:
-        if ev.target == victim and DamageType.FIRE in ev.types() and ev.detail == c.ref:
+        if ev.target == victim and ev.detail == str(burn):
             c.temp_hp(5, on=me)
 
-    c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    feed = c.watch(DamageApplied, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} feed")
+    burn.on_end.append(lambda: c.world.effects.end(feed, "the burn ended"))
 
 
 @power(

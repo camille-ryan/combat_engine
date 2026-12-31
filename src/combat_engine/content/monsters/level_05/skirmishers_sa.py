@@ -2583,8 +2583,9 @@ def m5923a3(c: Cast) -> None:
         c.shift(1)
         c.slide(1, on=victim)
 
-    c.watch(Hit, extra, until=When.SAVE_ENDS, on=me, label=f"{c.ref} rattled watch",
-            waits=lambda ev: boosted in c.world.effects.of(victim))
+    watcher = c.watch(Hit, extra, until=When.ENCOUNTER, on=me, label=f"{c.ref} rattled watch",
+                      waits=lambda ev: boosted in c.world.effects.of(victim))
+    boosted.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
 
 
 @power(

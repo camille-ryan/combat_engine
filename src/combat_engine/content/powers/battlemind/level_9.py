@@ -54,8 +54,8 @@ def p11172(c: Cast) -> None:
     records 'has attacked this turn'" while being the record -- and again
     as a flag in `m3084a1`. Four printed rows say this sentence.
 
-    `When.SAVE_ENDS` on the watcher, so it dies with the thing it watches:
-    a save ending the penalty leaves nothing to end twice.
+    One hold carries both penalties, so the target makes one save, and the watcher goes
+    when the hold does. Clocked by a save of its own it sat on the hero, who rolled for it.
 
     **The marker was renamed rather than retired.** It read
     `c.offer_augment()`, which named the aspect half, and that half is
@@ -72,10 +72,8 @@ def p11172(c: Cast) -> None:
     """
     if c.strike():
         c.damage(c.w(2), c.con_mod)
-        held = [
-            c.penalty("attack", c.wis_mod, until=When.SAVE_ENDS),
-            c.penalty("save", c.wis_mod, until=When.SAVE_ENDS),
-        ]
+        held = c.penalty("attack", c.wis_mod, until=When.SAVE_ENDS)
+        c.penalty("save", c.wis_mod, onto=held)
         victim = c.target
 
         def quiet(ev: TurnEnd) -> None:
@@ -84,11 +82,11 @@ def p11172(c: Cast) -> None:
                 return
             if attacked_during_own_turn(c.world, victim):
                 return
-            for effect in held:
-                if effect is not None:
-                    c.end_effect(effect)
+            c.end_effect(held)
 
-        c.watch(TurnEnd, quiet, until=When.SAVE_ENDS)
+        if held is not None:
+            watcher = c.watch(TurnEnd, quiet, until=When.ENCOUNTER)
+            held.on_end.append(lambda: c.world.effects.end(watcher, "the target saved"))
     else:
         c.half_damage(c.w(2), c.con_mod)
     if c.first:
