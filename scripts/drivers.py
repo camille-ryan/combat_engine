@@ -120468,6 +120468,93 @@ def _lend(world: World, me: int, item: str) -> None:
                     replace(chargen.IMPLEMENTS[f"w:{kind}"], item=item)]
 
 
+def a_damage_type_goes_where_a_type_belongs(out: Result) -> None:
+    """Two rows handed over a damage type wrongly, and the fight crashed when they paid:
+    a pair where one type is wanted, and a type where a number is wanted. #2708."""
+    import ast
+    from pathlib import Path
+
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageApplied, DamageRolled
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType as D
+
+    # -- every row, read ---------------------------------------------------
+    #: These take a pair in `dtype=` themselves.
+    pairs_welcome = {"Damage", "bonus"}
+    #: These take a number second, and never a type. `world.damage` does take one.
+    number_second = {"damage", "flat", "half_damage"}
+    wrong: list[str] = []
+    read = 0
+    for file in sorted(Path("src/combat_engine/content").rglob("*.py")):
+        tree = ast.parse(file.read_text())
+        named = {t.id for n in tree.body if isinstance(n, ast.Assign)
+                 and isinstance(n.value, ast.Tuple | ast.List)
+                 for t in n.targets if isinstance(t, ast.Name)}
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call):
+                continue
+            who = call.func
+            name = who.attr if isinstance(who, ast.Attribute) else getattr(who, "id", "")
+            for word in call.keywords:
+                if word.arg != "dtype":
+                    continue
+                read += 1
+                held = word.value
+                may_be = (held.body, held.orelse) if isinstance(held, ast.IfExp) else (held,)
+                if name not in pairs_welcome and any(
+                        isinstance(v, ast.Tuple | ast.List)
+                        or (isinstance(v, ast.Name) and v.id in named) for v in may_be):
+                    wrong.append(f"{file.name}:{call.lineno} {name}")
+            if (isinstance(who, ast.Attribute) and name in number_second
+                    and not ast.unparse(who.value).endswith("world")
+                    and any(ast.unparse(a).startswith("DamageType.") for a in call.args)):
+                wrong.append(f"{file.name}:{call.lineno} {name}")
+    out.that(read > 1000 and not wrong,
+             "**no row gives two types where one is wanted, or a type for a number**",
+             f"{read} read, {wrong[:6]}")
+
+    # -- the two, played ---------------------------------------------------
+    def paid(ref: str, blow: str, resists: tuple[D, ...] = ()) -> list[tuple[int, set[D]]]:
+        world, me, _ = _board(ref, 1)
+        foe = enemies(world, me)[0]
+        world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+        x, y = world.need(me, Position).square
+        place(world, foe, (x + 1, y))
+        c = Cast(world, me, "drivers", target=foe)
+        c.gains_advantage(lambda ctx: True, on=me, until=When.ENCOUNTER)
+        for kind in resists:
+            Cast(world, foe, "drivers").resist(50, kind, on=foe)
+        world.need(me, Powers).known.append(blow)
+        got: list[tuple[int, set[D]]] = []
+        kinds: list[set[D]] = []
+        world.bus.on(DamageRolled, lambda ev: kinds.append(set(ev.dtypes or (ev.dtype,)))
+                     if ev.target == foe and ev.detail == ref else None)
+        world.bus.on(DamageApplied, lambda ev: got.append((ev.amount, kinds[-1]))
+                     if ev.target == foe and ev.detail == ref else None)
+        world.turn = me
+        world.rng.loaded = 15
+        at = world.need(foe, Position).square if blow == "p1166" else None
+        use(world, me, blow, targets=None if at else [foe], origin=at, spend=False)
+        return got
+
+    got = paid("m3558a3", "m3558a0")
+    out.that(len(got) == 1 and 1 <= got[0][0] <= 8 and got[0][1] == {D.FIRE, D.NECROTIC},
+             "**m3558a3's extra 1d8 is fire and necrotic at once**", str(got))
+    one, both = (paid("m3558a3", "m3558a0", (D.FIRE,)),
+                 paid("m3558a3", "m3558a0", (D.FIRE, D.NECROTIC)))
+    out.that(sum(a for a, _ in one) > 0 and sum(a for a, _ in both) == 0,
+             "**so resisting fire alone doesn't stop it, and resisting both does**",
+             f"{one}, {both}")
+    got = paid("i1832x1", "p1166")
+    out.that(len(got) == 1 and 1 <= got[0][0] <= 6 and got[0][1] == {D.FIRE},
+             "**i1832x1 adds 1d6 fire to whoever stands on the middle square**", str(got))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -245030,6 +245117,8 @@ DRIVERS = {
                    "a question says whether a yes would turn the hit into a miss (#2447)"),
     "watch_waits": (a_watch_that_acts_waits_for_the_hit,
                     "a step or an attack a row lays by hand comes after the hit (#2456)"),
+    "type_in_its_place": (a_damage_type_goes_where_a_type_belongs,
+                          "a damage type is handed over as one type, or as several (#2708)"),
     "range_printed": (only_a_printed_range_draws_a_free_attack,
                       "only a card that prints a range draws a free attack (#2457)"),
     "curse_nearest": (
