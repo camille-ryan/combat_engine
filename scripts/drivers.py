@@ -123240,7 +123240,7 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
 def no_damage_no_extra_damage(out: Result) -> None:
     """ "An effect that deals no damage cannot deal extra damage." A rogue who only pulled its
     target dealt sneak attack all the same. And what is not dealt is not used up: the next
-    hit that turn has it. Damage over time is damage. #2713.
+    hit that turn has it. Damage over time has no damage roll to add to. #2713.
     """
     from combat_engine import chargen
     from combat_engine.content import dummy
@@ -123294,7 +123294,7 @@ def no_damage_no_extra_damage(out: Result) -> None:
             w.rng.loaded = None
         return paid, hits
 
-    for ref in ("p10094", "p10121"):
+    for ref in ("p10094", "p10121", "p7467", "p1918"):
         paid, hits = play(ref)
         out.that(ref in hits and not paid, f"{ref}: no damage, so no extra damage",
                  f"{hits} {paid}")
@@ -123324,9 +123324,9 @@ def no_damage_no_extra_damage(out: Result) -> None:
     paid, hits = play("mba", "mba")
     out.that(paid.count(more) == 1 and paid.count("typed") == 2,
              "two swings: sneak attack once a turn", f"{hits} {paid}")
-    paid, hits = play("p7467")
-    out.that("p7467" in hits and paid.count(more) == 1, "damage over time can be added to",
-             f"{hits} {paid}")
+    paid, hits = play("p13990")
+    out.that("p13990" in hits and paid.count("typed") == paid.count("dice") == 1,
+             "p13990: a set number, without a die, can be added to", f"{hits} {paid}")
     def price(ref: str, more: int) -> float:
         w, me, foe = board()
         c = Cast(world=w, me=me, ref="typed", target=foe)
@@ -123338,17 +123338,19 @@ def no_damage_no_extra_damage(out: Result) -> None:
     adds = price("m2336a0", 10) - price("m2336a0", 0)
     out.that(9 <= adds <= 10, "m2336a0: and the AI's estimate counts it once", str(adds))
     adds = price("m6493a2", 10) - price("m6493a2", 0)
-    out.that(9 <= adds <= 10, "m6493a2: its estimate has it with damage over time", str(adds))
+    out.that(adds == 0, "m6493a2: and not at all with damage over time", str(adds))
 
-    for ref, says, why in (
-        ("p11635", True, "its damage is in a helper"),
-        ("m5579a1", True, "it is damage over time"),
-        ("p16602", True, "it is damage over time, tied to a condition"),
-        ("p10094", False, "it dazes"),
+    for ref, says, takes, why in (
+        ("p11635", True, True, "its damage is in a helper"),
+        ("p13990", True, True, "it is a set number"),
+        ("m5579a1", True, False, "it is damage over time"),
+        ("p16602", True, False, "it is damage over time, tied to a condition"),
+        ("p10094", False, False, "it dazes"),
     ):
         hit = Hit(attacker=1, target=2, power=ref, critical=False)
-        out.that(deals_damage(ref) == takes_extra(hit) == says,
-                 f"{ref} deals {'' if says else 'no '}damage: {why}")
+        out.that((deals_damage(ref), takes_extra(hit)) == (says, takes),
+                 f"{ref} deals {'' if says else 'no '}damage and can{'' if takes else 'not'} be "
+                 f"added to: {why}")
     out.that(takes_extra(Hit(attacker=1, target=2, power="t:1", critical=False)),
              "a trap's hit, which is no card's, can be added to")
 
