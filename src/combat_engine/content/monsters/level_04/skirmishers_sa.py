@@ -1804,7 +1804,7 @@ def m3558a2(c: Cast) -> None:
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
 )
 def m3558a3(c: Cast) -> None:
-    _typed_advantage_rider(c, "1d8", dtype=(DamageType.FIRE, DamageType.NECROTIC))
+    _typed_advantage_rider(c, "1d8", dtypes=(DamageType.FIRE, DamageType.NECROTIC))
 
 
 # --------------------------------------------------------------------------

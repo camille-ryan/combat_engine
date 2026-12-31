@@ -208,15 +208,17 @@ def _had_advantage(ev: Any) -> bool:
 
 
 def _advantage_rider(
-    c: Cast, dice: str, *, dtype: DamageType = DamageType.UNTYPED
+    c: Cast, dice: str, *, dtype: DamageType = DamageType.UNTYPED,
+    dtypes: tuple[DamageType, ...] = (),
 ) -> None:
-    """Extra damage whenever it lands one with the drop on the target."""
+    """Extra damage whenever it lands one with the drop on the target. `dtypes` is
+    for dice that are several types at once. #2708."""
     me, ref = c.me, c.ref
 
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not _had_advantage(ev):
             return
-        c.damage(dice, dtype=dtype, on=ev.target, detail=ref)
+        c.damage(dice, dtype=dtype, dtypes=dtypes, on=ev.target, detail=ref)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
