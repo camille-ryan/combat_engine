@@ -208675,6 +208675,111 @@ def a_beaten_party_is_whose_the_page_says(out: Result) -> None:
              f"{made.outcome} {made.beaten} {fine.ended}")
 
 
+def whoever_nobody_asks_has_other_spells_each_day(out: Result) -> None:
+    """A mage the computer plays had the same spells ready every day. #2581."""
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.engine import Encounter, Team
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.query import team
+    from combat_engine.story import maker, run
+    from combat_engine.story import module as mod
+
+    FOE = {"count": 2, "name": "zz thug", "role": "brute", "level": 1, "hp": 90,
+           "words": ["humanoid"]}
+
+    def scene(sid: str, kind: str = "roleplay", *on: str, **more: Any) -> dict:
+        return {"id": sid, "kind": kind, "name": sid, "sets": f"Here is {sid}.",
+                "exits": [*on], **more}
+
+    def book(sid: str, *scenes: dict) -> Any:
+        return mod.parse({"id": sid, "party_level": 5, "party_size": 3,
+                          "start": scenes[0]["id"], "scenes": [*scenes]}, Path("<driver>"))
+
+    def mage() -> Any:
+        return maker.interview(_of_kind(maker.take_default, "mage"), cls="wizard", level=5,
+                               seed=3, show=None)
+
+    def begun(m: Any, seed: int = 3) -> Any:
+        """The player's own mage, a friend who is one, and a friend who has died."""
+        c = run.begin(m, seed=seed)
+        c.party.sheets[:] = [mage(), mage(), mage()]
+        c.control[:] = ["human", "ai", "ai"]
+        return c
+
+    def has(c: Any, slot: int) -> list[str]:
+        return [x for x in c.party.sheets[slot].choices if x.startswith("ready:")]
+
+    def slept(what: str, c: Any, was: list[str]) -> None:
+        out.that(has(c, 1) != [] and has(c, 0) == was,
+                 f"**{what}: a friend makes spells ready, and the player's own mage is left "
+                 "for the player**", f"{has(c, 1)} {has(c, 0)}")
+
+    walk = book("probeR", scene("a", "roleplay", "b"), scene("b", "rest", "c", extended=True),
+                scene("c"))
+    c = begun(walk)
+    mine = has(c, 0)
+    out.that(not has(c, 1), "CONTROL: nothing is written before the first night", str(has(c, 1)))
+    run._sleep(c, walk, walk.scenes["a"], run.Step(scene=walk.scenes["a"]), night=False)
+    out.that(not has(c, 1), "five minutes is no night")
+
+    def nights(seed: int) -> list[list[str]]:
+        c, got = begun(walk, seed), []
+        for _ in range(12):
+            run._sleep(c, walk, walk.scenes["a"], run.Step(scene=walk.scenes["a"]), night=True)
+            got.append(has(c, 1))
+        slept("a night at camp", c, mine)
+        return got
+    first = nights(3)
+    out.that(len({tuple(n) for n in first}) > 1, "and not the same ones every night", str(first))
+    out.that(nights(3) == first and nights(4) != first,
+             "a story played again has the same nights, and another story has its own")
+
+    c = begun(walk)
+    gone = c.party.sheets[2]
+    gone.max_hp, gone.hp = 30, -500
+    out.that(gone.down, "CONTROL: that one is dead")
+    run._new_day(c)
+    out.that(bool(has(c, 1)) and not any(x.startswith("ready:") for x in gone.choices),
+             "the dead make nothing ready")
+
+    c = begun(walk)
+    for _ in range(2):
+        run.step(c, walk, record=False)
+    out.that(c.rests == 1, "CONTROL: the scene was a night", str(c.rests))
+    slept("a night the page prints", c, mine)
+
+    c = begun(walk)
+    c.ended = "module"
+    slept("the time between two adventures", run.play_on(c, book("probeS", scene("z"))), mine)
+
+    cell = book("probeT", scene("gate", "roleplay", "yard"),
+                scene("yard", "combat", "cell", foes=[FOE],
+                      beaten={"to": "cell", "nights": 2, "says": "Cold stone."}), scene("cell"))
+    real = Encounter.start
+
+    def start(self: Any, *a: Any, **k: Any) -> Any:
+        world, done = self.world, []
+
+        def felled(ev: TurnStart) -> None:
+            if team(world, ev.actor) is Team.ENEMY and not done:
+                done.append(1)
+                for eid, _ in world.each(Health):
+                    if team(world, eid) is Team.PC:
+                        world.need(eid, Health).hp = -1
+        world.bus.on(TurnStart, felled)
+        return real(self, *a, **k)
+    c = begun(cell)
+    with patch.object(Encounter, "start", start):
+        for _ in range(2):
+            run.step(c, cell, record=False)
+    out.that(c.scene == "cell" and c.rests == 2, "CONTROL: they were beaten, and woke there",
+             f"{c.scene} {c.rests} {c.ended}")
+    slept("waking after a lost fight", c, mine)
+
+
 def a_fight_in_town_can_be_gone_round(out: Result) -> None:
     """`step(near=)`: go in, creep past or turn back, and what each pays. #1795."""
     from pathlib import Path
@@ -252859,6 +252964,10 @@ DRIVERS = {
     "beaten_party": (
         a_beaten_party_is_whose_the_page_says,
         "a party beaten to the last wakes where the page says, or its story ends (#2394)",
+    ),
+    "new_day": (
+        whoever_nobody_asks_has_other_spells_each_day,
+        "whoever nobody asks makes other spells ready each night (#2581)",
     ),
     "town_near": (
         a_fight_in_town_can_be_gone_round,
