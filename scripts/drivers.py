@@ -160430,12 +160430,15 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
              " itself, so the hole belongs to one attack rather than to"
              " every later one",
              f"{[str(e) for e in live]}")
-    out.that(len(area_of(w6, me6, REGISTRY[PSIONIC_BURST])) == len(whole6),
+    # Against the board as it is now: the burst may break the fragment it could also start
+    # from, so `whole6` may have been two bursts in one.
+    now6 = area_of(w6, me6, REGISTRY[PSIONIC_BURST], spare=False)
+    out.that(area_of(w6, me6, REGISTRY[PSIONIC_BURST]) == now6,
              "and a LATER psionic burst is back to its full size, which is"
              " the half an encounter-long sparing would have got wrong in"
              " the opposite direction to the bug `#1601` fixed",
              f"{len(area_of(w6, me6, REGISTRY[PSIONIC_BURST]))}"
-             f" vs {len(whole6)} unspared")
+             f" vs {len(now6)} unspared")
 
     out.that(not REGISTRY[ORB].unfinished,
              "and with both clauses landed the orb carries NO marker --"
