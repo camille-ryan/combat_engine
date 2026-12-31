@@ -476,7 +476,10 @@ def _secondary(c: Cast, printed: int, vs: Any, victim: int) -> bool:
 
     The printed total is taken back to a bonus the same way the header's
     `Attack(printed=)` is -- `scaling.trim` is the one place that knows how.
+
+    If somebody else took the first blow, this one is at them. #2701.
     """
+    victim = c._who(victim) or victim
     return bool(c.attack(c.world.scaling.trim(printed, c.level), vs, on=victim))
 
 

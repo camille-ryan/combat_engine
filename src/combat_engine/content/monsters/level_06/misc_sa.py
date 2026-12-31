@@ -579,7 +579,7 @@ def m6279a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(on=victim):
-            c.use_power("m6279a2", on=victim)
+            c.use_power("m6279a2", on=c.target or victim)
     if c.first and len(c.targets) == 1 and victim is not None and c.strike(on=victim):
         c.hit(on=victim)
         if c.bloodied(on=victim):

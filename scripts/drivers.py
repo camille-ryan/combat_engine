@@ -80572,6 +80572,8 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
             it=it, at=world.need(me, Position).square, log=log,
             said=[e.text for e in log if isinstance(e, Note) and " is lost: " in e.text],
             used=[e.power for e in log if isinstance(e, PowerUsed)],
+            laid={who: sum(isinstance(e, EffectApplied) and e.source == it and e.target == who
+                           for e in log) for who in (me, pal)},
             rolled=sum(isinstance(e, AttackRolled) and e.attacker == it for e in log),
             hits=sum(bool(r.hit) for e in log if isinstance(e, PowerResolved) and e.actor == it
                      for r in e.rolls),
@@ -80621,6 +80623,18 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
     it = played(mba, theirs=("p10777",))
     out.that("p10777" in it.used and it.lost[it.me] == 0 and it.lost[it.pal] > 0,
              "**a card that takes the blow for a friend is still hit by it**", str(it.lost))
+    # And all that comes with it, though a row may have kept its first target's name. #2701.
+    for ref, more in (("m1179a1", 0), ("m5578a2", 0), ("m1003a3", 1), ("m1077a1", 1),
+                      ("m337a0", 1), ("m2355a0", 1), ("m5525a2", 2), ("m1506a2", 1),
+                      ("m115836a0", 1)):
+        it = played(ref, theirs=("p10777",), die=19)
+        out.that("p10777" in it.used and it.lost[it.me] == 0 and it.lost[it.pal] > 0
+                 and it.laid[it.me] == 0 and it.laid[it.pal] >= more,
+                 f"**{ref}: a friend takes the blow, and all that comes with it**",
+                 f"{it.used} {it.lost} {it.laid}")
+    it = played("m2326a0", theirs=("p10777",), die=19)
+    out.that(it.lost[it.pal] > 0 and it.lost[it.me] > 0,
+             "**but a second swing is at its own target again**", str(it.lost))
     it = played(mba, mine=("i788p1",), by_hand=True, foe_at=(8, 6))
     out.that("i788p1" in it.used and it.lost[it.me] == 0 and it.settled == ["Hit"],
              "**a blow that was out of reach from the start is not asked about**",

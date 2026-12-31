@@ -7556,6 +7556,7 @@ def use(
         if deferred_here:
             cast.deferring = False
             cast._spared.clear()
+            cast._moved.clear()
             owed, cast._deferred = list(cast._deferred), []
             for pay in owed:
                 pay()
@@ -7602,6 +7603,7 @@ def use(
             cast.result = None
             del cast.swings[:]
             cast._spared.clear()
+            cast._moved.clear()
             try:
                 p.body_of(branch)(cast)
             except OutOfReach:

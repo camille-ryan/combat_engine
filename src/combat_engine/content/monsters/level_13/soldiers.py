@@ -849,6 +849,7 @@ def m337a0(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike():
         return
+    victim = c.target or victim        # whoever was struck: a friend may have taken it. #2701
     c.hit()
     if c.attack(c.world.scaling.trim(18, c.level), FORT, on=victim):
         _burn_and_hold(

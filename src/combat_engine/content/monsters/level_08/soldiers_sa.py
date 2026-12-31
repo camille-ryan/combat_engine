@@ -250,7 +250,8 @@ def _katar_and_coil(
         extra = crit_total - 9
         if extra > 0:
             c.flat(extra, dtype=crit_dtype)
-    if c.strike(on=victim):
+    # At whoever took the first. #2701.
+    if c.strike(on=c._who(victim) or victim):
         c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, on=victim)
 
 
@@ -512,7 +513,7 @@ def m115836a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None:
-            c.use_power("m115836a1", on=victim, spend=False)
+            c.use_power("m115836a1", on=c.target or victim, spend=False)
 
 
 @power(

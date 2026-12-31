@@ -566,6 +566,9 @@ class Cast:
     _gone: set[int] = field(default_factory=set, repr=False)
     #: Whose attack was lost, while the body runs on: nothing it does reaches them.
     _spared: set[int] = field(default_factory=set, repr=False)
+    #: Whom a blow was moved from, and to whom: a row that kept its target's name before
+    #: the swing means whoever was struck. #2701.
+    _moved: dict[int, int] = field(default_factory=dict, repr=False)
     #: The squares the use covered when it was made.
     _area: frozenset[Square] = field(default=frozenset(), repr=False)
     #: Where the leg under way may stop, for `in_passing`. None is no limit. #2501.
@@ -1000,6 +1003,7 @@ class Cast:
 
     def _who(self, on: int | None) -> int | None:
         who = self.target if on is None else on
+        who = who if who is None else self._moved.get(who, who)
         return None if who in self._spared else who
 
     def allies(self) -> list[int]:
@@ -7152,8 +7156,11 @@ class Cast:
         # and the `Hit` already name the new target; without this the body's
         # `c.hit()` still paid out against the old one, so one creature got
         # hit and a different one took the damage.
-        if on is None and self.result.target and self.result.target != who:
-            self.target = self.result.target
+        self._moved.pop(who, None)
+        if self.result.target and self.result.target != who:
+            self._moved[who] = self.result.target
+            if on is None or on == self.target:
+                self.target = self.result.target
         # Recorded here because this is the single funnel every attack roll
         # passes through, which is exactly why sampling `result` afterwards
         # could not see the first of two. #810.
@@ -7628,7 +7635,7 @@ class Cast:
             frozen = (self.target, self.result, self.index)
 
             def pay(_args: tuple[Any, ...] = (dice, bonus, dtype,
-                                              tuple(dtypes), on, detail, hit),
+                                              tuple(dtypes), on and who, detail, hit),
                     _at: tuple[Any, ...] = frozen) -> None:
                 self.target, self.result, self.index = _at
                 _dice, _bonus, _dtype, _dtypes, _on, _detail, _hit = _args
@@ -7802,7 +7809,7 @@ class Cast:
             frozen = (self.target, self.result, self.index)
 
             def pay(_args: tuple[Any, ...] = (dice, bonus, dtype,
-                                              tuple(dtypes), on),
+                                              tuple(dtypes), on and who),
                     _at: tuple[Any, ...] = frozen) -> None:
                 self.target, self.result, self.index = _at
                 _dice, _bonus, _dtype, _dtypes, _on = _args
