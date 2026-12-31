@@ -1338,6 +1338,87 @@ class Cast:
             until=until, kind="untyped", when=when,
         )
 
+    def stands_as_standard(
+        self, *, on: int | None = None, until: When = When.EONT,
+    ) -> Effect | None:
+        """"The target must take a standard action to stand up." #2737."""
+        return self.bonus("stands_as_standard", 1, on=on, until=until)
+
+    def cannot_escape(
+        self, *, on: int | None = None, until: When = When.SAVE_ENDS,
+    ) -> Effect | None:
+        """"The target cannot use the escape action." It may still be freed. #2737."""
+        return self.bonus("cannot_escape", 1, on=on, until=until)
+
+    def loses_action(self, what: ActionType, *, on: int | None = None) -> Effect | None:
+        """"The target loses its standard action on its next turn." The rest it keeps. #2737."""
+        from .components import Budget
+        from .events import TurnStart
+
+        who = self._who(on)
+        if who is None:
+            return None
+
+        def gone(ev: TurnStart) -> None:
+            budget = self.world.get(who, Budget)
+            if ev.actor != who or ev.ghost or held.ended:
+                return
+            if budget is not None:
+                setattr(budget, what.value, max(0, getattr(budget, what.value) - 1))
+            self.world.effects.end(held, "that turn has come")
+
+        held = self.watch(TurnStart, gone, until=When.ENCOUNTER, on=who, window=Window.BEFORE,
+                          label=f"{self.ref} loses its {what.value} action")
+        return held
+
+    def past_temp_hp(self, *, until: When = When.EOT) -> Effect | None:
+        """"Damage from this attack ignores temporary hit points." This row's own. #2737."""
+        ref = self.ref
+        return self.bonus("past temp hp", 1, on=self.me, until=until, kind=ref,
+                          when=lambda ctx: ctx.get("power") == ref)
+
+    def lose_temp_hp(self, amount: int, *, on: int | None = None) -> int:
+        """Take temporary hit points off somebody, the caster by default. How many went."""
+        from .components import Health
+
+        health = self.world.get(self.me if on is None else on, Health)
+        if health is None:
+            return 0
+        gone = max(0, min(amount, health.temp))
+        health.temp -= gone
+        return gone
+
+    def passes_traps(self, *, until: When = When.EOT) -> Effect | None:
+        """"This movement does not trigger any traps of which it is aware." End it after
+        the move. A creature is taken to know the traps where it lives. #2737."""
+        from .traps import PASSES_TRAPS
+
+        return self.bonus(PASSES_TRAPS, 1, on=self.me, until=until)
+
+    def unseen_from(self, squares_: int, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """"Enemies 5 or more squares away cannot see him." Asked at every look. #2737."""
+        from .query import UNSEEN_FROM_AFAR
+
+        return self.bonus(UNSEEN_FROM_AFAR, squares_, on=self.me, until=until, kind=self.ref,
+                          when=lambda ctx: ctx.get("attacker") in self.enemies())
+
+    def shifts_only_beside(
+        self, *, on: int | None = None, until: When = When.EONT,
+    ) -> Effect | None:
+        """"It cannot shift unless it ends the shift in a square adjacent to" the caster.
+        #2737."""
+        from .components import Movement
+
+        who = self._who(on)
+        moves = self.world.get(who, Movement) if who is not None else None
+        if who is None or moves is None:
+            return None
+        moves.shifts_beside.append(self.me)
+        return self.world.effects.apply(
+            who, self.me, until, label=f"{self.ref} shifts only beside it",
+            on_end=[lambda: moves.shifts_beside.remove(self.me)], by=self.ref,
+        )
+
     def cannot_stand(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
         when: Callable[[dict[str, Any]], bool] | None = None,
@@ -10997,7 +11078,7 @@ class Cast:
         )
 
     def prone(
-        self, *, on: int | None = None, held: When | None = None
+        self, *, on: int | None = None, held: When | None = None, dc: int = 0,
     ) -> Effect | None:
         """Knocked prone. It lasts until the creature stands up, not until a
         turn boundary, so it hangs on the encounter clock.
@@ -11006,8 +11087,16 @@ class Cast:
         second, shorter clock on top of the first: the creature is prone for
         as long as prone normally lasts, and for `held` it may not do the one
         thing that ends it.
+
+        `dc` is "until it succeeds on a DC 20 Strength check to stand up": the check is
+        made as it tries, and failing costs the action. #2737.
         """
         effect = self.condition(Condition.PRONE, until=When.ENCOUNTER, on=on)
+        if dc and effect is not None:
+            hard = self.bonus("stand_dc", dc, on=effect.owner, until=When.ENCOUNTER,
+                              kind="stand dc")
+            if hard is not None:
+                effect.on_end.append(lambda: self.world.effects.end(hard, "it is up"))
         if held is not None:
             self.condition(Condition.PINNED, until=held, on=on)
         return effect
@@ -15402,6 +15491,23 @@ class Cast:
             ev is not None
             and getattr(ev, "actor", None) == self.me
             and not alive(self.world, self.me)
+        )
+
+    def less_healing(
+        self, amount: int, *, on: int | None = None, until: When = When.SAVE_ENDS
+    ) -> Effect | None:
+        """"The target regains 5 fewer hit points than normal from healing effects." #2737."""
+        from .events import Healed
+
+        who = on or self._who(None) or self.me
+
+        def dock(ev: Healed) -> None:
+            if ev.target == who:
+                ev.amount = max(0, ev.amount - amount)
+
+        return self.watch(
+            Healed, dock, until=until, window=Window.BEFORE, on=who,
+            label=f"{self.ref} {amount} less healing",
         )
 
     def half_healing(

@@ -1746,6 +1746,16 @@ def m6094a4(c: Cast) -> None:
 _M6094_DROPS = "it drops below 1 hit point from an attack that does not deal psychic damage"
 
 
+def _felled_by_no_thought(world: World, me: int, ev: Dropped) -> bool:
+    """Was it an attack that dropped me, with no psychic damage in it?"""
+    if ev.actor != me:
+        return False
+    blow = next((b for b in reversed(world.bus.log)
+                 if isinstance(b, DamageApplied) and b.target == me), None)
+    return (blow is not None and getattr(blow, "by_attack", False)
+            and DamageType.PSYCHIC not in (blow.dtype, *getattr(blow, "dtypes", ())))
+
+
 @power(
     "m6094a5",
     level=9,
@@ -1754,28 +1764,10 @@ _M6094_DROPS = "it drops below 1 hit point from an attack that does not deal psy
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M6094_DROPS,
-    on=Trigger(Dropped, about_me, _M6094_DROPS),
-    dropped=("Dropped.dtypes",),
+    on=Trigger(Dropped, _felled_by_no_thought, _M6094_DROPS),
 )
 def m6094a5(c: Cast) -> None:
-    """A second creature steps out of the first's space when it falls.
-
-    **The marker said there was no ref to summon with. The spec gives
-    one.** `Cast.summon(ref=)` named the parameter `c.summon` already
-    takes positionally, so it resolved as well -- two reasons the marker
-    could never have gone green. `m6092` is declared and
-    `level_09/soldiers_sa.py` already summons it.
-
-    What is still dropped is the printed "from an attack that does not
-    deal psychic damage". `Dropped` carries the source and the row that
-    did it and not the damage type, so the gate wants the two-watch shape
-    -- remember on `DamageApplied`, act on `Dropped` -- and the window is
-    this row's own trigger, which fires from inside the drop. Written
-    bare rather than approximated: the creature appears whatever felled
-    it, which is the printed effect for every blow but one kind.
-    """
-    me = c.me
-    here = c.world.get(me, Position)
+    here = c.world.get(c.me, Position)
     c.summon("m6092", at=here.square if here is not None else None)
 
 

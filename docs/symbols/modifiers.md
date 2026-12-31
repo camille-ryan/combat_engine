@@ -182,6 +182,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - Bar a creature from attacking -- everything, or one creature.
 - `c.cannot_be_flanked(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "Enemies can't gain combat advantage by flanking it."
+- `c.cannot_escape(self, *, on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
+  - "The target cannot use the escape action." It may still be freed. #2737.
 - `c.cannot_flank(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
   - "The target cannot flank with its allies."
 - `c.cannot_mark(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, when: 'Callable[[dict[str, Any]], bool] | None' = None, onto: 'Effect | None' = None) -> 'Effect | None'`
@@ -214,6 +216,12 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - Lay a printed weapon property on that creature's weapons. Returns how many.
 - `c.ignore_requirement(self, ref: 'str', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[Any, int], bool] | None' = None) -> 'Effect | None'`
   - One named row's printed Requirement is met, while `when` holds.
+- `c.less_healing(self, amount: 'int', *, on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
+  - "The target regains 5 fewer hit points than normal from healing effects." #2737.
+- `c.lose_temp_hp(self, amount: 'int', *, on: 'int | None' = None) -> 'int'`
+  - Take temporary hit points off somebody, the caster by default. How many went.
+- `c.loses_action(self, what: 'ActionType', *, on: 'int | None' = None) -> 'Effect | None'`
+  - "The target loses its standard action on its next turn." The rest it keeps. #2737.
 - `c.loses_property(self, prop: 'str', *, group: 'str' = '', ref: 'str' = '', every: 'bool' = False, held: 'bool' = False, mine_only: 'bool' = False, on: 'int | None' = None) -> 'int'`
   - Take a weapon property back off. Returns how many weapons changed.
 - `c.no_action_points(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
@@ -244,14 +252,24 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - "The target cannot gain temporary hit points."
 - `c.only_action(self, *words: 'str', on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "You can take actions only to <these things>" -- a whitelist.
+- `c.passes_traps(self, *, until: 'When' = <When.EOT: 'end of this turn'>) -> 'Effect | None'`
+  - "This movement does not trigger any traps of which it is aware." End it after
+- `c.past_temp_hp(self, *, until: 'When' = <When.EOT: 'end of this turn'>) -> 'Effect | None'`
+  - "Damage from this attack ignores temporary hit points." This row's own. #2737.
 - `c.refuses_forced_attack(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - "You cannot be forced to attack an ally under any circumstances."
 - `c.shares_feat_bonus(self, *refs: 'str', on: 'int | None' = None) -> 'None'`
   - Select arena weapons: a feat bonus for one reaches the others.
+- `c.shifts_only_beside(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
+  - "It cannot shift unless it ends the shift in a square adjacent to" the caster.
 - `c.split_weapon(self, ref: 'str' = '', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - *"Split the weapon into two identical weapons, one in your
+- `c.stands_as_standard(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
+  - "The target must take a standard action to stand up." #2737.
 - `c.stops_moving(self, *, on: 'int | None' = None) -> 'bool'`
   - "The target stops moving", in the middle of its move. #2630.
+- `c.unseen_from(self, squares_: 'int', *, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - "Enemies 5 or more squares away cannot see him." Asked at every look. #2737.
 - `c.untargetable(self, *, keyword: 'Keyword', on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
   - *"The enemy cannot ... be the target of teleportation powers
 - `c.waive(self, condition: 'Condition', *what: 'str', on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`

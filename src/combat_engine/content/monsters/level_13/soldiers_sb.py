@@ -2315,33 +2315,22 @@ def m4463a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=18),
     damage=Damage("2d8", 5),
-    dropped=("c.restrict_shift()",),
 )
 def m4463a1(c: Cast) -> None:
-    """A mark that lasts until the target gets away from it.
-
-    The duration is not one `When` can say -- "until it ends its turn in a
-    square that is not adjacent" -- so the mark is laid for the encounter
-    and a `TurnEnd` watch takes it off at exactly the printed moment.
-
-    Dropped: nothing restricts *where* a shift may end. `c.cannot_shift`
-    forbids the step outright, which is a different and harsher sentence,
-    and would keep the target beside the m4463 rather than letting it leave
-    the only way the card allows.
-    """
+    """A mark that lasts until the target ends a turn away from it."""
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
-    held = c.mark(until=When.ENCOUNTER, on=victim)
-    if held is None:
-        return
+    held = [c.mark(until=When.ENCOUNTER, on=victim),
+            c.shifts_only_beside(on=victim, until=When.ENCOUNTER)]
 
     def away(ev: TurnEnd) -> None:
-        if ev.ghost or ev.actor != victim:
+        if ev.ghost or ev.actor != victim or c.adjacent(victim):
             return
-        if not c.adjacent(victim):
-            c.world.effects.end(held, "it got clear")
+        for eff in held:
+            if eff is not None and not eff.ended:
+                c.world.effects.end(eff, "it got clear")
 
     c.watch(TurnEnd, away, until=When.ENCOUNTER, on=c.me, label=f"{c.ref} clear")
 

@@ -401,6 +401,8 @@ class Movement:
     opens_doors: bool | None = None
     #: Whoever's allies this creature may not step next to. `c.bar_beside`. #2388.
     kept_off: list[int] = field(default_factory=list)
+    #: "It cannot shift unless it ends the shift adjacent to" these. #2737.
+    shifts_beside: list[int] = field(default_factory=list)
     #: **True while this creature is in the middle of a charge.** A charge is
     #: a walk and then a swing, and three rows ask about the creature *doing*
     #: it rather than about the attack: "while charging, it gains +4 to all

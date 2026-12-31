@@ -2624,7 +2624,8 @@ def deal_damage(
         ignored = 0
         # The whole damage context, with `dtype` as a **string**: the gates on
         # `c.resist(when=)` were written against that.
-        resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types}
+        resist_ctx = {**dmg_ctx, "dtype": dtype.value, "dtypes": types,
+                      "by_attack": by_attack or result is not None}
         for part_types, value in parts:
             floor = 0
             if all(t in defences.immune for t in part_types):
@@ -2746,7 +2747,9 @@ def deal_damage(
             _destroy_conjuration(world, target, _conj, source)
         return 0
 
-    absorbed = min(health.temp, amount)
+    # "Damage from this attack ignores temporary hit points." #2737.
+    absorbed = (0 if health.temp and _mods(world, source, "past temp hp", dmg_ctx)
+                else min(health.temp, amount))
     health.temp -= absorbed
     landed = amount - absorbed
 

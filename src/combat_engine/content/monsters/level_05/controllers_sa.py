@@ -2726,32 +2726,20 @@ def m6344a3(c: Cast) -> None:
         label="one nonminion plant ally or two minion plant allies",
         kinds=frozenset({"plant"}),
     ),
-    dropped=("Target.any_of(count=)", "Target.minion"),
 )
 def m6344a4(c: Cast) -> None:
-    """The type word is common to both printed lines, so `kinds=` refuses
-    nothing the card allows. What is left is not a narrowing, and the general
-    `Target.any_of` from #656 does not reach it either -- so the marker names
-    the two gaps instead of a symbol that now exists:
-
-    * **`Target.any_of(count=)`.** The two printed lines differ in *how
-      many* -- one nonminion or **two** minions. An `any_of` entry is a
-      whole `Target` and so does carry a `count`, but `candidates` caps the
-      pool with the **outer** count and nothing reads an alternative's. A
-      disjunction that changes the number of targets is a different
-      mechanism from one that changes the predicate.
-    * **`Target.minion`.** No target field asks it. `c.is_minion` is the
-      reader and it is a `Cast` method, so only a body can ask -- the same
-      shape `query.kinds_of` had before #477 lifted it off `Cast` for
-      exactly this reason.
-
-    Both are needed: honouring the count without the minion test would
-    offer two nonminions, and the minion test without the count would offer
-    one minion."""
+    """The one picked says which line it is: a minion brings a second with it."""
     mate = c.target
     if mate is None:
         return
     _let_it_swing(c, mate)
+    if not c.is_minion(on=mate):
+        return
+    other = c.choose([a for a in c.allies() if a not in (mate, c.me) and c.is_minion(on=a)
+                      and c.is_kind("plant", on=a) and c.distance(a) <= 10],
+                     f"{c.ref}: the second minion")
+    if other is not None:
+        _let_it_swing(c, other)
 
 
 @power(

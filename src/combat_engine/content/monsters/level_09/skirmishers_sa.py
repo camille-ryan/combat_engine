@@ -2928,17 +2928,16 @@ def m6073a3(c: Cast) -> None:
     target=EACH_ENEMY,
     attack=Attack(vs=REF, printed=12),
     damage=Damage("3d8", 5, kind=LIMITED, half_on_miss=True),
-    dropped=("actions.stand_up_cost",),
 )
 def m6073a4(c: Cast) -> None:
-    """"Must spend a standard action to stand up (save ends)" raises the
-    price of standing rather than forbidding it; nothing reads a surcharge
-    on the stand action, only whether it is allowed at all."""
+    """The fall is the Effect, so it comes on a miss too. The dearer standing up is the
+    Hit's."""
     if c.strike():
         c.hit()
-        c.prone()
+        c.stands_as_standard(until=When.SAVE_ENDS)
     else:
         c.hit(half=True)
+    c.prone()
 
 
 @power(

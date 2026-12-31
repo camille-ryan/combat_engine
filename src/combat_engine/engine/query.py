@@ -4950,6 +4950,10 @@ def blinded(world: World, eid: int) -> bool:
     return any(rules(c).blind for c in active(world, eid))
 
 
+#: "Enemies 5 or more squares away cannot see him." See `Cast.unseen_from`. #2737.
+UNSEEN_FROM_AFAR = "unseen from afar"
+
+
 def unseen_by(world: World, watcher: int, who: int) -> bool:
     """Is `who` invisible to `watcher`?
 
@@ -4971,9 +4975,11 @@ def unseen_by(world: World, watcher: int, who: int) -> bool:
         return True
     if revealed(world, who):
         return False
-    return world.relations.holds(Relation.HIDDEN_FROM, who, watcher) and not sees_through(
-        world, watcher, who
-    )
+    hidden = world.relations.holds(Relation.HIDDEN_FROM, who, watcher)
+    if not hidden and (veil := world.get(who, Mods)) is not None and veil.items:
+        far = veil.total(UNSEEN_FROM_AFAR, {"attacker": watcher})
+        hidden = far > 0 and distance_between(world, watcher, who) >= far
+    return hidden and not sees_through(world, watcher, who)
 
 
 def revealed(world: World, who: int) -> bool:

@@ -314,13 +314,11 @@ def m1120a2(c: Cast) -> None:
     keywords=[Keyword.FEAR, Keyword.PSYCHIC],
     attack=Attack(vs=WILL, printed=11),
     damage=Damage("1d6", 4, dtype=DamageType.PSYCHIC, kind=LIMITED),
-    dropped=("c.deny_action()",),
 )
 def m1120a3(c: Cast) -> None:
-    """Losing a standard action on its next turn has no verb; the damage
-    and the Will penalty are written."""
     if c.strike():
         c.hit()
+        c.loses_action(STANDARD)
         c.penalty(WILL, 2, until=When.SAVE_ENDS)
 
 

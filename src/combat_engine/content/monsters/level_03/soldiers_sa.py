@@ -126,12 +126,15 @@ from combat_engine.engine.events import (
     Miss,
     MoveStart,
     PowerUsed,
+    RoundStart,
     TurnStart,
     ZoneExited,
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
+    attacked_since,
     distance_between,
+    enemies,
     has_combat_advantage,
     team,
 )
@@ -4166,22 +4169,27 @@ def m886a1(c: Cast) -> None:
         c.hit(on=killer)
 
 
+def _m886_swung_at(world: World, me: int) -> list[int]:
+    """The enemies it has attacked this round."""
+    began = max((ev.seq for ev in world.bus.log if isinstance(ev, RoundStart)), default=0)
+    return [e for e in enemies(world, me) if attacked_since(world, e, me, since=began)]
+
+
 @power(
     "m886a2",
     level=3,
     usage=AT_WILL,
     action=MINOR,
-    reach=Melee(1),
-    target=ONE_CREATURE,
-    dropped=("c.attacked_this_round()",),
+    reach=PERSONAL,
+    target=NO_TARGET,
+    requires=lambda world, me: bool(_m886_swung_at(world, me)),
+    requires_text="it must have attacked an enemy this round",
 )
 def m886a2(c: Cast) -> None:
-    """"An enemy it has attacked **this round**" is the dropped half: nothing
-    keeps a record of who a creature swung at, so the narrowing cannot be
-    asked and any enemy in reach can be marked. `c.hit_this_turn()` is the
-    nearest filed gap and is a different question twice over -- hit rather
-    than attacked, turn rather than round."""
-    c.mark(until=When.EONT)
+    """No reach is printed: anybody it has swung at since the round began, hit or not."""
+    victim = c.choose(_m886_swung_at(c.world, c.me), f"{c.ref}: who is marked")
+    if victim is not None:
+        c.mark(on=victim, until=When.EONT)
 
 
 @power(

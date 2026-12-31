@@ -786,7 +786,8 @@ class World:
                 if want and want not in kinds_of(self, for_):
                     continue
             out |= zone.squares
-        return frozenset(out | self._beside_whom(for_))
+        out |= self._beside_whom(for_)
+        return frozenset(out | self._not_beside(for_) if kind == "shift" else out)
 
     def _beside_whom(self, for_: int) -> frozenset[Any]:
         """The squares `c.bar_beside` shuts, where those allies stand now. What it already
@@ -802,6 +803,20 @@ class World:
             for ally in allies(self, whose):
                 out |= self.grid.around(squares(self, ally), 1)
         return frozenset(out - squares(self, for_))
+
+    def _not_beside(self, for_: int) -> frozenset[Any]:
+        """Where `c.shifts_only_beside` won't let it shift: all but next to its captor."""
+        from .components import Movement
+        from .query import squares
+
+        moves = self.get(for_, Movement)
+        out: set[Any] = set()
+        for whose in moves.shifts_beside if moves is not None else ():
+            beside = self.grid.around(squares(self, whose), 1)
+            if beside:
+                out |= {(x, y) for x in range(self.grid.width)
+                        for y in range(self.grid.height)} - beside
+        return frozenset(out)
 
     def _taxes_toward(self, for_: int) -> list[tuple[int, int]]:
         """Anchors this creature pays extra to approach, and by how much.

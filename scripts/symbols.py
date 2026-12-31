@@ -720,7 +720,9 @@ CATEGORIES: dict[str, dict] = {
                 # clock: `when=` is asked when the creature tries to stand,
                 # so the answer reads where it is then. Read by
                 # `actions._recovery`, the one place standing is offered.
-                "cannot_stand",
+                "cannot_stand", "stands_as_standard", "cannot_escape", "loses_action",
+                "past_temp_hp", "lose_temp_hp", "passes_traps", "unseen_from",
+                "shifts_only_beside", "less_healing",
                 # Beside `cannot_be_flanked` and not folded into it:
                 # that one is about being flanked and this is about
                 # flanking, which are different creatures' clauses
@@ -1254,6 +1256,9 @@ CTX_KEYS: dict[str, str] = {
     "as_": "the action it is being taken as.",
     "attacker": "who is swinging. `target` is who it lands on.",
     "branch": "which half of a melee-or-ranged row is in use.",
+    "by_attack": (
+        "did an attack deal it, as against a burn or a zone. A resistance's gate only."
+    ),
     "charge": "is this use a charge.",
     "conditions": "the conditions in play for this read.",
     "crit": "was it a critical hit.",
@@ -1541,6 +1546,7 @@ CTX_KEYS: dict[str, str] = {
         "in every replay envelope. #671."
     ),
     "why": "the reason recorded for this.",
+    "walked": "who just moved, when a hidden creature is looked at again. #2671.",
 }
 
 #: Gates reading a key that is not in `CTX_KEYS`, named with the issue that

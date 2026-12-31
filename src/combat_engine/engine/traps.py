@@ -421,6 +421,10 @@ def plate(world: World, eid: int) -> frozenset[Square]:
         and world.grid.line_of_effect(at.square, s))
 
 
+#: "This movement does not trigger any traps." See `Cast.passes_traps`. #2737.
+PASSES_TRAPS = "passes traps"
+
+
 def sets_off(world: World, eid: int, who: int) -> bool:
     """Would this creature set it off by being on its plate? #2075."""
     from .query import alive
@@ -432,6 +436,9 @@ def sets_off(world: World, eid: int, who: int) -> bool:
     # Whoever flies or jumps over a plate doesn't step on it. #2555.
     going = world.get(who, Movement)
     if going is not None and going.passing and trap.wakes <= 0:
+        return False
+    steps = world.get(who, Mods)
+    if steps is not None and steps.items and steps.total(PASSES_TRAPS, {}) > 0:
         return False
     if trap.woken_by != "heroes" and not trap.spares_foes:
         return True

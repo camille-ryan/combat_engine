@@ -32,6 +32,7 @@ Written by `resolve._arena_alts` off `Gear.arena`, into both the attack context 
 The same datum as `provoked_by` below, reached the same way and deliberately **not** the same key: these are two different contexts. `provoked_by` is on the ctx `resolve.attack` builds for the swing coming *through* the window; this is on the ctx the veto is asked *before* the window stands. Written by `Cast.no_provoke`'s veto off `getattr(ev, "by", "")`, which `dsl.use` sets as a plain attribute after construction -- `OpportunityWindow` has no such field, the way `Hit` has no `among` field.
 
 Added for `arms.i468x1`, *"you do not provoke opportunity attacks for making ranged or area attacks with alchemical items"*: the ctx carried `why`, which is the same fact as prose (`"i1564p1 is a ranged power"`), and reading a ref back out of a sentence is the fragile shape this file exists to prevent. #1233.
+- `ctx['by_attack']` -- did an attack deal it, as against a burn or a zone. A resistance's gate only.
 - `ctx['charge']` -- is this use a charge.
 - `ctx['conditions']` -- the conditions in play for this read.
 - `ctx['crit']` -- was it a critical hit.
@@ -118,6 +119,7 @@ Empty for every caller that does not say, so a gate asking for a purpose is Fals
 
 See `kind` above for why both are carried.
 - `ctx['target']` -- who it lands on. The commonest key in the tree.
+- `ctx['walked']` -- who just moved, when a hidden creature is looked at again. #2671.
 - `ctx['weapon']` -- which weapon this swing went through, by ref, `""` for a swing through none. See `group` above for why both: a card names one weapon as often as a family, the same reason `query.holding` matches a ref and a group.
 
 Written by `resolve.attack` off its own `weapon=` argument, which `Cast.attack` fills from `_swung_weapon` -- and that returns `""` unless the **declared row** carries the weapon keyword, so an implement power stamps nothing. On the damage context too since #1276: `deal_damage` had taken the parameter all along and never put it there. #1276.

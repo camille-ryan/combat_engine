@@ -1157,12 +1157,10 @@ def m4214a1(c: Cast) -> None:
     keywords=[Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=15),
     damage=Damage("2d8", 5, dtype=DamageType.FORCE, kind=LIMITED),
-    dropped=("c.damage(ignore_temp_hp=)",),
 )
 def m4214a2(c: Cast) -> None:
-    """The blow and the prone both play. Nothing lets a row's damage skip
-    past temporary hit points -- `DamageApplied.absorbed` is a fact read
-    afterwards, not a knob set beforehand."""
+    if c.first:
+        c.past_temp_hp()
     if c.strike():
         c.hit()
         c.prone()

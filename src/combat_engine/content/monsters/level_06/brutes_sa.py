@@ -3375,30 +3375,12 @@ def m6343a2(c: Cast) -> None:
     target=Target(
         side="ally", count=1,
         label="minion plant ally",
-        kinds=frozenset({"plant"}),
+        kinds=frozenset({"plant"}), minion=True,
     ),
-    dropped=("Target.minion",),
 )
 def m6343a3(c: Cast) -> None:
-    """The type word is the target line now. "Minion" has no field, so the
-    redirect stays for that half -- and it still asks the kind of the
-    creatures it scans, because `c.allies()` is the raw pool and not the
-    narrowed one."""
     mate = c.target
-    if mate is None or not c.is_minion(on=mate):
-        mate = next(
-            (
-                a
-                for a in c.allies()
-                if c.is_minion(on=a)
-                and c.is_kind("plant", on=a)
-                and distance_between(c.world, c.me, a) <= 2
-            ),
-            None,
-        )
-    if mate is None:
-        return
-    if c.grant_basic(mate) is None:
+    if mate is not None and c.grant_basic(mate) is None:
         c.charge_one(mate)
 
 

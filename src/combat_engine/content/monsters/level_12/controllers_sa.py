@@ -1984,16 +1984,11 @@ def m1599a2(c: Cast) -> None:
     keywords=[Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d6", 5, dtype=DamageType.NECROTIC),
-    dropped=("c.prone(dc=)",),
 )
 def m1910a0(c: Cast) -> None:
-    """The prone plays; what is dropped is the check standing in the way of
-    getting up. `c.prone` lasts until the creature stands and takes a
-    duration, not a difficulty -- standing up is a move action and nothing
-    puts a roll in front of it."""
     if c.strike():
         c.hit()
-        c.prone()
+        c.prone(dc=20)
 
 
 @power(
@@ -6491,42 +6486,19 @@ def m6537a4(c: Cast) -> None:
     target=EACH_ENEMY,
     keywords=[Keyword.COLD, Keyword.FIRE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=13),
-    dropped=("Damage(bonus_if=)",),
+    damage=Damage("2d6", 8, dtype=DamageType.COLD, dtypes=(DamageType.COLD, DamageType.FIRE),
+                  kind=LIMITED, half_on_miss=True),
 )
 def m6537a5(c: Cast) -> None:
-    """Two numbers for one blow -- "+8, or +15 if the target is slowed or
-    immobilized" -- so the whole line stays in the body.
-
-    **Re-pointed.** `Damage` carries the whole type now, which was the old
-    marker, and the types here are right. What a header still cannot hold is
-    a *conditional bonus*: one `Damage` has one `bonus`, and this card prints
-    two for the same blow depending on the target. Until that exists the line
-    cannot move up, and with it in the body the blow is not MM3-convertible
-    and the policy cannot forecast it.
-
-    **Re-spelled from `Damage(bonus= conditional)`, which read as arrived.**
-    That clause is prose inside a parameter list, and `blocked._params_ok`
-    takes the text before the `=` -- so it asked "does `Damage` accept
-    `bonus`", which it does, and `todo.py` called this row finishable. The
-    gap the paragraph above describes is untouched; only the spelling was
-    wrong, and `bonus_if=` is a keyword that can actually arrive. #849.
-
-    The flight is an Effect and happens whatever the attack did, once for the
-    whole use -- `c.first` is where a once-per-power line goes.
-    """
-    victim = c.target
-    if victim is None:
-        return
-    kinds = (DamageType.COLD, DamageType.FIRE)
-    stuck = c.is_(Condition.SLOWED, on=victim) or c.is_(
-        Condition.IMMOBILIZED, on=victim
-    )
-    bonus = 15 if stuck else 8
-    if c.strike(on=victim):
-        c.damage("2d6", bonus, dtypes=kinds, on=victim, detail=c.ref)
-    else:
-        c.half_damage("2d6", bonus, dtypes=kinds, on=victim)
+    """"Or 2d6 + 15 if the target is slowed or immobilized": 7 more. The flight is an
+    Effect, once for the whole use."""
     if c.first:
+        c.bonus("damage", 7, on=c.me, until=When.EOT, kind="untyped", when=lambda ctx: (
+            ctx.get("power") == "m6537a5" and ctx.get("target") is not None
+            and any(c.is_(held, on=ctx["target"])
+                    for held in (Condition.SLOWED, Condition.IMMOBILIZED))))
+    c.hit(half=not c.strike())
+    if c.last:
         c.no_provoke(until=When.EOT, on=c.me)
         c.move(10, at="fly")
 
