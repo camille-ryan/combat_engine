@@ -125667,6 +125667,93 @@ def a_fang_comes_out_again(out: Result) -> None:
              f"{hurt('foe')} {hurt('pal')}")
 
 
+def a_fang_is_weighed(out: Result) -> None:
+    """Ten consumables cost their wearer half a surge's worth of hit points each turn. The AI
+    used one as if it were free: in one long fight 98 hit points went for 32 damage. It counts
+    the price now, before it puts one in and while one is in. #2749.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import threat
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    fangs = ("i2356p1", "i1420p1", "i2561p1", "i2868p1", "i1658p1", "i2563p1", "i2564p1",
+             "i2698p1", "i2562p1", "i2565p1")
+    ring = [(x, y) for x in (4, 5, 6) for y in (4, 5, 6) if (x, y) != (5, 5)]
+
+    def board(ref: str, foes: int, put_in: bool) -> tuple[World, Encounter, int]:
+        threat.clear()
+        w = World(bus=Bus(), grid=Grid(14, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 6, [], race="r7"), (5, 5))
+        for at in ring[:foes]:
+            foe = loader.spawn(w, "m1007", at, team=Team.ENEMY)
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 400
+        w.need(me, Powers).known.append(ref)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        while w.turn != me:
+            fight.advance()
+        if put_in:
+            use(w, me, ref, targets=[me])
+            w.need(me, Health).hp = w.need(me, Health).max_hp
+            fight.advance()
+            while w.turn != me:
+                fight.advance()
+        return w, fight, me
+
+    def plays(w: World, fight: Encounter, me: int) -> list[tuple[str, str]]:
+        """One turn of the AI's: what it does."""
+        ai, did = DoctrinePolicy(), []
+        for _ in range(12):
+            a = ai.act(w, fight, me, legal(w, fight, me))
+            did.append((a.kind, a.ref))
+            if a.kind == "end":
+                break
+            perform(w, fight, me, a)
+        return did
+
+    wrong, put, left = [], [], []
+    for ref in fangs:
+        w, fight, me = board(ref, 1, False)
+        foreseen = threat.bleeds(w, me, ref)
+        did = plays(w, fight, me)
+        if ("power", ref) in did:
+            put.append(ref)
+        w, fight, me = board(ref, 1, True)
+        paid = w.need(me, Health).max_hp - w.need(me, Health).hp
+        if foreseen <= 0 or foreseen != paid:
+            wrong.append((ref, foreseen, paid))
+        if ("drop", ref) not in plays(w, fight, me):
+            left.append(ref)
+    out.that(not wrong, "it foresees what each of the ten takes at the start of a turn",
+             str(wrong[:3]))
+    out.that(not put, "against one foe it puts none of them in", str(put))
+    out.that(not left, "and takes out one that is in", str(left))
+
+    w, fight, me = board("i1658p1", 8, True)
+    ai = DoctrinePolicy()
+    said = {a.kind: ai.score(w, fight, me, a) for a in legal(w, fight, me)
+            if a.kind == "end" or a.ref == "i1658p1"}
+    out.that(said["drop"] < min(0.0, said["end"]),
+             "with eight foes round it, i1658p1 saves more than it costs, and stays in", str(said))
+    w, fight, me = board("i1658p1", 8, False)
+    ai = DoctrinePolicy()
+    said = {a.kind: ai.score(w, fight, me, a) for a in legal(w, fight, me)
+            if a.kind == "end" or a.ref == "i1658p1"}
+    out.that(said["power"] > max(0.0, said["end"]), "and putting it in there beats doing nothing",
+             str(said))
+    out.that(threat.bleeds(w, me, "p11353") == 0, "a power that costs no blood has no such price")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -254749,6 +254836,10 @@ DRIVERS = {
     "fang_out": (
         a_fang_comes_out_again,
         "an item that hurts its wearer each turn can be taken out (#2749)",
+    ),
+    "weighs_a_fang": (
+        a_fang_is_weighed,
+        "the AI counts what an item costs its wearer each turn (#2749)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

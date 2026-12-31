@@ -1367,6 +1367,18 @@ def guarded_inside(world: Any, actor: int, action: Action) -> float:
     return got
 
 
+def bled(world: Any, actor: int, action: Action) -> float:
+    """What a thing that hurts its user each turn costs over the rounds left, in the user's
+    own output: to use it, or to leave it in where `action` would take it out. #2749."""
+    p = get(action.ref) if action.ref else None
+    if (p is None or p.attack is not None or p.triggers or p.target.side != "self"
+            or action.kind not in ("power", "drop")
+            or running(world, actor, action.ref) != (action.kind == "drop")):
+        return 0.0
+    lost = T.bleeds(world, actor, action.ref)
+    return T.risked(world, actor, lost * T.rounds_left(world, actor)) if lost else 0.0
+
+
 def later_blows(world: Any, actor: int, action: Action) -> float:
     """Hit points that a power on its user alone adds to the blows still to come. #1102.
 
@@ -3449,6 +3461,12 @@ def doctrine_features(
     if not blind:
         stance += (later_blows(world, actor, action) + lifted_blows(world, actor, action)
                    + guarded_inside(world, actor, action))
+    if (cost := bled(world, actor, action)):
+        stance = (cost - T.kept_off(world, actor, action.ref) if action.kind == "drop"
+                  else stance - cost)
+        f["is_drop"] = 0.0
+        if stance <= 0:
+            f["is_power"] = 0.0         # The flat would still sell it.
     if stance:
         f["stance_gain"] = stance
     if action.kind == "power" and is_shape(world, actor, action.ref):
