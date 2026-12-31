@@ -10010,13 +10010,15 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
     as anybody's, struck first, and stepped after or not at all. #2502."""
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World
     from combat_engine.engine import actions as A
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Health, Powers
     from combat_engine.engine.movement import place
     from combat_engine.engine.query import has_combat_advantage
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
 
     stab, swing = "p2248", "mba"
 
@@ -10055,6 +10057,21 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
     out.that(then.ref == stab and then.targets == (foe,)
              and has_combat_advantage(w, me, foe, stab, mode="melee"),
              "and strikes from there, with the edge", f"{then}")
+
+    # A thing a power left standing: hit points, a place, and no ability score to swing with.
+    w, enc, me, foe = fight("rogue", stab, (6, 4))
+    thing = Cast(world=w, me=foe, ref="p3041").conjure(
+        at=(4, 5), label="p3041", until=When.ENCOUNTER, sustain=None, hp=40, defences_of=foe)
+    walks = [a for a in A.legal(w, enc, me) if a.kind == "move" and a.available
+             and D._would_flank(w, me, a.dest, foe)]
+    first = pick(w, enc, me)
+    w.need(me, Health).hp = 1
+    T.clear()
+    out.that(any(thing in D.provoked(w, me, a) for a in walks)
+             and first.kind == "shift" and D._would_flank(w, me, first.dest, foe)
+             and D.still_up(w, me, [thing]) == 1.0 > D.still_up(w, me, [foe]),
+             "**a conjured thing beside it drops nobody, and the step is weighed all the same**",
+             f"{len(walks)} walks, {first}")
 
     w, enc, me, foe = fight("rogue", stab, (6, 4))
     w.need(me, Budget).move = 0

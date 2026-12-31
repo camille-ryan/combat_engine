@@ -245,6 +245,7 @@ from combat_engine.engine.components import (
     Position,
     Powers,
     Side,
+    Stats,
     Trap,
 )
 from combat_engine.engine.dsl import (
@@ -1823,6 +1824,8 @@ def still_up(world: Any, actor: int, foes: list[int]) -> float:
     """The chance that none of these swings drops `actor`, each hit an average one."""
     left, stands = T.effective_hp(world, actor), 1.0
     for foe in foes:
+        if world.get(foe, Stats) is None:
+            continue    # A conjured thing gets an opening and has nothing to swing. #2502.
         ref = _basic_of(world, foe)
         lands = T.chance(world, foe, actor, get(ref)) or 0.0
         if lands and T.expected_vs(world, foe, ref, actor) / lands >= left:
