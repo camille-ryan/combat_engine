@@ -1,6 +1,6 @@
 [project]
 name = "combat-engine"
-version = "0.14.0"
+version = "0.15.0"
 description = "A deterministic grid combat engine for a 4e-style tactical ruleset."
 requires-python = ">=3.13"
 dependencies = [
