@@ -338,6 +338,10 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
     if it.slow_escape:
         said.append("Escaping takes a standard action")
     said += _also(it)
+    if it.roughens:
+        said.append("Its area is difficult terrain " + {
+            "wakes": "once it is set off", "turn": "after that, until the end of its next turn",
+            }.get(it.roughens, "after that"))
     if it.spares_foes or it.aims == "enemies":
         said.append("Does not attack your foes")
     return said

@@ -176,7 +176,7 @@ export function creatureCard(a, names = (t) => t) {
   // No initiative bonus. It decides the turn order once, at the start, and
   // after that it answers nothing a player can act on — the order itself is
   // on screen as the strip of tokens along the top.
-  card.appendChild(row("Speed", `${a.speed ?? "?"}`));
+  card.appendChild(row("Speed", [a.speed ?? "?", ...(a.ways || [])].join(", ")));
   card.appendChild(row("Size", a.size || "?"));
   if (a.senses) card.appendChild(row("Senses", a.senses));
   // The scorer's own threat figure. Comparative rather than absolute: it

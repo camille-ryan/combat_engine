@@ -14,6 +14,7 @@ from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
+from combat_engine.content.loader import rank_of
 from combat_engine.engine import (
     Action,
     Budget,
@@ -101,9 +102,6 @@ from .mini import mini
 from .session import Session
 from .wire import Wire, _spec_lines, part_of, printed_rules
 
-RANK = {"minion": "minion", "elite": "elite", "solo": "solo"}
-
-
 
 def _points(n: int) -> str:
     return "point" if n == 1 else "points"
@@ -128,6 +126,22 @@ def _speed(world: Any, eid: int) -> int:
             and not mv.modes.get("swim") and mv.swim_round != world.round):
         return mv.speed
     return speed(world, eid)
+
+
+_AFOOT = {"ceiling": "along ceilings"}
+
+
+def _ways(world: Any, eid: int) -> list[str]:
+    """How it gets about but on foot. Going through things has no speed of its own. #2741."""
+    mv = world.get(eid, Movement)
+    return [how if how == "phasing" else f"{_AFOOT.get(how, how)} {far}"
+            for how, far in sorted(mv.modes.items())] if mv is not None else []
+
+
+def _early(session: Session, eid: int) -> list[str]:
+    """What it does outside its turn, at a count of its own. #2738."""
+    return [f"Acts once more each round, at initiative {one.at}. That is not a turn"
+            for one in session.encounter.counts if one.eid == eid]
 
 
 def _not_a_pc(world: Any, eid: int) -> bool:
@@ -531,7 +545,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         id=wire.id(eid) or str(eid),
         label=wire.label(eid),
         calling=wire.callings.get(wire.id(eid) or "", ""),
-        does=session.bars if eid in wire.built else [],
+        does=(session.bars if eid in wire.built else []) + _early(session, eid),
         side="pc" if side and side.team is Team.PC else "npc",
         apart=world.get(eid, Apart) is not None and side is not None
         and side.team is Team.NEUTRAL,
@@ -572,6 +586,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         size=pos.size.value,
         # On a horse, the horse's. #2598.
         speed=_speed(world, legs(world, eid) or eid),
+        ways=_ways(world, legs(world, eid) or eid),
         initiative_mod=(init.bonus if (init := world.get(eid, Initiative)) else 0),
         senses=_monster_field(ident.ref, "senses"),
         mtype=_monster_field(ident.ref, "kind"),
@@ -793,21 +808,6 @@ def _monster_field(ref: str, column: str) -> str | None:
         return load(ref).row.get(column) or None
     except KeyError:
         return None
-
-
-def rank_of(ref: str) -> str:
-    if not ref.startswith("m"):
-        return "standard"
-    from combat_engine.content.loader import load
-
-    try:
-        row = load(ref).row
-    except KeyError:
-        return "standard"
-    for flag, name in RANK.items():
-        if row.get(flag):
-            return name
-    return "standard"
 
 
 def _threat(session: Session, eid: int) -> float:
