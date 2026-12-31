@@ -3665,7 +3665,10 @@ class Director:
         """
         scene, here = playing.scene, playing.cast()
         chosen = [only] if only else self.answers(playing, intents)
-        cast = [n for n in here if n.name in chosen] or list(here)[:1]
+        # By name, so three people who are all "the guard" are one voice: asked for one by
+        # name they came back as three, without end. #2750.
+        cast = list({n.name: n for n in reversed(here) if n.name in chosen}.values())[::-1] or (
+            list(here)[:1])
         if len(cast) > 1:
             for n in cast:
                 just += " " * bool(just) + self.people_say(

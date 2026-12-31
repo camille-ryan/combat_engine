@@ -187892,6 +187892,12 @@ def a_kind_is_told_from_a_name(out: Result) -> None:
     out.that("I am Zzwarden" in was and "I am" not in now and now.startswith("The Zzwarden"),
              "nobody gives a kind for a name, and a line starts with a capital",
              f"{was!r} {now!r}")
+    try:
+        many = talk({**one, "npcs": [{"name": "Zzguard"}, {"name": "Zzguard"}]})
+    except RecursionError:
+        many = "without end"
+    out.that(many.count("Go home.") == 1,
+             "two people with one name answer once, and the talk goes on (#2750)", many)
     here = ["one of the zzporters by the door", "Zzilla of the Hill"]
     out.that([whosays.named_in(x, here) for x in (
         "Porters, may we pass?", "Zzporters, may we pass?", "I turn to Zzilla", "I see the door",
