@@ -86,12 +86,19 @@ def _step(what: str, how: tuple[Any, ...]) -> str:
         if low := lines[0][0] - 1:
             said.insert(0, f"{f'1-{low}' if low > 1 else '1'} nothing more")
         return f"on a d{die}: {'; '.join(said)}"
+    if what == "twice":
+        return f"if it gets past two defenses or more, {steps(how)}"
+    if what == "near":
+        at = f"within {how[0]} square{'s'[:how[0] > 1]} of it" if how[0] else "on it"
+        rest = steps(how[2:])
+        return f"{steps(how[1:2])} if they are {at}" + (f", otherwise {rest}" if rest else "")
     if what == "push" and how[0] == "out":
         return "pushed to the nearest square it doesn't reach"
     if what in ("push", "pull", "slide"):
         far = "their speed" if how[0] == "speed" else f"{how[0]} square{'s'[:how[0] != 1]}"
         done = {"push": "pushed", "pull": "pulled", "slide": "slid"}[what]
-        return f"{done} {far}{' in a random direction' if how[1:] else ''}"
+        way = " toward the pit" if how[1:] == ("pit",) else " in a random direction"
+        return f"{done} {far}{way if how[1:] else ''}"
     if what == "fall":
         return f"falls {how[0] * 5} feet, landing prone"
     if what == "grab":

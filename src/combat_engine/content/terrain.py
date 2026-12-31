@@ -160,6 +160,7 @@ GOES_ON: dict[str, tuple[str, int]] = {
     "t:56": ("after", 0),
     "t:67": ("after", 0),
     "t:189": ("after", 5),
+    "t:138": ("after", 3),    # four rounds, the first among them
     "t:194": ("after", 0),
     "t:206": ("first", 0),
 }
@@ -204,6 +205,7 @@ WOKEN_ON: dict[str, tuple[tuple[Any, ...], ...]] = {
 ALSO: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:29": (("near", {"shape": "melee", "size": 1, "attack": 9, "damage": "2d6+5",
                        "on_a_hit": (("hold", "immobilized", "fight", {"escape": 16}),)}),),
+    "t:147": (("starts", 1, "turn", {"shape": "melee"}),),
     "t:283": (("then", {"shape": "burst", "size": 2, "defence": "fortitude",
                         "damage_types": ("thunder",), "on_a_hit": (("prone",),),
                         "half_on_a_miss": True}),),
@@ -243,12 +245,16 @@ WHILE_BLOODIED = frozenset({"t:199", "t:275"})
 _HAZE = {"shape": "burst", "size": 11, "range": 0, "hit_awake": True}
 #: What a card says of the trap that no column holds.
 ALSO_IS: dict[str, dict[str, Any]] = {
-    "t:169": _HAZE, "t:273": _HAZE, "t:301": {"slow_escape": True}}
+    "t:169": _HAZE, "t:273": _HAZE, "t:301": {"slow_escape": True},
+    "t:138": {"lies": frozenset()}, "t:147": {"rough": 1},
+    "t:142": {"disable_skill": "thievery", "disable_dc": 28, "grows": (
+        ("enters", 1, "turn", {"shape": "melee"}), ("starts", 1, "turn", {"shape": "melee"}))}}
 #: *"The burst area becomes difficult terrain"*, and how long, in `Trap.roughens`'s words.
 #: Not here: `t:406` is never laid, `t:64` prints no size, and the burst of `t:317`, `t:401`
 #: and `t:402` comes with an attack nothing makes yet. #2734.
 ROUGHENS = {
-    "t:19": "fight", "t:120": "wakes", "t:172": "fight", "t:301": "fight", "t:307": "fight",
+    "t:19": "fight", "t:120": "wakes", "t:138": "fight", "t:147": "wakes",
+    "t:172": "fight", "t:301": "fight", "t:307": "fight",
     "t:356": "fight", "t:519": "fight", "t:901": "fight", "t:944": "turn",
     "t:1018": "fight", "t:1019": "fight", "t:1027": "fight", "t:1088": "fight",
     "t:1098": "fight", "t:1150": "fight"}
@@ -1002,6 +1008,9 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:127": (_held("stunned"),),
     "t:128": (_held("", burn=(10, "radiant fire")),),
     "t:136": (("grab", 15),),
+    "t:137": (("pull", 5), ("near", 1, ("grab", 16))),
+    "t:144": (("prone",), ("push", 2, "pit")),
+    "t:147": (("twice", ("near", 0, ("prone",), ("pull", 2))),),
     "t:143": (_held("slowed"),),
     "t:145": (_held("immobilized", open_=True),),
     "t:146": (_held("dazed"),),
@@ -1218,7 +1227,7 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
 #: `traps._play` plays it. A condition lasts until saved against (`save`), to the end of
 #: its next turn (`turn`), or to the start of it (`start`). #2522.
 #:
-#: Not here, for want of a way to say it: `t:144` pushes toward a pit, `t:183` slides
+#: Not here, for want of a way to say it: `t:183` slides
 #: toward a pillar, `t:928` slides downhill, `t:1055` burns with two kinds of damage at
 #: once, `t:1069` keeps somebody from a door, `t:151` turns on the next nearest, and
 #: `t:1012` and `t:1137` change or cage them.
@@ -1274,6 +1283,7 @@ ON_A_MISS: dict[str, tuple[tuple[str | int, ...], ...]] = {
     "t:416": (("dazed", "save"),),
     "t:1005": (("dazed", "save"),),
     "t:1070": (("weakened", "save"),),
+    "t:144": (("push", 1, "pit"),),
     "t:145": (("slowed", "save"),),
     "t:384": (("slowed", "save"),),
     "t:392": (("slowed", "save"),),
@@ -1616,7 +1626,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         for key, value in ALSO_IS.get(trap.ref, {}).items():
             setattr(trap, key, value)
         trap.also, trap.any_type = ALSO.get(trap.ref, ()), ANY_TYPE.get(trap.ref, ())
-        if trap.also:
+        if trap.also or trap.grows:
             traps.also(world, eid)
         # Its card says that nobody needs to look for it. #2578.
         trap.found = bool(printed.get("plain")) and trap.perception_dc is None
@@ -1642,7 +1652,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
     ticks = printed.get("initiative") if printed else None
     if ticks is None:
         def stepped(ev: EnterSquare) -> None:
-            if trap.sprung or world.get(eid, Initiative) is not None \
+            if trap.sprung or trap.woke is not None or world.get(eid, Initiative) is not None \
                     or ev.square not in traps.plate(world, eid):
                 return
             # **A delayed or disabled trap effectively isn't there** -- DMG
@@ -1658,7 +1668,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
                     return
                 trap.last_went = world.round, world.turn or -1
             else:
-                trap.sprung = True
+                trap.sprung = not trap.grows
             strike(ev.actor)
 
         def goes_on(ev: TurnStart) -> None:
