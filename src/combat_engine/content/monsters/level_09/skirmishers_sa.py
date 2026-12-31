@@ -3218,7 +3218,8 @@ def m6080a1(c: Cast) -> None:
         if c.in_my_aura(ev.target, label=c.ref):
             ev.amount //= 2
 
-    c.watch(Healed, halve, until=When.ENCOUNTER, on=me, label=f"{c.ref} sap")
+    c.watch(Healed, halve, until=When.ENCOUNTER, on=me, window=Window.BEFORE,
+            label=f"{c.ref} sap")
 
 
 @power(

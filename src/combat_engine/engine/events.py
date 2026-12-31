@@ -1100,6 +1100,8 @@ class Healed(Decision):
     #: *"Regains hit points equal to the maximum possible result of the
     #: healing effect"* -- `i1525p1`, the one card that reads it. #1487.
     most: int = 0
+    #: What was lost for being at full already. Known once the hit points are on.
+    over: int = 0
 
 
 @dataclass

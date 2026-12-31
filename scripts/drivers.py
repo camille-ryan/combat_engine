@@ -98383,19 +98383,8 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     """#324. Three surges were spent restoring zero hit points and nothing
     in the scorecard could say so.
 
-    **The load-bearing assertion is the first pair, not the counts.**
-    `Healed` is a `Decision`: `resolve.heal` announces the *proposal*, lets a
-    row refuse or halve it, and only then assigns the real figures back onto
-    the event. So a `bus.on(Healed, ...)` listener and the logged event give
-    **different numbers for the same field**, and the difference is exactly
-    the waste this counter exists to find -- a listener reads ten hit points
-    restored for a heal that restored nothing.
-
-    Every other counter in `scorecard.py` subscribes (`surged`, `went_down`),
-    so subscribing is the natural thing to write here and is the wrong one.
-    This rule pins the distinction rather than the arithmetic, because an
-    assertion on the totals alone passes either way on a board where nothing
-    is at full hit points.
+    `Healed` is a `Decision`: whoever listens BEFORE hears what is offered and may
+    change it, and whoever listens after hears what went on, as the log says. #2742.
 
     The last assertion is the edge that would be wrong in the quiet
     direction: healing from below zero starts at **zero**, not at the
@@ -98404,7 +98393,7 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     """
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.components import Health
-    from combat_engine.engine.events import Healed
+    from combat_engine.engine.events import Healed, Window
     from combat_engine.engine.resolve import heal
 
     # -- the proposal/outcome split, which is the whole premise -----------
@@ -98412,7 +98401,8 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     who = world.spawn()
     world.add(who, Health(hp=61, max_hp=61))
     heard: list[tuple[int, int]] = []
-    world.bus.on(Healed, lambda ev: heard.append((ev.amount, ev.hp)))
+    for window in Window:
+        world.bus.on(Healed, lambda ev: heard.append((ev.amount, ev.over)), window=window)
     put_back = heal(world, who, who, 10, power="probe")
     logged = [e for e in world.bus.log if isinstance(e, Healed)]
 
@@ -98423,10 +98413,9 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
         f"{logged[0].amount if logged else 'nothing logged'}",
     )
     out.that(
-        bool(heard) and heard[0][0] == 10,
-        "while a listener saw the PROPOSAL -- so a subscribed counter is blind",
-        f"listener saw amount={heard[0][0] if heard else '-'}, "
-        f"log says amount={logged[0].amount if logged else '-'}",
+        heard == [(10, 0), (0, 10)],
+        "10 is offered, and after it whoever listens hears that none went on",
+        str(heard),
     )
 
     def tally(cases: list[tuple[int, int, int]]) -> dict[str, int]:
@@ -121634,7 +121623,7 @@ def what_rises_lies_there_a_round_first(out: Result) -> None:
         # As it rises: some of them regenerate on that same turn, right after.
         up_to: list[int] = []
         world.bus.on(Healed, lambda ev, ref=ref, it=it, world=world, up_to=up_to: up_to.append(
-            ev.hp + ev.amount) if ev.power == ref and ev.target == it else None)
+            ev.hp) if ev.power == ref and ev.target == it else None)
         for _ in range(3):
             felled(world, hero, it)
             down = (alive(world, it), world.need(it, Health).hp,
@@ -124924,6 +124913,129 @@ def one_clause_was_missing(out: Result) -> None:
     Cast(world=world, me=sneak, ref="m1525a2").passes_traps()
     out.that(plain and not sets_off(world, trap, sneak), "**m1525a2 sets off no trap on the way**",
              str(plain))
+
+
+def healed_and_then_heard(out: Result) -> None:
+    """Whoever waits for a heal hears of it once the hit points are on; whoever changes it,
+    before. #2742."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Healed, Moved
+    from combat_engine.engine.resolve import _mods, deal_damage, heal
+    from combat_engine.engine.types import Condition, DamageType, Team
+
+    def board(cls: str, foe: str = "m80") -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(5))
+        hero = chargen.spawn(world, chargen.Character(cls, 5, race="r7"), (6, 6))
+        other = loader.spawn(world, foe, (8, 6), team=Team.ENEMY)
+        for eid in (hero, other):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 100
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        return world, hero, other
+
+    def hurt(world: World, who: int, by: int, left: int) -> None:
+        deal_damage(world, by, who, world.need(who, Health).hp - left, DamageType.UNTYPED,
+                    unpreventable=True)
+
+    def has(world: World, who: int, ref: str) -> None:
+        world.need(who, Powers).known.append(ref)
+        must(use(world, who, ref, spend=False), ref)
+
+    # Rows that last while somebody is bloodied: one heal past half lifts them.
+    def lasting(read: Any) -> tuple[Any, Any, Any]:
+        """What `read` says hurt, healed to exactly half, and healed past it."""
+        got = []
+        for amount in (0, 10, 1):
+            if amount:
+                heal(world, who, who, amount)
+            got.append(read())
+        return got[0], got[1], got[2]
+
+    world, hero, who = board("fighter", "m241")
+    fight = must(world.encounter, "a fight")
+    while world.turn != who:
+        fight.advance()
+    hurt(world, who, hero, 40)
+    got = lasting(lambda: any(a.kind == "shift" for a in legal(world, fight, who)))
+    out.that(got == (False, False, True), "**m241a1 is out of its rage by the heal that ends it**",
+             str(got))
+
+    world, hero, who = board("fighter", "m784")
+    hurt(world, who, hero, 40)
+    got = lasting(lambda: bool([e for e in world.effects.of(who) if "m784a2" in str(e.label)]))
+    out.that(got == (True, True, False), "**and m784a3 has its row back**", str(got))
+
+    world, who, foe = board("fighter")
+    hurt(world, who, foe, 40)
+    has(world, who, "p4335")
+    swing = {"power": "mba", "reach": "melee", "target": foe}
+    got = lasting(lambda: _mods(world, who, "damage", swing))
+    out.that(got[0] == got[1] == got[2] + 4, "**p4335's 4 damage ends with it**", str(got))
+
+    world, who, foe = board("ranger")
+    hurt(world, who, foe, 40)
+    has(world, who, "p10639")
+    got = lasting(lambda: len([e for e in world.effects.of(who) if e.by == "p10639"]))
+    out.that(got[0] == got[1] == got[2] + 1, "**p10639's resistance ends with it**", str(got))
+
+    # Rows that change what is healed do it before.
+    def given(ref: str, cls: str, by: str = "") -> tuple[int, int, int]:
+        world, me, foe = board(cls)
+        if ref:
+            has(world, me, ref)
+        hurt(world, me, foe, 20)
+        was = world.need(me, Health).hp
+        heal(world, me, me, 10, power=by)
+        told = next(ev for ev in reversed(world.bus.log) if isinstance(ev, Healed))
+        return world.need(me, Health).hp - was, told.amount, told.hp
+
+    plain = given("", "cleric")
+    more = given("i1523x1", "cleric")
+    out.that(plain == (10, 10, 30) and more[0] > 10 and more == (more[0], more[0], 20 + more[0]),
+             "**i1523x1's extra goes on with the heal, and the log says the whole**",
+             f"{plain} {more}")
+    most = given("f1531", "cleric", by="p1455")
+    out.that(most[0] > 10 and most[0] == most[1], "and so does f1531's", str(most))
+
+    world, hero, wight = board("cleric", "m6080")
+    hurt(world, wight, hero, 40)
+    hurt(world, hero, wight, 20)
+    heal(world, hero, hero, 10)
+    out.that(world.need(hero, Health).hp == 25, "**m6080a1 halves an enemy's heal near it**",
+             str(world.need(hero, Health).hp))
+
+    # What would not fit.
+    def answers(ref: str, left: int, amount: int, who: str = "me") -> tuple[World, int, int]:
+        world, me, foe = board("cleric")
+        pal = chargen.spawn(world, chargen.Character("fighter", 5, race="r7"), (6, 7))
+        world.need(pal, Health).max_hp = world.need(pal, Health).hp = 100
+        world.need(me, Powers).known.append(ref)
+        world.decider = lambda _w, _k, options, _p="": next(
+            (o for o in options if o not in (None, False)), options[0])
+        subject = me if who == "me" else pal
+        hurt(world, subject, foe, left)
+        world.effects.apply(foe, foe, When.ENCOUNTER, label="drivers", conditions=(
+            Condition.STUNNED,))
+        heal(world, me, subject, amount)
+        return world, me, subject
+
+    spare = [must(w.get(p, Health), "hp").temp for left in (95, 80)
+             for w, _, p in [answers("f1385b", left, 12, "pal")]]
+    out.that(spare == [7, 0], "**f1385b turns the 7 that would not fit into temporary ones**",
+             str(spare))
+    shifts = [sum(isinstance(ev, Moved) and ev.actor == me for ev in w.bus.log)
+              for left in (0, 5) for w, me, _ in [answers("f1352", left, 9)]]
+    out.that(shifts[0] > 0 and shifts[1] == 0, "**f1352 answers a heal from 0, and no other**",
+             str(shifts))
+    w, _, pal = answers("i1525p1", 50, 10, "pal")
+    out.that(must(w.get(pal, Health), "hp").hp > 60, "**i1525p1's answer comes in time to count**",
+             str(must(w.get(pal, Health), "hp").hp))
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -253889,6 +254001,10 @@ DRIVERS = {
     "one_clause_short": (
         one_clause_was_missing,
         "one clause was missing from these monster rows, and plays now (#2737)",
+    ),
+    "healed_first": (
+        healed_and_then_heard,
+        "whoever waits for a heal looks once the hit points are on (#2742)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

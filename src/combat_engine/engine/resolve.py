@@ -2816,17 +2816,21 @@ def heal(
     # first and announce after, which left a row like that clawing the
     # surplus back off `Health` -- the total came out right and the number
     # in the log did not.
+    # AFTER hears it once they are on, so "no longer bloodied" is true by then. #2742.
     offered = Healed(
         source=source, target=target, amount=amount, hp=health.hp,
         power=power, most=most,
     )
-    if world.bus.emit(offered).cancelled:
-        return 0
-    before = health.hp
-    health.hp = min(health.max_hp, health.hp + max(0, offered.amount))
-    offered.amount = health.hp - before
-    offered.hp = health.hp
-    return health.hp - before
+
+    def put_back(ev: Healed) -> None:
+        before = health.hp
+        asked = max(0, ev.amount)
+        health.hp = min(health.max_hp, before + asked)
+        ev.amount = health.hp - before
+        ev.over = asked - ev.amount
+        ev.hp = health.hp
+
+    return 0 if world.bus.emit(offered, put_back).cancelled else offered.amount
 
 
 def spend_surge(

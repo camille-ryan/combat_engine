@@ -159,13 +159,10 @@ def p13923(c: Cast) -> None:
     ]
 
     def mended(ev: Healed) -> None:
-        # `Healed` is announced *before* the hit points go on, so the total
-        # is read off the event rather than off `Health`, which still holds
-        # what the creature had a moment ago.
         health = c.world.get(friend, Health)
         if ev.target != friend or health is None:
             return
-        if ev.hp + ev.amount < health.max_hp:
+        if ev.hp < health.max_hp:
             return
         for one in list(held):
             if one is not None and not one.ended:
