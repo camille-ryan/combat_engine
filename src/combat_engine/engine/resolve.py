@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from . import lost as lost_
 from . import settle as settle_
 from .ammunition import hurl, nock, spend_load
 from .components import (
@@ -115,6 +116,8 @@ class AttackResult:
     target_defence: int = 0
     advantage: bool = False
     cancelled: bool = False
+    #: Why an interrupt made it impossible, or "". Neither a hit nor a miss. #2694.
+    lost: str = field(default="", repr=False, compare=False)
     #: Set by a row that says an attack simply hits -- "a close or area
     #: attack targeting you automatically hits". The outcome is recomputed
     #: from the die after the interrupt window, so a listener setting `hit`
@@ -777,6 +780,8 @@ def attack(
     finisher: bool = False,
     instinctive: bool = False,
     origin: frozenset[Square] = frozenset(),
+    area: frozenset[Square] = frozenset(),
+    gone: set[int] | None = None,
 ) -> AttackResult:
     """Roll one attack. `bonus` is everything the attacker brings to it;
     everything the *situation* brings is added here."""
@@ -784,6 +789,9 @@ def attack(
     brought, bonus = shares_of(bonus), int(bonus)
     result = AttackResult()
     result.finisher = finisher
+    # How it gets to its target, for an interrupt that makes that impossible. #2694.
+    way = lost_.Way(attacker, power, branch, augment, area, among, set() if gone is None else gone)
+    result.way = way  # ty: ignore[unresolved-attribute]
     # The weapon of record, stamped once at the top so every rider that
     # pays out inside this attack reads the same answer. See the field.
     result.weapon = weapon
@@ -1214,6 +1222,10 @@ def attack(
         # Forty-six gated one-shots in the tree were permanent bonuses.
         rolled.ctx = ctx
         world.bus.emit(rolled)
+        if result.lost:
+            declared.cancel(rolled.reason)
+            world.effects.given_away(attacker)
+            return
 
         # The defence is read **again**, after the roll has been announced.
         # An immediate interrupt fires in that window, and the whole point
@@ -1393,6 +1405,10 @@ def attack(
         for _ in range(3):
             was = result.hit
             world.bus.emit(landed, confirm)
+            if result.lost:
+                settle_.undone(world, landed)
+                declared.cancel(landed.reason)
+                break
             if not landed.cancelled and result.hit == was:
                 break
             settle_.undone(world, landed)
@@ -1434,6 +1450,9 @@ def attack(
     announced.granted_via = granted_via
     announced.action_point = bought
     announced.ammo = drawn
+    if way.gone and lost_.left_already(world, way, target):
+        lost_.lose(world, announced, "out of reach")
+        return result
     declared = world.bus.emit(announced, roll)
     if declared.cancelled:
         result.cancelled = True

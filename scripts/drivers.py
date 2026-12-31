@@ -80486,6 +80486,176 @@ def a_monster_heals_itself_with_its_blow(out: Result) -> None:
                  f"{got}, it is {me} and struck {foe}")
 
 
+def an_interrupt_loses_the_blow(out: Result) -> None:
+    """*"If the enemy can no longer reach her, its attack action is lost."* It landed all the
+    same, and so did the blow of an attacker the interrupt had killed. #2694."""
+    from types import SimpleNamespace
+
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Health,
+        Position,
+        PowerPoints,
+        Powers,
+        Stats,
+    )
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import (
+        AttackRolled,
+        EffectApplied,
+        Hit,
+        Miss,
+        Note,
+        PowerResolved,
+        PowerUsed,
+        ZoneCreated,
+    )
+    from combat_engine.engine.types import Ability, Team
+
+    hero, friend, foe = (4, 6), (4, 7), (5, 6)
+
+    def played(strike: str, *, mine: tuple[str, ...] = (), theirs: tuple[str, ...] = (),
+               die: int = 17, hp: int = 400, near: bool = False, refuse: bool = False,
+               area: bool = False, by_hand: bool = False, foe_at: tuple[int, int] = foe,
+               second: bool = False, points: int = 0,
+               to: tuple[int, int] = (-1, -1)) -> Any:
+        """The foe strikes the hero, who holds `mine`, and whose friend holds `theirs`."""
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        # An area strikes whoever was put down first, first.
+        pal = dummy.spawn(world, 5, friend, team=Team.PC) if second else 0
+        me = dummy.spawn(world, 5, hero, team=Team.PC)
+        pal = pal or dummy.spawn(world, 5, friend, team=Team.PC)
+        it = dummy.spawn(world, 5, foe_at, team=Team.ENEMY)
+        for who in (me, pal, it):
+            health = world.need(who, Health)
+            health.hp = health.max_hp = 400
+            world.need(who, Stats).scores = dict.fromkeys(Ability, 16)
+        world.need(it, Health).hp = hp
+        world.need(me, Powers).known = list(mine)
+        if points:
+            world.add(me, PowerPoints(points=points, maximum=points))
+        world.need(pal, Powers).known = list(theirs)
+        world.need(it, Powers).known = [strike]
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        world.turn = it
+        world.bus.log.clear()
+        world.rng.loaded = die
+
+        def decide(_who: int, _kind: str, options: list[Any], *_a: Any, **_kw: Any) -> Any:
+            if refuse and "" in options:
+                return ""
+            squares_ = [o for o in options if isinstance(o, tuple) and len(o) == 2]
+            if to in squares_:
+                return to
+            if squares_:
+                far = {o: max(abs(o[0] - foe_at[0]), abs(o[1] - foe_at[1])) for o in squares_}
+                return min(far, key=lambda o: (far[o], o)) if near else max(
+                    far, key=lambda o: (far[o], o))
+            return next((o for o in options if o), options[0])
+
+        world.decider = decide
+        if by_hand:
+            Cast(world=world, me=it, ref=strike, target=me, targets=[me]).strike()
+        else:
+            # An area aims itself: named targets would leave it without its squares.
+            use(world, it, strike, targets=None if area else [me], spend=False)
+        log = world.bus.log
+        return SimpleNamespace(
+            lost={who: 400 - world.need(who, Health).hp for who in (me, pal)}, me=me, pal=pal,
+            it=it, at=world.need(me, Position).square, log=log,
+            said=[e.text for e in log if isinstance(e, Note) and " is lost: " in e.text],
+            used=[e.power for e in log if isinstance(e, PowerUsed)],
+            rolled=sum(isinstance(e, AttackRolled) and e.attacker == it for e in log),
+            hits=sum(bool(r.hit) for e in log if isinstance(e, PowerResolved) and e.actor == it
+                     for r in e.rolls),
+            settled=[type(e).__name__ for e in log if isinstance(e, Hit | Miss)
+                     and e.attacker == it and e.target == me and not e.cancelled],
+            hidden=any(isinstance(e, EffectApplied) and e.target == it for e in log),
+            zones=sum(isinstance(e, ZoneCreated) for e in log))
+
+    mba = "mba"
+    plain = played(mba)
+    out.that(plain.lost[plain.me] > 0 and not plain.said, "a blow nobody answers lands",
+             str(plain.lost))
+    for ref, when in (("p6902", "hits"), ("i788p1", "is declared")):
+        it = played(mba, mine=(ref,))
+        out.that(ref in it.used and not it.settled and it.lost[it.me] == 0
+                 and it.said == [f"{it.it}'s attack on {it.me} is lost: out of reach"],
+                 f"**away by {ref} as the blow {when}: neither a hit nor a miss, and it is said**",
+                 f"{it.settled} {it.lost} {it.said}")
+        out.that(it.hits == 0 and it.rolled == (ref == "p6902"),
+                 f"**{ref}: its power has no hit to its name, and a lost swing isn't rolled**",
+                 f"{it.hits} hits, {it.rolled} rolls")
+    it = played(mba, mine=("p6902",), refuse=True)
+    out.that(it.lost[it.me] > 0, "and it lands if the power is not used", str(it.lost))
+    it = played(mba, mine=("i788p1",), near=True)
+    out.that("i788p1" in it.used and it.at != hero and it.lost[it.me] > 0,
+             "**away, but still within reach: the blow lands**", f"{it.at} {it.lost}")
+    it = played(mba, mine=("p9429",))
+    out.that("p9429" in it.used and it.at != hero and it.lost[it.me] > 0,
+             "**a reaction comes after the blow, and does not lose it**", f"{it.at} {it.lost}")
+
+    whole = played("p16485", area=True)
+    it = played("p16485", area=True, mine=("p13034",), to=(5, 5))
+    out.that("p13034" in it.used and it.at == (5, 5)
+             and it.lost[it.me] == whole.lost[whole.me] // 2 > 0,
+             "**nor does one that leaves an area before the damage: its card pays half**",
+             f"{whole.lost}, then {it.lost} at {it.at}")
+
+    it = played(mba, mine=("p5277",), theirs=("p10893",), hp=1)
+    out.that(it.lost[it.me] == 0 and not it.settled and "the attacker is down" in str(it.said),
+             "**the blow of an attacker the interrupt killed is lost**", f"{it.lost} {it.said}")
+    out.that("p10893" in it.used and "p5277" not in it.used,
+             "**and nobody else is asked to answer it**", str(it.used))
+    it = played(mba, theirs=("p10893",))
+    out.that("p10893" in it.used and it.lost[it.me] > 0,
+             "and it lands if the attacker lives through it", str(it.lost))
+
+    it = played(mba, theirs=("p10777",))
+    out.that("p10777" in it.used and it.lost[it.me] == 0 and it.lost[it.pal] > 0,
+             "**a card that takes the blow for a friend is still hit by it**", str(it.lost))
+    it = played(mba, mine=("i788p1",), by_hand=True, foe_at=(8, 6))
+    out.that("i788p1" in it.used and it.lost[it.me] == 0 and it.settled == ["Hit"],
+             "**a blow that was out of reach from the start is not asked about**",
+             f"{it.used} {it.settled}")
+
+    # A miss that pays, and an effect that comes hit or miss.
+    for die in (17, 2):
+        it = played("p9437", die=die)
+        paid = it.lost[it.me]
+        gone = played("p9437", die=die, mine=("i788p1",))
+        out.that(paid > 0 and it.hidden and gone.lost[gone.me] == 0 and not gone.hidden,
+                 f"**p9437 with a {die}: lost, it pays no damage and has no effect**",
+                 f"{paid} {it.hidden}, then {gone.lost} {gone.hidden}")
+
+    # A card that turns the blow lets its user step away for that. The miss still happened.
+    just = next(die for die in range(2, 20) if played(mba, die=die).settled == ["Hit"])
+    it = played(mba, mine=("p11529",), die=just)
+    out.that("p11529" in it.used and it.at != hero and it.settled == ["Miss"] and not it.said,
+             "**a blow turned into a miss is a miss, though its card then steps away**",
+             f"{it.at} {it.settled} {it.said}")
+
+    # An area loses only the one who left it.
+    whole = played("p16485", area=True)
+    for second in (False, True):
+        it = played("p16485", area=True, mine=("p16457",), second=second)
+        out.that(whole.lost[whole.me] > 0 and "p16457" in it.used and it.lost[it.me] == 0
+                 and it.lost[it.pal] > 0,
+                 f"**an area, struck {'last' if second else 'first'}: only who left is spared**",
+                 f"{whole.lost}, then {it.lost}")
+        out.that(whole.zones == 1 and it.zones == 1, "**and its zone is laid all the same**",
+                 f"{whole.zones} {it.zones}")
+    alone = played("p4897", area=True, mine=("i550p1",))
+    taken = played("p4897", area=True, mine=("i550p1",), points=1)
+    out.that(alone.lost[alone.me] == 0 and alone.lost[alone.pal] > 0
+             and taken.lost == {taken.me: 0, taken.pal: 0} and len(taken.said) == 2,
+             "**and a friend taken along before their own turn to be struck is spared too**",
+             f"{alone.lost}, then {taken.lost} {taken.said}")
+
+
 def a_burn_is_known_by_its_effect(out: Result) -> None:
     """Ongoing damage carries its effect's label, and five rows asked it for their own ref,
     so what the card gives for that damage never came. #2689."""
@@ -247002,6 +247172,8 @@ DRIVERS = {
                 "a defence raised when you are hit can turn that blow (#2693)"),
     "heals_itself": (a_monster_heals_itself_with_its_blow,
                      "a monster's blow heals the monster, not its target (#2692)"),
+    "lost_blow": (an_interrupt_loses_the_blow,
+                  "an interrupt that makes a blow impossible loses it (#2694)"),
     "own_burn": (a_burn_is_known_by_its_effect,
                  "a row knows its own ongoing damage (#2689)"),
     "bites_that_sicken": (a_disease_a_bite_gives_does_something,

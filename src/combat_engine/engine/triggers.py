@@ -34,7 +34,7 @@ from functools import cache, partial
 from types import CodeType
 from typing import TYPE_CHECKING, Any
 
-from . import settle
+from . import lost, settle
 from .components import Powers, Side
 from .conditions import rules
 from .ecs import Asking
@@ -691,8 +691,10 @@ class Triggers:
         # the budget gate, cleared `usable` once that was threaded, and was
         # then refused a third time inside `use`, which re-checks. Each
         # refusal was the same condition read again without the waiver.
+        was = lost.before(self.world, ev, p.action_of(branch))
         use(self.world, eid, ref, targets=self._at(p, eid, ev), trigger=ev,
             variant=variant, ignoring=_shrugging(ev, eid), branch=branch)
+        lost.after(self.world, ev, was)
 
     def _at(self, p, eid: int, ev: Event) -> list[int] | None:  # noqa: ANN001
         """Who a triggered row is aimed at: whoever the event was about.
