@@ -1614,6 +1614,12 @@ KNOWN_SILENT = {
     "i2318p1": "gives back a sibling's use the caster does not own, so the"
                " verb refuses before the spend question; the board deals no"
                " warlock on that pact leg",
+    # An act at a count of its own. The board never comes round to that count.
+    # `drivers.above_its_count` plays each in a fight. #2738.
+    "m491a2": "acts at 10 above its initiative, which the board never comes to",
+    "m494a1": "acts at 10 above its initiative, which the board never comes to",
+    "m6117a1": "acts at 10 above its initiative, which the board never comes to",
+    "m6558a2": "acts at 10 above its initiative, which the board never comes to",
     # The initiative order is not one of the five observables.
     "m4448a4": "adds initiative slots; the order is not an observable",
     # Deliberately empty, and its docstring predicts this exact line:

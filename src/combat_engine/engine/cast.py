@@ -18819,6 +18819,36 @@ class Cast:
         self.world.encounter.extra_turn(self.me, at)
         return True
 
+    def acts_at(
+        self, above: int, act: Callable[[], object], *,
+        ends: tuple[Condition, ...] = (Condition.STUNNED, Condition.DOMINATED),
+    ) -> bool:
+        """"On an initiative of 10 + its initiative check, it can use a free action to..."
+
+        `act` once a round, that far above its own count. **Not a turn**, where
+        `c.extra_turn` is: no save, no ongoing damage, and nothing that lasts "until its
+        next turn" is over. `ends` is the other half those cards print: "if it cannot use
+        a free action due to a dominating or stunning effect, that effect ends instead".
+        #2738.
+        """
+        from .components import Initiative
+        from .query import can_act
+
+        fight, init = self.world.encounter, self.world.get(self.me, Initiative)
+        if fight is None or init is None:
+            return False
+
+        def go() -> None:
+            held = [eff for eff in list(self.world.effects.of(self.me))
+                    if set(eff.conditions) & set(ends)]
+            for eff in held:
+                self.world.effects.end(eff, f"{self.ref} ended it")
+            if not held and can_act(self.world, self.me):
+                act()
+
+        fight.acts_at(self.me, init.rolled + above, go)
+        return True
+
     def reroll_initiative(self, *, on: int | None = None) -> int:
         """Take a new initiative check and move in the order. Returns the roll.
 

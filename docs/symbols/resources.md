@@ -108,6 +108,8 @@ Things a creature spends, and the budget it spends them from.
   - Spend an action point for an extra action. Yours, so it defaults
 - `c.action_points(self, *, of: 'int | None' = None) -> 'int'`
   - How many action points this creature could spend right now.
+- `c.acts_at(self, above: 'int', act: 'Callable[[], object]', *, ends: 'tuple[Condition, ...]' = (<Condition.STUNNED: 'stunned'>, <Condition.DOMINATED: 'dominated'>)) -> 'bool'`
+  - "On an initiative of 10 + its initiative check, it can use a free action to..."
 - `c.end_turn(self) -> 'bool'`
   - "Your turn ends when you use this power."
 - `c.extra_action(self, cost: 'ActionType' = <ActionType.MOVE: 'move'>, *, on: 'int | None' = None, what: 'str' = '') -> 'bool'`

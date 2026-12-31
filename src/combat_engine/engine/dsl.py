@@ -50,6 +50,7 @@ from .query import (
     cut_off,
     defence,
     enemies,
+    is_,
     line_of_effect,
     my_hits_this_turn,
     my_misses_this_turn,
@@ -5879,7 +5880,9 @@ def usable(
     # situation it exists for. A trait with no trigger keeps the gate: that
     # one is armed at the start of the fight, and nothing should re-arm it on
     # a creature that cannot move.
-    no_action = p.action is ActionType.NONE and bool(p.triggers)
+    # At that start it is armed whatever state the creature is in, short of dead. #2739.
+    no_action = p.action is ActionType.NONE and (
+        bool(p.triggers) or (world.arming == actor and not is_(world, actor, Condition.DEAD)))
     # **`ignoring` is one named condition the gate looks past**, for the
     # printed line that says so: `p14468` grants an attack *"even if the
     # target is dominated or stunned"*. `query.can_act` has taken the

@@ -1090,7 +1090,7 @@ CATEGORIES: dict[str, dict] = {
             # different shelves is exactly what this file exists to answer.
             ("actions and turns", [
                 "action_point", "action_points", "end_turn", "extra_action",
-                "extra_turn", "grant_action", "grant_action_point",
+                "acts_at", "extra_turn", "grant_action", "grant_action_point",
                 # **Beside `grant_action` because it is its mirror**, and
                 # the only verb here that takes an action *away*. The
                 # others in this group hand one out or end a turn; an

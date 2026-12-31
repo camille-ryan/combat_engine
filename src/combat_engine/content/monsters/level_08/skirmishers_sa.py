@@ -3161,13 +3161,15 @@ def m6558a1(c: Cast) -> None:
 
 @power(
     "m6558a2", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
-    todo=("c.extra_turn(script=)",),
 )
 def m6558a2(c: Cast) -> None:
-    """`c.extra_turn` hands back a whole ordinary turn at a count, not a
-    scripted shift-and-claws -- there is no way to pin just this action
-    to a fixed initiative count without handing the policy a free turn
-    instead."""
+    """At 10 above her own count she shifts half her speed and claws twice. #2738."""
+
+    def act() -> None:
+        c.shift(c.speed_of() // 2)
+        c.use_power("m6558a4", spend=False)
+
+    c.acts_at(10, act)
 
 
 @power(

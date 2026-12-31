@@ -33,7 +33,6 @@ from combat_engine.engine import (
     WILL,
     ActionType,
     Attack,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -44,7 +43,6 @@ from combat_engine.engine import (
     Effect,
     Health,
     Ident,
-    Initiative,
     Keyword,
     Melee,
     Position,
@@ -1652,46 +1650,18 @@ _M495_HELD_FAST = (Condition.STUNNED, Condition.DOMINATED)
     target=NO_TARGET,
 )
 def m495a1(c: Cast) -> None:
-    """A second slot in the order, and the trample that is all it is for.
+    """At 10 above its own count it tramples: a move through whoever is in the way, and
+    m495a4 at each. It isn't a turn. #2738."""
 
-    `c.extra_turn` is how a creature acts at an initiative count other than
-    its own. The spliced slot always sorts above its own -- 10 higher -- so
-    the *first* of its turns in each round is that one: the trample happens
-    there, and the rest of that turn's budget is spent, because the printed
-    line buys a free action move and not a whole second turn.
+    def act() -> None:
+        tough = c.resist(5, on=c.me, until=When.ENCOUNTER)
+        try:
+            c.overrun(each=lambda who: _run_down(c, [who]))
+        finally:
+            if tough is not None:
+                c.world.effects.end(tough, "the move is over")
 
-    The stun or domination that would have stopped the move ends instead of it, as printed.
-    """
-    me = c.me
-    slots: dict[int, int] = {}
-
-    def trample(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        slots[c.world.round] = slots.get(c.world.round, 0) + 1
-        if slots[c.world.round] != 1:
-            return
-        gripped = [
-            eff
-            for eff in c.world.effects.of(me)
-            if any(cond in _M495_HELD_FAST for cond in eff.conditions)
-        ]
-        if gripped:
-            for eff in gripped:
-                c.world.effects.end(eff, "m495a1")
-            return
-        tough = c.resist(5, on=me, until=When.EOT)
-        c.overrun(each=lambda who: _run_down(c, [who]))
-        if tough is not None:
-            c.world.effects.end(tough, "the move is over")
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.standard = budget.move = budget.minor = 0
-
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(init.rolled + 10)
-    c.watch(TurnStart, trample, until=When.ENCOUNTER, on=me, label="m495a1")
+    c.acts_at(10, act)
 
 
 def _run_down(c: Cast, caught: list[int]) -> None:

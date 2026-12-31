@@ -219,6 +219,8 @@ class World:
         #: being offered in the middle of a fight, which their cards
         #: forbid.
         self.resting: str = ""
+        #: Whose traits are being switched on, whatever state it is in. #2739.
+        self.arming: int = 0
         #: Creatures their own **allies** provoke opportunity attacks from,
         #: each mapped to the effects holding that open.
         #:

@@ -112,7 +112,6 @@ from combat_engine.engine import (
     AttackDeclared,
     AttackRolled,
     Bloodied,
-    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -661,72 +660,17 @@ def m115683a0(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m115683a1(c: Cast) -> None:
-    """Acting once more at ten over its own check, and only to swing.
+    """At 10 above its own count it uses m115683a5, which then gives nobody an opening. It
+    isn't a turn. #2738."""
 
-    **The marker here said `c.extra_turn(script=)` and refused the whole
-    row, and that was wrong by a sibling.** It reasoned that `c.extra_turn`
-    hands back a whole ordinary turn and not one scripted free action, so a
-    solo given the slot would be a different creature from the one on the
-    card. True about the verb, and `m495a1` settled the shape nine levels
-    down: splice the slot, script the printed line on the *first* of its
-    turns each round -- the spliced one always sorts above its own, because
-    it is ten higher -- and then spend the budget out, so what the slot
-    actually buys is the free action the card prints and nothing else.
-    `m5879a2` writes the same family one level up and still carries a marker
-    for only this half.
+    def act() -> None:
+        quiet = c.no_provoke(until=When.ENCOUNTER, on=c.me)
+        try:
+            c.use_power("m115683a5", spend=False)
+        finally:
+            c.world.effects.end(quiet, "the attack is over")
 
-    The round is counted in a closure rather than asked of the board: both
-    slots belong to the same creature and carry the same `Initiative`, so
-    nothing on a `TurnStart` tells them apart except which came first.
-
-    **Spending the budget out does not leave an action point as a hole.**
-    `actions._action_points` is offered off the pool rather than off the
-    budget, so the policy could reach for one inside a slot this row has
-    emptied -- but it is capped at one a round for everybody
-    (`pool.spent_round == world.round`), so the extra action lands in one
-    slot or the other and the round's total is the same either way. A solo
-    with two points therefore still gets one a round, which is the printed
-    rule and not this row's doing.
-
-    "This attack does not provoke opportunity attacks" is laid before the
-    swing rather than after it, since `c.no_provoke` is an interrupt on the
-    opportunity window and a window that has already opened is past it.
-
-    The last printed sentence is the alternative, not an addition: a
-    dominating or stunning hold ends *instead of* the attack, so the two
-    branches exclude each other. m115683a0 ends the same holds at the end of
-    each of its turns, which is a different moment and leaves this one with
-    work to do -- a hold laid during somebody else's turn is standing when
-    this slot comes round.
-    """
-    me = c.me
-    init = c.world.get(me, Initiative)
-    if init is not None:
-        c.extra_turn(at=init.rolled + 10)
-    slots: dict[int, int] = {}
-
-    def instinct(ev: TurnStart) -> None:
-        if ev.ghost or ev.actor != me:
-            return
-        slots[c.world.round] = slots.get(c.world.round, 0) + 1
-        if slots[c.world.round] != 1:
-            return
-        gripped = [
-            eff
-            for eff in c.world.effects.of(me)
-            if set(eff.conditions) & {Condition.STUNNED, Condition.DOMINATED}
-        ]
-        if gripped:
-            for eff in gripped:
-                c.world.effects.end(eff, c.ref)
-        else:
-            c.no_provoke(until=When.EOT, on=me)
-            c.use_power("m115683a5")
-        budget = c.world.get(me, Budget)
-        if budget is not None:
-            budget.standard = budget.move = budget.minor = 0
-
-    c.watch(TurnStart, instinct, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.acts_at(10, act)
 
 
 @power(

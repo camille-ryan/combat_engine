@@ -124037,6 +124037,120 @@ def a_thrall_falls_with_its_master(out: Result) -> None:
              "one that a later blow drops stays down", str(health.hp))
 
 
+def one_act_above_its_count(out: Result) -> None:
+    """*"On an initiative of 10 + its initiative check, it can use a free action to..."*
+    One act a round, and not a second turn. *"If it cannot due to a dominating or stunning
+    effect, then that effect ends instead."* #2738."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Initiative
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import (
+        AttackDeclared,
+        ConditionApplied,
+        DamageApplied,
+        Moved,
+        PowerUsed,
+        TurnStart,
+    )
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition, DamageType, Team
+
+    # What each does at its count, by its card.
+    acts = {
+        "m491": {"m491a4"}, "m492": {"m492a5"}, "m493": {"m493a6"},
+        "m494": {"m494a2", "m494a3"}, "m495": {"m495a4"}, "m5621": {"m5621a4"},
+        "m5879": {"m5879a3", "m5879a4"}, "m6117": {"m6117a3", "m6117a4"},
+        "m115683": {"m115683a5"}, "m6161": {"m6161a4"}, "m6558": {"m6558a4"},
+    }
+
+    def board(block: str, near: int = 8) -> tuple[World, Encounter, int, int]:
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(5))
+        foe = loader.spawn(world, block, (5, 6), team=Team.ENEMY)
+        hero = chargen.spawn(world, chargen.Character("fighter", 5), (near, 7))
+        for eid in (foe, hero):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 2000
+        world.rng.loaded = 15
+        world.decider = lambda _who, _kind, options, prompt="": options[0]
+        fight = world.encounter = Encounter(world)
+        return world, fight, foe, hero
+
+    def rounds(world: World, fight: Encounter, n: int) -> None:
+        fight.start()
+        while world.round <= n:
+            fight.advance()
+
+    for block, wanted in acts.items():
+        world, fight, foe, hero = board(block)
+        at: list[tuple[int, str]] = []
+        world.bus.on(PowerUsed, lambda ev, foe=foe, world=world, at=at: at.append(
+            (world.round, ev.power)) if ev.actor == foe and world.turn is None else None)
+        rounds(world, fight, 2)
+        turns = [ev.round for ev in world.bus.log
+                 if isinstance(ev, TurnStart) and ev.actor == foe and not ev.ghost]
+        out.that(turns[:2] == [1, 2] and fight.order.count(foe) == 1,
+                 f"**{block} has one turn a round**", str(turns))
+        did = [sum(1 for r, p in at if r == n and p in wanted) for n in (1, 2)]
+        # m493a6 recharges, so it may be spent the second time.
+        out.that(did[0] == 1 and (did[1] == 1 or block == "m493"),
+                 f"**and does its one act between turns, each round** ({block})", str(at))
+        if block in ("m495", "m5621"):
+            out.that(any(isinstance(ev, ConditionApplied) and ev.target == hero
+                         and ev.condition is Condition.PRONE for ev in world.bus.log),
+                     f"whoever it runs down falls ({block})")
+
+        # Held: that ends and it does nothing.
+        world, fight, foe, hero = board(block)
+        world.effects.apply(foe, hero, When.ENCOUNTER, label="drivers stun",
+                            conditions=[Condition.STUNNED])
+        fight.start()
+        # Its own count is above everybody's own, so all of this came before any turn.
+        early = [ev for ev in world.bus.log[:next(
+            n for n, ev in enumerate(world.bus.log) if isinstance(ev, TurnStart))]
+            if isinstance(ev, (AttackDeclared, Moved))
+            and getattr(ev, "kind_", "") != "stand"
+            and foe in (getattr(ev, "actor", 0), getattr(ev, "attacker", 0))]
+        out.that(not is_(world, foe, Condition.STUNNED) and not early,
+                 f"**stunned, that ends instead** ({block})", str(early[:2]))
+
+    # Not a turn: a burn bites once a round, and a hold to its next turn is still there.
+    world, fight, foe, hero = board("m494")
+    world.effects.apply(foe, hero, When.ENCOUNTER, label="drivers burn",
+                        ongoing=(5, DamageType.FORCE))
+    rounds(world, fight, 2)
+    burnt = sum(1 for ev in world.bus.log if isinstance(ev, DamageApplied)
+                and ev.target == foe and ev.dtype is DamageType.FORCE)
+    turns = sum(1 for ev in world.bus.log if isinstance(ev, TurnStart) and ev.actor == foe)
+    out.that(burnt == turns == world.round - (fight.order[0] != foe),
+             "**ongoing damage hurts it once a round, not twice**", f"{burnt} {turns}")
+
+    # Its count is its own roll and 10: after whoever is above that, before who is below.
+    world, fight, foe, hero = board("m494")
+    world.need(hero, Initiative).bonus = 40
+    when: list[int | None] = []
+    fight.start()
+    world.bus.on(PowerUsed, lambda ev: when.append(fight.order[fight.index])
+                 if ev.actor == foe and world.turn is None else None)
+    early = [ev for ev in world.bus.log if isinstance(ev, AttackDeclared)]
+    fight.advance()
+    out.that(world.turn == foe and not early and when == [foe],
+             "**it waits for whoever is higher still**", f"{when} {len(early)}")
+
+    # Dead, it does nothing more.
+    world, fight, foe, hero = board("m494")
+    loader.spawn(world, "m80", (20, 12), team=Team.ENEMY)
+    fight.start()
+    before = len([ev for ev in world.bus.log if isinstance(ev, AttackDeclared)
+                  and ev.attacker == foe])
+    world.need(foe, Health).hp = 0
+    while world.round < 3:
+        fight.advance()
+    after = len([ev for ev in world.bus.log if isinstance(ev, AttackDeclared)
+                 and ev.attacker == foe])
+    out.that(before > 0 and after == before, "and dead it does nothing", f"{before} {after}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252846,6 +252960,10 @@ DRIVERS = {
                     "a trap's burst leaves the rough ground its card prints (#2734)"),
     "thrall": (a_thrall_falls_with_its_master,
                "a thrall is at 0, not dead, when its master dies (#2736)"),
+    "above_its_count": (
+        one_act_above_its_count,
+        "a solo's one free action above its count is no second turn (#2738)",
+    ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",

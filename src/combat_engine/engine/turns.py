@@ -10,7 +10,8 @@ available on the wizard's.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .components import (
@@ -103,7 +104,11 @@ def arm_traits(world: World, eid: int) -> None:
             # and arming it at the start would fire it once, out of
             # nowhere, and never again.
             if p is not None and p.action is ActionType.NONE and not p.triggers:
-                use(world, eid, ref, spend=True)
+                before, world.arming = world.arming, eid
+                try:
+                    use(world, eid, ref, spend=True)
+                finally:
+                    world.arming = before
     # **The riders of a superior implement, once, after the passes.**
     # Outside the loop for `#1182`'s reason -- being inside meant every
     # pass after the first ran every body again -- and idempotent by label
@@ -201,6 +206,16 @@ def arm_afflictions(world: World, eid: int) -> None:
         use(world, eid, ref, spend=False, board=True)
 
 
+@dataclass
+class _AtCount:
+    """An act at a count that is nobody's turn, and the last round it was played."""
+
+    eid: int
+    at: int
+    act: Callable[[], None]
+    round: int = 0
+
+
 def _acts(world: World, eid: int) -> bool:
     """Is this slot a turn, or a dead creature's ghost?
 
@@ -239,6 +254,10 @@ class Encounter:
         world.encounter = self
         self.order: list[int] = []
         self.index = 0
+        #: What somebody does at a count of its own, outside its turn. `acts_at`. #2738.
+        self.counts: list[_AtCount] = []
+        #: The count being played now, 0 for none. `_turn_stamp`.
+        self._at_count = 0
         self.started = False
         self.finished = False
         #: How many actions are under way, one inside another. `actions.perform`.
@@ -325,7 +344,8 @@ class Encounter:
         # Whoever joined just now and goes first moved the cursor on, as though a turn
         # were under way, and the creature it moved to then lost its first turn. #2251.
         self.index = 0
-        self._begin(self.order[0])
+        self._play_counts(self.order[0])
+        self._begin(self.order[self.index])
 
     def _end_surprise(self) -> None:
         """The surprise round is over; everybody is in the fight now."""
@@ -630,6 +650,32 @@ class Encounter:
         """
         return self._splice(eid, at)
 
+    def acts_at(self, eid: int, at: int, act: Callable[[], None]) -> None:
+        """"On an initiative of 10 + its check, it can use a free action to": `act`, once
+        a round when the order comes to that count. It isn't a turn: nothing that counts
+        turns hears of it. #2738."""
+        gone = 0
+        if self.started and self.index < len(self.order):
+            now = self.world.get(self.order[self.index], Initiative)
+            if now is not None and now.rolled < at:
+                gone = self.world.round
+        self.counts.append(_AtCount(eid, at, act, gone))
+        self.counts.sort(key=lambda one: -one.at)
+
+    def _play_counts(self, nxt: int) -> None:
+        """Everything due before `nxt` has its turn."""
+        below = self.world.get(nxt, Initiative)
+        for n, one in enumerate(list(self.counts), 1):
+            if (one.round >= self.world.round or below is None or one.at <= below.rolled
+                    or self.over):
+                continue
+            one.round = self.world.round
+            self._at_count = n
+            try:
+                one.act()
+            finally:
+                self._at_count = 0
+
     def _splice(self, eid: int, rolled: int) -> int:
         """Insert a slot by initiative, keeping the current turn's place."""
         where = len(self.order)
@@ -733,6 +779,10 @@ class Encounter:
                 self._end_surprise()
                 self.world.round += 1
                 self.world.bus.emit(RoundStart(round=self.world.round))
+            self._play_counts(self.order[self.index])
+            if self.over:
+                self.finish()
+                return None
             nxt = self.order[self.index]
             if _acts(self.world, nxt):
                 self._begin(nxt)
@@ -950,7 +1000,10 @@ class Encounter:
         # solo with a second turn holds two, and looking the eid up gave
         # both of them the same stamp -- so its opportunity action never
         # refreshed on the second one.
-        return self.world.round * 1000 + self.index
+        #
+        # An act at a count of its own comes between two turns, and is neither.
+        return self.world.round * 1000 + (500 + self._at_count if self._at_count
+                                          else self.index)
 
     # -- dying ---------------------------------------------------------------
 
