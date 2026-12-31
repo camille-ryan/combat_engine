@@ -380,6 +380,8 @@ def main() -> int:
     ap.add_argument("--with", dest="beside", nargs="*", help="only these powers")
     ap.add_argument("--part", default="1/1", help="such as 2/8: every eighth card, from the 2nd")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--too-long", type=float, default=TOO_LONG,
+                    help="seconds one card may take; more on a busy machine")
     ap.add_argument("--things", action="store_true",
                     help="say what sorts of thing any power leaves standing, and stop")
     ap.add_argument("--powers", action="store_true", help="say which powers, and stop")
@@ -410,11 +412,11 @@ def main() -> int:
     signal.signal(signal.SIGALRM, late)
     for card in todo:
         # Again and again: one that lands while Python is tidying up is swallowed.
-        signal.setitimer(signal.ITIMER_REAL, TOO_LONG, 0.5)
+        signal.setitimer(signal.ITIMER_REAL, args.too_long, 0.5)
         try:
             broke, asked, did = look(card, beside, args.seed)
         except Late:
-            broke, asked, did = {"something": f"not done in {TOO_LONG} seconds"}, 0, 0
+            broke, asked, did = {"something": f"not done in {args.too_long:g} seconds"}, 0, 0
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
         tried, went = tried + asked, went + did
