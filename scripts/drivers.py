@@ -124151,6 +124151,50 @@ def one_act_above_its_count(out: Result) -> None:
     out.that(before > 0 and after == before, "and dead it does nothing", f"{before} {after}")
 
 
+def a_ghost_goes_through_what_it_prints(out: Result) -> None:
+    """*"Speed 0, fly 6 (hover); phasing"*: the import dropped the word, so every such
+    creature stopped at walls. #2741."""
+    import re
+    import sqlite3
+
+    from combat_engine.content import loader
+    from combat_engine.db import SOURCE, game
+    from combat_engine.engine import Bus, Grid, Rng, Team, World
+    from combat_engine.engine.components import Movement
+    from combat_engine.engine.movement import walk
+    from combat_engine.etl.monster import parse
+
+    ours = {r["ref"] for r in game().execute("SELECT ref FROM monster")}
+    says, reads = set(), {}
+    for number, page, plain in sqlite3.connect(SOURCE).execute(
+            "SELECT ID, Txt, PlainTxt FROM Monster"):
+        ref = f"m{number}"
+        if ref not in ours:
+            continue
+        line = re.search(r"\bSpeed\b[^\n]*", plain or "")
+        if line and "phasing" in line[0].lower():
+            says.add(ref)
+        elif "phasing" not in (plain or "").lower():
+            continue
+        reads[ref] = parse(number, page).modes
+    out.that(len(says) > 60, "many print it on their speed line", str(len(says)))
+    out.that({ref for ref, modes in reads.items() if modes.get("phasing")} == says,
+             "**each is read as going through things, and no other is**")
+    out.that(reads["m1942"].get("phasing") == 6, "as fast as it goes at all",
+             str(reads["m1942"]))
+    for goes in (True, False):
+        world = World(Grid(24, 14), Rng(3), Bus())
+        me = loader.spawn(world, "m1942", (4, 6), team=Team.ENEMY)
+        modes = world.need(me, Movement).modes
+        modes.pop("phasing", None)
+        if goes:
+            modes.update(reads["m1942"])
+        world.grid.blocking |= {(5, 6)}
+        out.that(walk(world, me, [(5, 6), (6, 6)]) == (2 if goes else 0),
+                 f"a wall {'does not stop' if goes else 'stops'} it"
+                 f" {'with' if goes else 'without'} the word")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252963,6 +253007,10 @@ DRIVERS = {
     "above_its_count": (
         one_act_above_its_count,
         "a solo's one free action above its count is no second turn (#2738)",
+    ),
+    "phasing_is_read": (
+        a_ghost_goes_through_what_it_prints,
+        "a creature that prints phasing goes through walls (#2741)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
