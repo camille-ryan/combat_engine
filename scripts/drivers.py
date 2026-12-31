@@ -10076,7 +10076,9 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
     first = pick(w, enc, me)
     w.need(me, Health).hp = 1
     T.clear()
-    out.that(any(thing in D.provoked(w, me, a) for a in walks)
+    # It gets no opening either: it can't strike at who walks away. #2711.
+    out.that(bool(walks) and not any(thing in D.provoked(w, me, a) for a in walks)
+             and any(foe in D.provoked(w, me, a) for a in walks)
              and first.kind == "shift" and D._would_flank(w, me, first.dest, foe)
              and D.still_up(w, me, [thing]) == 1.0 > D.still_up(w, me, [foe]),
              "**a conjured thing beside it drops nobody, and the step is weighed all the same**",
