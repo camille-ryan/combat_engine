@@ -10096,6 +10096,76 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
              "and a square that flanks is never cut unweighed", f"{sorted(good - kept)}")
 
 
+def a_shared_helper_is_read(out: Result) -> None:
+    """Many monsters deal more to somebody who grants them advantage, through a helper that
+    several files share. The AI looked for one in the row's own file only, and priced their
+    attacks without it. #2712."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def scene(ref: str, trait: str, open_: bool) -> tuple[World, int, int]:
+        """The monster beside a hero, without `trait` if that is named."""
+        w = World(Grid(20, 12), Rng(1), Bus())
+        hero = chargen.spawn(w, chargen.Character("fighter", 5, [], race="r7"), (5, 5))
+        me = loader.spawn(w, ref, (6, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        place(w, hero, (5, 5))
+        place(w, me, (6, 5))
+        if trait:
+            w.need(me, Powers).known.remove(trait)
+            for eff in [e for e in w.effects.of(me) if trait in e.label]:
+                w.effects.end(eff)
+        if open_:
+            Cast(world=w, me=me, ref="mba").condition(
+                Condition.DAZED, until=When.ENCOUNTER, on=hero)
+        D.forget()
+        T.clear()
+        return w, me, hero
+
+    def price(ref: str, trait: str, open_: bool) -> float:
+        w, me, hero = scene(ref, trait, open_)
+        return T.expected_vs(w, me, f"{ref}a0", hero)
+
+    def struck(ref: str, trait: str, n: int = 800) -> float:
+        w, me, hero = scene(ref, trait, True)
+        dealt = [0]
+        w.bus.on(DamageApplied, lambda ev: dealt.append(ev.amount if ev.target == hero else 0))
+        h, known = w.need(hero, Health), w.need(me, Powers)
+        for i in range(n):
+            w.rng, h.hp, h.max_hp, h.temp = Rng(i), 10**6, 10**6, 0
+            w.round += 1
+            known.used.clear()
+            known.last_round.clear()
+            place(w, hero, (5, 5))
+            place(w, me, (6, 5))
+            use(w, me, f"{ref}a0", targets=[hero], spend=False)
+        return sum(dealt) / n
+
+    for ref, trait, say in (
+        ("m1053", "m1053a3", "**an extra from a helper two files share is in the price**"),
+        ("m2252", "m2252a6", "**and a bigger one, from another helper**"),
+        ("m1126", "m1126a4", "control: one whose own row asks was counted before"),
+    ):
+        ai = price(ref, "", True) - price(ref, trait, True)
+        real = struck(ref, "") - struck(ref, trait)
+        out.that(real > 1 and abs(ai - real) < max(0.7, 0.15 * real), say,
+                 f"AI {ai:.2f}, real {real:.2f}")
+        shut = price(ref, "", False) - price(ref, trait, False)
+        out.that(abs(shut) < 0.01, f"THE CONTROL: with no advantage {ref} gets nothing for it",
+                 f"{shut:.2f}")
+
+
 def a_shift_is_priced_as_safe(out: Result) -> None:
     """A shift provokes nothing, and the AI charged it for the swings a walk to the same
     square would give. The cut to a few squares then dropped it unseen. #2390."""
@@ -253828,6 +253898,10 @@ DRIVERS = {
     "step_to_the_flank": (
         a_rogue_steps_into_the_flank_first,
         "one who does more from a flank steps there before the blow, if it pays (#2502)",
+    ),
+    "a_shared_helper_is_read": (
+        a_shared_helper_is_read,
+        "an extra a monster gets from a shared helper is in the AI's price (#2712)",
     ),
     "a_shift_is_priced_as_safe": (
         a_shift_is_priced_as_safe,

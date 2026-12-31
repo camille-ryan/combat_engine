@@ -1118,22 +1118,25 @@ BESIDE = {Team.ENEMY: "a foe beside the target", Team.PC: "a friend beside the t
 PLENTY = 100_000
 
 
-def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
+def _code_asks(fn: Any, words: Callable[[Any], bool]) -> bool:
     """Does this function's code hold a name or a string that `words` says yes to? Any
-    helper of its own that it calls is read too."""
+    helper it calls is read too, its own or one the content shares, and theirs. #2712."""
 
-    todo, home = [getattr(fn, "__code__", None)], getattr(fn, "__globals__", {})
+    todo, seen = [fn], set()
     while todo:
-        code = todo.pop()
-        if code is None:
+        fn = todo.pop()
+        if id(fn) in seen or getattr(fn, "__code__", None) is None:
             continue
-        if any(words(w) for w in (*code.co_names, *code.co_consts) if isinstance(w, str)):
-            return True
-        todo += [c for c in code.co_consts if isinstance(c, CodeType)]
-        if deep and any(
-                getattr(home.get(n), "__module__", "") == fn.__module__
-                and _code_asks(home[n], words, False) for n in code.co_names):
-            return True
+        seen.add(id(fn))
+        home, codes = getattr(fn, "__globals__", {}), [fn.__code__]
+        while codes:
+            code = codes.pop()
+            if any(words(w) for w in (*code.co_names, *code.co_consts) if isinstance(w, str)):
+                return True
+            codes += [c for c in code.co_consts if isinstance(c, CodeType)]
+            todo += [held for n in code.co_names if (held := home.get(n)) is not None
+                     and (where := getattr(held, "__module__", None) or "")
+                     and (where == fn.__module__ or where.startswith("combat_engine.content."))]
     return False
 
 
