@@ -41,7 +41,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import pairwise, product
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .types import Cover, Size, Team
 
@@ -159,13 +159,20 @@ def between(a: frozenset[Square] | set[Square], b: frozenset[Square] | set[Squar
 # --------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=1 << 15)
+def _same(what: Any) -> Any:
+    """The first of all equal squares, sides and small sets of squares. The thousands of
+    lines below cross the same few of them, and kept a copy each. #2203."""
+    return what
+
+
 @lru_cache(maxsize=1 << 16)
-def _trace(p0: Point, p1: Point) -> list[frozenset[Square]]:
+def _trace(p0: Point, p1: Point) -> tuple[frozenset[Square], ...]:
     """`_shape`, where it stands. Both ends are corners of squares, so only the way from one
     to the other gives it its shape. #2601."""
     x, y = int(p0[0]), int(p0[1])
-    return [frozenset([(a + x, b + y) for a, b in group])
-            for group in _shape((0.0, 0.0), (p1[0] - x, p1[1] - y))]
+    return tuple([_same(frozenset([(a + x, b + y) for a, b in group]))
+                  for group in _shape((0.0, 0.0), (p1[0] - x, p1[1] - y))])
 
 
 @lru_cache(maxsize=1 << 14)
@@ -330,9 +337,9 @@ def _stages(p0: Point, p1: Point) -> tuple[tuple[Stage, ...], frozenset[tuple[Sq
     x, y = int(p0[0]), int(p0[1])
 
     def there(pairs: Iterable[tuple[Square, Square]]) -> tuple[tuple[Square, Square], ...]:
-        return tuple([((a + x, b + y), (c + x, d + y)) for (a, b), (c, d) in pairs])
+        return _same(tuple([((a + x, b + y), (c + x, d + y)) for (a, b), (c, d) in pairs]))
 
-    out = tuple([(frozenset([(a + x, b + y) for a, b in near]), there(pairs))
+    out = tuple([(_same(frozenset([(a + x, b + y) for a, b in near])), there(pairs))
                  for near, pairs in _stage_shape((0.0, 0.0), (p1[0] - x, p1[1] - y))])
     return out, frozenset([pair for _, pairs in out for pair in pairs])
 
@@ -401,7 +408,8 @@ def _straddle(v: float) -> tuple[int, ...]:
     return (int(v // 1),)
 
 
-def _stopped(trace: list[frozenset[Square]], obstacles: set[Square] | frozenset[Square]) -> bool:
+def _stopped(trace: Iterable[frozenset[Square]],
+             obstacles: set[Square] | frozenset[Square]) -> bool:
     return any(group <= obstacles for group in trace)
 
 
