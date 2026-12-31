@@ -10,6 +10,7 @@ attack with its own range, a blow by something already dead), and those must go 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from copy import copy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -113,6 +114,26 @@ def after(world: World, ev: Any, was: Before | None) -> None:
     # still happened.
     elif ev.target in left and not (was.landing and not _landing(world, ev)):
         lose(world, ev, "out of reach")
+
+
+def still_reached(world: World, ev: Any, who: int, spots: Iterable[Square]) -> set[Square]:
+    """Of `spots`, those where this blow could still get to `who`, asked before they move.
+
+    Empty when it can't say, and so no promise that the others are safe: a trap or a zone
+    strikes, or the blow couldn't be traced to them where they stand. #2703.
+    """
+    way, stands = getattr(_blow(ev), "way", None), world.get(who, Position)
+    if way is None or stands is None or not way.reaches(world, who):
+        return set()
+    here, found = stands.square, set()
+    try:
+        for spot in spots:
+            stands.square = spot
+            if way.reaches(world, who):
+                found.add(spot)
+    finally:
+        stands.square = here
+    return found
 
 
 def left_already(world: World, way: Way, target: int) -> bool:

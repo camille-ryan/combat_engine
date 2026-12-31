@@ -80512,15 +80512,18 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
         PowerUsed,
         ZoneCreated,
     )
+    from combat_engine.engine.lost import still_reached
     from combat_engine.engine.types import Ability, Team, Window
 
     hero, friend, foe = (4, 6), (4, 7), (5, 6)
+    stood: list[tuple[int, int]] = []
 
     def played(strike: str, *, mine: tuple[str, ...] = (), theirs: tuple[str, ...] = (),
                die: int = 17, hp: int = 400, near: bool = False, refuse: bool = False,
                area: bool = False, by_hand: bool = False, foe_at: tuple[int, int] = foe,
                second: bool = False, points: int = 0,
-               to: tuple[int, int] = (-1, -1), stopped: bool = False) -> Any:
+               to: tuple[int, int] = (-1, -1), stopped: bool = False,
+               told: dict[tuple[int, int], bool] | None = None) -> Any:
         """The foe strikes the hero, who holds `mine`, and whose friend holds `theirs`."""
         world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
         # An area strikes whoever was put down first, first.
@@ -80548,6 +80551,10 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
             if refuse and "" in options:
                 return ""
             squares_ = [o for o in options if isinstance(o, tuple) and len(o) == 2]
+            if told is not None and squares_ and not told:
+                still = still_reached(world, world.running[-1].trigger, me, squares_)
+                told.update({o: o in still for o in squares_})
+                stood.append(world.need(me, Position).square)
             if to in squares_:
                 return to
             if squares_:
@@ -80665,6 +80672,23 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
     out.that("p11529" in it.used and it.at != hero and it.settled == ["Miss"] and not it.said,
              "**a blow turned into a miss is a miss, though its card then steps away**",
              f"{it.at} {it.settled} {it.said}")
+
+    # Whoever picks the square can ask first, and every answer is what comes of it. #2703.
+    for strike, ref in ((mba, "p6902"), (mba, "i788p1"), ("p16485", "p16457")):
+        told: dict[tuple[int, int], bool] = {}
+        stood.clear()
+        area = strike != mba
+        it = played(strike, mine=(ref,), area=area, told=told)
+        came = {spot: not played(strike, mine=(ref,), area=area, to=spot).said for spot in told}
+        # p6902 offers no square beside a foe, so this blow could reach none of them.
+        mixed = {False} if ref == "p6902" else {True, False}
+        out.that(told == came and set(told.values()) == mixed and stood == [hero],
+                 f"**{ref} against {strike}: asked of every square, before the move, who is safe**",
+                 f"{len(told)} squares, wrong at {[s for s in told if told[s] != came[s]]}")
+    told = {}
+    it = played(mba, mine=("i788p1",), by_hand=True, foe_at=(7, 6), told=told)
+    out.that(bool(told) and not any(told.values()) and not it.said,
+             "**and of a blow that can't be traced to them, it says nothing**", str(told))
 
     # An area loses only the one who left it.
     whole = played("p16485", area=True)
@@ -121531,7 +121555,7 @@ def a_cage_breaks_and_a_trident_is_fetched(out: Result) -> None:
     from combat_engine.engine.events import Hit, Miss, OpportunityWindow
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.movement import place
-    from combat_engine.engine.query import alive, cover_between
+    from combat_engine.engine.query import cover_between
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.types import Condition, Cover, DamageType, Relation, Team
 
@@ -121657,12 +121681,17 @@ def a_cage_breaks_and_a_trident_is_fetched(out: Result) -> None:
     while world.turn != hero:
         fight.advance()
     known = {e for e, _ in world.each(Health)}
+    was = world.need(it, Health).hp
     must(Cast(world, hero, "drivers").basic(on=it), "a swing at it")
     new = [e for e, _ in world.each(Health) if e not in known]
     order = fight.order
-    out.that(len(new) == 1 and alive(world, new[0])
-             and order[(order.index(it) + 1) % len(order)] == new[0],
+    out.that(len(new) == 1 and order[(order.index(it) + 1) % len(order)] == new[0],
              "m2552a5: what takes its place acts right after it", f"{new} in {order}, it is {it}")
+    # It may well die of it: the blow is really its own now. #2701.
+    hurt = [world.need(e, Health).max_hp - world.need(e, Health).hp for e in new]
+    out.that(all(n > 0 for n in hurt) and bool(hurt) and world.need(it, Health).hp == was,
+             "**m2552a5: the blow lands on what takes its place, and not on it**",
+             f"{hurt}, it had {was} and has {world.need(it, Health).hp}")
 
 
 def what_a_monster_card_adds_is_added(out: Result) -> None:
