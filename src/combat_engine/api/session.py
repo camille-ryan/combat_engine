@@ -378,10 +378,6 @@ class Session:
     def over(self) -> bool:
         return self.baton.over
 
-    @over.setter
-    def over(self, over: bool) -> None:
-        self.baton.over = over
-
     @property
     def playing(self) -> bool:
         """The fight plays, and the player waits."""

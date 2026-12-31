@@ -873,7 +873,7 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         want.update(seed=3, level=10, pcs=[cls] * 3)
         page.goto(base)
         icons = page.locator("#bar .bar-group").first.locator(".bar-icon")
-        icons.first.wait_for()
+        _became(page, lambda icons=icons: _none_asked(page) and icons.count() > 0, 30000)
         if not page.locator("#order .unit.current").inner_text().lower().count(cls):
             check.skip("the fullest bars take one row", f"it is not the turn of a {cls}")
             page.close()
@@ -1055,7 +1055,15 @@ def _check_sums(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         if route.request.method == "POST" else route.continue_())
     page.goto(base)
     numbers = page.locator("#log .narration .sum")
-    came = _became(page, lambda: numbers.count() >= 3, 40000)
+    ends = page.locator("#bar:not(.busy) .bar-end:enabled")
+
+    def rolled() -> bool:
+        """Turns go by until there are three, and then nothing is left to answer."""
+        if _none_asked(page) and numbers.count() < 3 and ends.count():
+            ends.click()
+        return numbers.count() >= 3 and _none_asked(page) and ends.count() > 0
+
+    came = _became(page, rolled, 40000)
     check.that(came, "the rolls and the damage in the log can be pointed at",
                f"{numbers.count()} of 3")
     if not came:
@@ -3373,7 +3381,12 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             return
         now = page.request.post(f"{base}/api/encounter", data={
             "seed": 65, "level": 3, "pcs": party}).json()
-        fight, me = f"{base}/api/encounter/{now['id']}", now["current"]
+        fight = f"{base}/api/encounter/{now['id']}"
+        while asked := now["pending"]:  # a foe's turn, before the hero's first
+            now = page.request.post(f"{fight}/decide", data={
+                "actor_id": asked["chooser"], "answer_index": (
+                    0 if asked["kind"] == "opening" else len(asked["answers"]) - 1)}).json()
+        me = now["current"]
         if settle["said"]:
             page.request.post(f"{fight}/habit", data={
                 "actor": me, "power": power, "line": "attack.hit", "said": settle["said"]})
@@ -5635,6 +5648,7 @@ def _play_on(page, rounds: int) -> int:  # noqa: ANN001
     landed = 0
     for _ in range(rounds):
         page.wait_for_timeout(120)
+        _became(page, lambda: _none_asked(page))
         # The action list is disabled while the board is still playing the
         # events behind the snapshot it is showing -- acting then would send
         # an option index the server has already moved past. So wait for it
@@ -5842,6 +5856,7 @@ def _check_enemies_animate(page, check: Checks) -> None:  # noqa: ANN001
         end = page.locator(
             "#actions button:not([disabled])"
         ).filter(has_text=re.compile("end turn", re.I))
+        _became(page, lambda: _none_asked(page))
         try:
             end.first.click(timeout=5000)
             landed += 1

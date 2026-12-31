@@ -127315,7 +127315,7 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
                  f"{q and q.kind} {said} {fight.over} {turns(fight) - began}")
 
         fight.world.terrain = frozenset({*getattr(fight.world, "terrain", ()), "aquatic"})
-        fight.left, fight.over = False, False
+        fight.left, fight.baton.over = False, False
         rolls = len(fight.world.bus.log)
         wet: Any = fight.running()
         out.that(len(fight.world.bus.log) == rolls and wet["ways"][0]["says"].startswith(
@@ -136628,14 +136628,13 @@ def it_slips_to_where_the_blow_misses(out: Result) -> None:
         world.encounter = fight = Encounter(world)
         fight.start()
         install(world, fight, {})
-        asked, seen = world.decider, []
+        asked, seen = must(world.decider, "a policy"), [0, 0]
 
         def decide(who: int, kind: str, options: list[Any], prompt: str) -> Any:
             got = asked(who, kind, options, prompt)
-            if who == me and options and isinstance(options[0], tuple) and not seen:
+            if who == me and options and isinstance(options[0], tuple) and not seen[0]:
                 now = world.running[-1]
-                seen.extend((len(options), len(still_reached(
-                    world, now.trigger, me, options))))
+                seen[:] = len(options), len(still_reached(world, now.trigger, me, options))
             return got
 
         world.decider = decide
@@ -136646,7 +136645,7 @@ def it_slips_to_where_the_blow_misses(out: Result) -> None:
         log = world.bus.log
         at.append(world.need(me, Position).square)
         return (any(isinstance(e, PowerUsed) and e.power == ref for e in log),
-                *(seen or (0, 0)), 400 - world.need(me, Health).hp)
+                seen[0], seen[1], 400 - world.need(me, Health).hp)
 
     for ref, blow in (("i788p1", "mba"), ("i550p1", "mba"), ("p16457", "p16485"),
                       ("m708a1", "mba")):
@@ -209425,7 +209424,7 @@ def the_board_says_who_is_on_nobodys_side(out: Result) -> None:
         take_sides(world)
         out.that(marked() == [], "once the others are down it is a foe like any other",
                  str(marked()))
-        fight.over = True
+        fight.baton.over = True
 
 
 def a_foe_can_be_on_nobodys_side(out: Result) -> None:
