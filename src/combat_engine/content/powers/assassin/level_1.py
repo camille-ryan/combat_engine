@@ -145,7 +145,7 @@ def p9405(c: Cast) -> None:
         # see the docstring.
         left = c.shrouds(victim) if victim is not None else 0
         if victim is not None and left:
-            c.flat(left, on=victim)
+            c.flat(left, on=victim, hit=c.result)
 
 
 @power(

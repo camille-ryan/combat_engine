@@ -1941,7 +1941,7 @@ def f2857(c: Cast) -> None:
 
     def bitten(ev: Any) -> None:
         if ev.target == victim:
-            c.flat(2, dtype=DamageType.FIRE, on=victim)
+            c.flat(2, dtype=DamageType.FIRE, on=victim, hit=ev)
 
     c.watch(Hit, bitten, on=me, until=When.EONT)
     if not c.feat(PLAGUE_FEAT):

@@ -611,7 +611,7 @@ def m2827a0(c: Cast) -> None:
         return
     c.hit()
     if c.charge:
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
 
 
 @power(

@@ -282,7 +282,7 @@ def p3404(c: Cast) -> None:
         return
     c.damage("2d8", c.cha_mod, dtype=DamageType.FORCE)
     if shot.advantage:
-        c.flat(c.int_mod, dtype=DamageType.POISON)
+        c.flat(c.int_mod, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

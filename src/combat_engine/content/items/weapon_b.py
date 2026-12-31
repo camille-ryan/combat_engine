@@ -966,7 +966,7 @@ def i1489p1(c: Cast) -> None:
     ),
 )
 def i1497p1(c: Cast) -> None:
-    c.flat(c.str_mod + c.enhancement)
+    c.flat(c.str_mod + c.enhancement, hit=c.trigger)
 
 
 @power(
@@ -2642,7 +2642,7 @@ def i1231x1(c: Cast) -> None:
 def i1231p1(c: Cast) -> None:
     """One blow that is fire and necrotic at once -- shrugged off only as
     far as the target resists both, which is the printed rule."""
-    c.flat(2 * c.enhancement, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+    c.flat(2 * c.enhancement, dtypes=(DamageType.FIRE, DamageType.NECROTIC), hit=c.trigger)
     c.dazed(until=When.EONT)
 
 
@@ -3850,7 +3850,7 @@ def i3141x1(c: Cast) -> None:
 def i3141p1(c: Cast) -> None:
     """The heal is the damage the card actually dealt, not the number it
     was asked for -- resistance and immunity come off first."""
-    dealt = c.flat(2 + c.enhancement, dtype=DamageType.NECROTIC)
+    dealt = c.flat(2 + c.enhancement, dtype=DamageType.NECROTIC, hit=c.trigger)
     c.heal(dealt, on=c.me)
 
 
@@ -4462,7 +4462,7 @@ def i1306p1(c: Cast) -> None:
     on=Trigger(Hit, by_this("i1306p2"), "you hit with the weapon", at_once=True),
 )
 def i1306p2(c: Cast) -> None:
-    c.damage("1d6", dtype=DamageType.FIRE)
+    c.damage("1d6", dtype=DamageType.FIRE, hit=c.trigger)
     c.ongoing(5, DamageType.FIRE)
 
 
@@ -4698,7 +4698,7 @@ def i1905x1(c: Cast) -> None:
     on=Trigger(Hit, by_this("i1905p1"), "you hit with the weapon", at_once=True),
 )
 def i1905p1(c: Cast) -> None:
-    c.damage("1d8", dtype=DamageType.NECROTIC)
+    c.damage("1d8", dtype=DamageType.NECROTIC, hit=c.trigger)
     c.weakened(until=When.EONT)
 
 
@@ -5005,7 +5005,7 @@ def i2976p1(c: Cast) -> None:
 )
 def i3056p1(c: Cast) -> None:
     # The page prints a die for each five levels, and so does the bonus.
-    c.damage(f"{max(1, c.enhancement)}d8")
+    c.damage(f"{max(1, c.enhancement)}d8", hit=c.trigger)
 
 
 @power(
@@ -5654,7 +5654,7 @@ def i1079x1(c: Cast) -> None:
 def i1079p1(c: Cast) -> None:
     """The creature's type words are the gate, and the board carries
     them."""
-    c.damage("1d8", dtype=DamageType.RADIANT)
+    c.damage("1d8", dtype=DamageType.RADIANT, hit=c.trigger)
     c.blinded(until=When.SAVE_ENDS)
 
 
@@ -7094,7 +7094,7 @@ def i2416p1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i2435p1(c: Cast) -> None:
-    c.damage("2d6" if c.augment_with(1) else "1d6")
+    c.damage("2d6" if c.augment_with(1) else "1d6", hit=c.trigger)
 
 
 @power(
@@ -7123,7 +7123,7 @@ def i2495p1(c: Cast) -> None:
     on=Trigger(Hit, by_this("i2495p2"), "you hit with the weapon", at_once=True),
 )
 def i2495p2(c: Cast) -> None:
-    c.damage("1d8", dtype=DamageType.COLD)
+    c.damage("1d8", dtype=DamageType.COLD, hit=c.trigger)
     c.slowed(until=When.EONT)
 
 

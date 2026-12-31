@@ -182,7 +182,7 @@ def m226a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if held:
-            c.damage("3d6", dtype=DamageType.PSYCHIC)
+            c.damage("3d6", dtype=DamageType.PSYCHIC, hit=c.result)
     c.mark(until=When.EONT, on=victim)
 
     def not_at_me(ctx: dict[str, Any]) -> bool:

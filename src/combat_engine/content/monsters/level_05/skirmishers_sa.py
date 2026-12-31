@@ -1385,7 +1385,7 @@ def m4305a4(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    c.flat(c.roll("1d6"), on=victim)
+    c.damage("1d6", on=victim, hit=c.trigger)
     c.prone(on=victim)
 
 

@@ -400,7 +400,7 @@ def m2866a4(c: Cast) -> None:
     c.hit()
     crowd = len(c.in_squares(c.area()))
     if crowd:
-        c.flat(crowd, dtype=DamageType.LIGHTNING)
+        c.flat(crowd, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 # --------------------------------------------------------------------------

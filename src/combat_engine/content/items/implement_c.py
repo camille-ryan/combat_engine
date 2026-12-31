@@ -848,7 +848,7 @@ def i859x1(c: Cast) -> None:
 def i859p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.damage("1d10", dtype=DamageType.PSYCHIC, on=foe)
+        c.damage("1d10", dtype=DamageType.PSYCHIC, on=foe, hit=c.trigger)
 
 
 # -- level 6 ----------------------------------------------------------------
@@ -1238,7 +1238,7 @@ def i1884x1(c: Cast) -> None:
 def i1884p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.flat(5 + c.enhancement, dtype=DamageType.RADIANT, on=foe)
+        c.flat(5 + c.enhancement, dtype=DamageType.RADIANT, on=foe, hit=c.trigger)
 
 
 @power(
@@ -2041,7 +2041,7 @@ def i3087p1(c: Cast) -> None:
     roll has been made is the half nothing can do."""
     foe = _struck(c)
     if foe is not None:
-        c.damage("2d6", dtype=DamageType.NECROTIC, on=foe)
+        c.damage("2d6", dtype=DamageType.NECROTIC, on=foe, hit=c.trigger)
 
 
 @power(

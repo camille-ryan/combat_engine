@@ -167,7 +167,7 @@ def f761(c: Cast) -> None:
     missing before as well: the card prints "1d6 + your Wisdom modifier" and
     only the die was here. #496.
     """
-    c.flat(c.roll("1d6") + c.wis_mod, on=getattr(c.trigger, "target", None))
+    c.damage("1d6", c.wis_mod, on=getattr(c.trigger, "target", None), hit=c.trigger)
 
 
 @power("f273", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

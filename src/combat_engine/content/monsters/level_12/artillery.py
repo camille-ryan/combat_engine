@@ -585,7 +585,7 @@ def m2825a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
 
 
 @power(
@@ -828,7 +828,7 @@ def m2867a4(c: Cast) -> None:
         return
     c.hit()
     if crowd:
-        c.flat(crowd, dtype=DamageType.LIGHTNING)
+        c.flat(crowd, dtype=DamageType.LIGHTNING, hit=c.result)
     # *"Any ally damaged by the attack gains a +1 bonus to any recharge
     # rolls at the start of its next turn."* `actions.recharge` reads the
     # `recharge` key now.

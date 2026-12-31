@@ -279,7 +279,7 @@ def p4371(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.str_mod)
         if victim is not None and flanked_by(c.world, victim, c.me):
-            c.flat(max(0, c.wis_mod))
+            c.flat(max(0, c.wis_mod), hit=c.result)
 
 
 @power(
@@ -303,7 +303,7 @@ def p4372(c: Cast) -> None:
             x for x in c.within(1, of=victim) if x != victim
         ]
         if alone:
-            c.flat(max(0, c.wis_mod))
+            c.flat(max(0, c.wis_mod), hit=c.result)
 
 
 @power(

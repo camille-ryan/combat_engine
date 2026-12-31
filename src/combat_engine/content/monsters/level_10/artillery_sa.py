@@ -1043,7 +1043,7 @@ def m4015a0(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(), 4)
         if c.result is not None and c.result.critical:
-            c.flat(c.roll("1d8") + 12)
+            c.flat(c.roll("1d8") + 12, hit=c.result)
         c.shift(2)
 
 

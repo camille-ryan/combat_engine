@@ -2837,7 +2837,7 @@ def i1226x1(c: Cast) -> None:
 def i1226p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
-        c.damage("1d6", dtype=DamageType.FIRE, on=foe)
+        c.damage("1d6", dtype=DamageType.FIRE, on=foe, hit=c.trigger)
         c.ongoing(5, DamageType.FIRE, on=foe)
 
 
@@ -3185,7 +3185,7 @@ def i1704x1(c: Cast) -> None:
 def i1704p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is not None:
-        c.damage("1d6", dtype=DamageType.POISON, on=foe)
+        c.damage("1d6", dtype=DamageType.POISON, on=foe, hit=c.trigger)
 
 
 @power("i1742x1", level=7, cls=ITEM, action=ActionType.NONE,

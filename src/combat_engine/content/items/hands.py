@@ -2442,7 +2442,7 @@ def i1380p1(c: Cast) -> None:
 def i1380p2(c: Cast) -> None:
     foe = _foe(c)
     if foe is not None:
-        c.flat(10, dtype=DamageType.RADIANT, on=foe)
+        c.flat(10, dtype=DamageType.RADIANT, on=foe, hit=c.trigger)
 
 
 @power("i2691p1", level=10, cls=ITEM, usage=DAILY, action=FREE,

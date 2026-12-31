@@ -867,7 +867,7 @@ def m1826a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.is_(Condition.PRONE, on=c.target):
-            c.flat(c.roll("2d6"))
+            c.damage("2d6", hit=c.result)
 
 
 _M1826_CLAW = "m1826 makes a successful claw attack"
@@ -906,7 +906,7 @@ def m1826a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.is_(Condition.PRONE, on=c.target):
-            c.flat(c.roll("2d6"))
+            c.damage("2d6", hit=c.result)
     c.shift(2)
 
 
@@ -1437,7 +1437,7 @@ def m3289a1(c: Cast) -> None:
 def m3289a2(c: Cast) -> None:
     victim = c.target
     if victim is not None and c.charge_at(victim, no_provoke=True) and c.landed:
-        c.flat(c.roll("1d8"), on=victim)
+        c.damage("1d8", on=victim, hit=c.swing)
 
 
 _M3289_ROLL = "m3289 makes an attack roll"
@@ -2445,7 +2445,7 @@ def m5293a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.is_(Condition.DAZED) or c.is_(Condition.STUNNED):
-            c.flat(c.roll("1d12"))
+            c.damage("1d12", hit=c.result)
         c.slide(2)
 
 
@@ -2536,7 +2536,7 @@ def m5614a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if ca:
-            c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC)
+            c.damage("2d6", dtype=DamageType.NECROTIC, hit=c.result)
     if c.may("step after the attack"):
         c.shift(2)
 

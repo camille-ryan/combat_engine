@@ -194,7 +194,7 @@ def p704(c: Cast) -> None:
     if (c.feat("f1300") and c.con_mod > 0
             and any(c.is_(hold, on=c.target) for hold in _HELD_FAST)):
         with c.credit("f1300"):
-            c.flat(c.con_mod, on=c.target)
+            c.flat(c.con_mod, on=c.target, hit=c.result)
 
 
 @power(

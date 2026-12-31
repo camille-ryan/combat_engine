@@ -360,7 +360,7 @@ def m1107a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_adjacent:
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
 
 
 @power(
@@ -613,7 +613,7 @@ def m1656a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_slowed:
-            c.damage("1d6", dtype=DamageType.COLD)
+            c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         c.slowed(until=When.SAVE_ENDS)
 
 

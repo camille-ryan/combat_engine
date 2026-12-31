@@ -259,7 +259,7 @@ def m6007a4(c: Cast) -> None:
     ev = c.trigger
     victim = getattr(ev, "target", None)
     if victim is not None:
-        c.damage("1d8", on=victim)
+        c.damage("1d8", on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------
@@ -716,4 +716,4 @@ def m6010a6(c: Cast) -> None:
     ev: Any = c.trigger
     victim = getattr(ev, "target", None)
     if victim is not None:
-        c.damage("1d6", on=victim)
+        c.damage("1d6", on=victim, hit=c.trigger)

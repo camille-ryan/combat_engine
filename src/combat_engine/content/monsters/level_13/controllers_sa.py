@@ -4683,7 +4683,7 @@ def m5711a2(c: Cast) -> None:
     c.hit()
     victim = c.target
     if victim is not None and c.cursed(victim):
-        c.damage("1d10", dtype=DamageType.PSYCHIC, detail=c.ref)
+        c.damage("1d10", dtype=DamageType.PSYCHIC, detail=c.ref, hit=c.result)
     c.immobilized(until=When.EONT)
 
 

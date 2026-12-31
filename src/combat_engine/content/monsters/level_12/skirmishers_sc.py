@@ -383,7 +383,7 @@ def m1102a0(c: Cast) -> None:
     )
     c.hit()
     if already:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
     c.immobilized(until=When.SAVE_ENDS)
 
 
@@ -2640,7 +2640,7 @@ def m3936a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d12"))
+        c.flat(c.roll("1d12"), hit=c.result)
 
 
 @power(

@@ -197,7 +197,8 @@ def p5399(c: Cast) -> None:
         if ev.attacker not in friends(c, with_me=True):
             return
         if ev.target in c.enemies() and beside_spirit(c, ev.target):
-            c.flat(c.roll("1d6"), dtypes=(DamageType.LIGHTNING, DamageType.THUNDER), on=ev.target)
+            c.damage("1d6", dtypes=(DamageType.LIGHTNING, DamageType.THUNDER), on=ev.target,
+                     hit=ev)
 
     c.watch(Hit, crack, until=When.EONT, on=c.me)
 

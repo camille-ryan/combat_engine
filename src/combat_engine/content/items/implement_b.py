@@ -1431,7 +1431,7 @@ def i1015x1(c: Cast) -> None:
         # arming would be the wrong one.
         running = c.total(TALLY)
         if running > 0:
-            c.flat(running, on=foe)
+            c.flat(running, on=foe, hit=ev)
 
     c.watch(Hit, struck, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1700,7 +1700,7 @@ def i1533p2(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    c.damage("1d8", dtype=DamageType.FIRE, on=foe)
+    c.damage("1d8", dtype=DamageType.FIRE, on=foe, hit=c.trigger)
     c.push(3, on=foe)
 
 
@@ -5836,7 +5836,7 @@ def i2724p1(c: Cast) -> None:
 def i2757p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.damage("1d10", on=foe)
+        c.damage("1d10", on=foe, hit=c.trigger)
 
 
 @power(
@@ -6033,7 +6033,7 @@ def i3192p1(c: Cast) -> None:
     h = c.world.get(c.me, Health)
     spent = max(0, h.max_surges - h.surges) if h is not None else 0
     if spent:
-        c.flat(spent, dtype=DamageType.PSYCHIC, on=foe)
+        c.flat(spent, dtype=DamageType.PSYCHIC, on=foe, hit=c.trigger)
 
 
 @power(

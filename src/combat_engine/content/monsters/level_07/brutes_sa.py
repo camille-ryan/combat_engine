@@ -564,10 +564,10 @@ def m2058a0(c: Cast) -> None:
         return
     if c.crit:
         c.flat(c.roll("1d12") + 17)
-        c.flat(c.roll("1d6") + 16, dtype=DamageType.LIGHTNING)
+        c.flat(c.roll("1d6") + 16, dtype=DamageType.LIGHTNING, hit=c.result)
     else:
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.LIGHTNING)
+        c.damage("1d6", 0, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 _M2058_HIT = "it is hit by an adjacent enemy"
@@ -1036,7 +1036,7 @@ def m3835a2(c: Cast) -> None:
 def _dragon_a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("2d6", 0, dtype=DamageType.LIGHTNING)
+        c.damage("2d6", 0, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 def _dragon_a1(c: Cast) -> None:
@@ -2836,7 +2836,7 @@ def m6393a2(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    c.flat(c.roll("1d10"), dtype=DamageType.FORCE, on=victim)
+    c.damage("1d10", dtype=DamageType.FORCE, on=victim, hit=c.trigger)
     c.prone(on=victim)
 
 
@@ -3138,7 +3138,7 @@ def m6639a1(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.flat(2)
+        c.flat(2, hit=c.result)
 
 
 # ==========================================================================

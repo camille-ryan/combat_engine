@@ -244,7 +244,7 @@ def m130a4(c: Cast) -> None:
         if ev.attacker != me or not c.had_advantage(ev):
             return
         if _reach_kind(ev) in _WEAPON_RANGES:
-            c.damage("2d6", on=ev.target, detail=ref)
+            c.damage("2d6", on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 
@@ -590,7 +590,7 @@ def m326a1(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
 
 
 @power(
@@ -915,4 +915,4 @@ def m4990a4(c: Cast) -> None:
     along and would lose the type."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)

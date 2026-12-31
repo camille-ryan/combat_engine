@@ -4764,7 +4764,7 @@ def m6180a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.is_(Condition.PRONE, on=victim):
-            c.flat(5, on=victim)
+            c.flat(5, on=victim, hit=c.result)
         c.push(2)
 
 

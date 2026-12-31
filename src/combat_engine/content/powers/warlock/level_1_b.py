@@ -866,4 +866,4 @@ def p16350(c: Cast) -> None:
     if c.target is not None and c.strike():
         c.damage("1d6", c.cha_mod)
         if c.build("fey"):
-            c.flat(c.int_mod, dtype=DamageType.POISON)
+            c.flat(c.int_mod, dtype=DamageType.POISON, hit=c.result)

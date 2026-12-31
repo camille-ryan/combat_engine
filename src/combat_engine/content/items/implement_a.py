@@ -2155,7 +2155,7 @@ def i577x1(c: Cast) -> None:
 def i577p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.flat(5, dtype=DamageType.FIRE, on=foe)
+        c.flat(5, dtype=DamageType.FIRE, on=foe, hit=c.trigger)
 
 
 @power(
@@ -2654,7 +2654,7 @@ def i1656p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    c.damage("1d8", dtype=DamageType.ACID, on=foe)
+    c.damage("1d8", dtype=DamageType.ACID, on=foe, hit=c.trigger)
     c.penalty("attack", 2, on=foe, until=When.EONT)
 
 
@@ -3097,7 +3097,7 @@ def i1832x1(c: Cast) -> None:
         from combat_engine.engine.query import squares as _squares
 
         if _squares(c.world, ev.target) & set(origin):
-            c.damage("1d6", DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(Hit, in_the_origin, until=When.ENCOUNTER, on=me, label=c.ref)
 

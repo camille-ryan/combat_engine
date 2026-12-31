@@ -2115,7 +2115,7 @@ def m4248a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is None:
         return
-    c.damage("1d6", dtype=DamageType.RADIANT, on=victim)
+    c.damage("1d6", dtype=DamageType.RADIANT, on=victim, hit=c.trigger)
     c.grants_advantage(on=victim, until=When.EONT, to="team")
 
 
@@ -2527,7 +2527,7 @@ _M4690_LANDED = "it hits with an attack"
 def m4690a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("1d8", on=victim)
+        c.damage("1d8", on=victim, hit=c.trigger)
 
 
 @power(

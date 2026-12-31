@@ -900,7 +900,7 @@ def m1812a0(c: Cast) -> None:
     bonus = 7 if c.bloodied(on=c.me) else 5
     c.damage("2d6", bonus)
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(
@@ -919,7 +919,7 @@ def m1812a1(c: Cast) -> None:
     bonus = 7 if c.bloodied(on=c.me) else 5
     c.damage("2d6", bonus)
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(
@@ -960,7 +960,7 @@ def m1812a3(c: Cast) -> None:
     bonus = 7 if c.bloodied(on=c.me) else 5
     c.damage("2d6", bonus)
     if c.crit:
-        c.flat(c.roll("1d6"))
+        c.flat(c.roll("1d6"), hit=c.result)
     c.prone()
 
 
@@ -2303,7 +2303,7 @@ def m3447a5(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.wearing("heavy"):
-            c.flat(4)
+            c.flat(4, hit=c.result)
         c.prone()
 
 
@@ -2786,7 +2786,7 @@ def m3645a0(c: Cast) -> None:
         return
     c.damage("2d6", 6, dtype=DamageType.COLD)
     if c.crit:
-        c.flat(c.roll("2d10"), dtype=DamageType.COLD)
+        c.flat(c.roll("2d10"), dtype=DamageType.COLD, hit=c.result)
     victim = c.target
     if victim is None:
         return
@@ -2812,7 +2812,7 @@ def m3645a1(c: Cast) -> None:
     was = victim is not None and c.bloodied(on=victim)
     c.damage("2d8", 6, dtype=DamageType.NECROTIC)
     if c.crit:
-        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC)
+        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC, hit=c.result)
     c.temp_hp(4, on=c.me)
     if victim is not None and not was and c.bloodied(on=victim):
         c.weakened(until=When.EONT, on=victim)
@@ -2836,7 +2836,7 @@ def m3645a2(c: Cast) -> None:
         return
     c.damage("2d10", 6, dtype=DamageType.NECROTIC)
     if c.crit:
-        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC)
+        c.flat(c.roll("2d10"), dtype=DamageType.NECROTIC, hit=c.result)
     if victim is None:
         return
     c.ongoing(10, DamageType.NECROTIC)
@@ -2949,7 +2949,7 @@ def m3645a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d10"), dtype=DamageType.POISON)
+            c.flat(c.roll("2d10"), dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

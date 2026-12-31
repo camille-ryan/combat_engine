@@ -1117,7 +1117,7 @@ def m3249a3(c: Cast) -> None:
     if victim is None:
         return
     extra = "1d8" if getattr(c.trigger, "power", "") == "m3249a1" else "1d10"
-    c.flat(c.roll(extra), on=victim)
+    c.damage(extra, on=victim, hit=c.trigger)
 
 
 @power(

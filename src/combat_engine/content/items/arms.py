@@ -2223,7 +2223,7 @@ def i798p1(c: Cast) -> None:
     health = c.world.get(c.me, Health)
     if health is not None:
         health.temp -= spend
-    c.flat(spend, on=foe)
+    c.flat(spend, on=foe, hit=c.trigger)
 
 
 # -- level 10 ---------------------------------------------------------------

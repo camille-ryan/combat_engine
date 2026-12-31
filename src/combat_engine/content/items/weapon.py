@@ -707,7 +707,7 @@ def i1150p1(c: Cast) -> None:
     number only."""
     foe = _struck(c)
     if foe is not None:
-        c.flat(2, on=foe)
+        c.flat(2, on=foe, hit=c.trigger)
 
 
 @power(

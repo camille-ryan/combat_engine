@@ -149,7 +149,7 @@ def m1569a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(1, dtype=DamageType.POISON)
+            c.flat(1, dtype=DamageType.POISON, hit=c.result)
 
 
 # ==========================================================================
@@ -273,7 +273,7 @@ def m1940a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(2, dtype=DamageType.NECROTIC)
+            c.flat(2, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 # ==========================================================================

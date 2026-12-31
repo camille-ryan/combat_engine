@@ -1208,7 +1208,7 @@ def m2647a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d6"))
+            c.flat(c.roll("2d6"), hit=c.result)
 
 
 @power(
@@ -2615,7 +2615,7 @@ def m6162a1(c: Cast) -> None:
         c.hit()
         c.ongoing(10, DamageType.NECROTIC)
         if c.is_(Condition.DAZED) or c.is_(Condition.DOMINATED):
-            c.damage("3d8", detail=c.ref)
+            c.damage("3d8", detail=c.ref, hit=c.result)
 
 
 @power(

@@ -1490,7 +1490,7 @@ def m2336a0(c: Cast) -> None:
     if victim is None:
         return
     if c.crit:
-        c.flat(c.roll("2d8"), on=victim)
+        c.flat(c.roll("2d8"), on=victim, hit=c.result)
     bonus = c.world.scaling.trim(13, c.level)
     if not c.attack(bonus, FORT, on=victim, as_="secondary"):
         return
@@ -3399,7 +3399,7 @@ def m6096a2(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.damage("1d8", dtype=DamageType.NECROTIC, detail=c.ref)
+        c.damage("1d8", dtype=DamageType.NECROTIC, detail=c.ref, hit=c.result)
 
 
 @power(

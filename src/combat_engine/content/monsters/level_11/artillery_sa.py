@@ -1927,7 +1927,7 @@ def m899a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d6"))
+            c.flat(c.roll("2d6"), hit=c.result)
 
 
 @power(

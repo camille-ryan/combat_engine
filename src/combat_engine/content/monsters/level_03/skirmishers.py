@@ -981,7 +981,7 @@ def m411a0(c: Cast) -> None:
     if c.strike(plus=2 if dark else 0):
         c.hit()
         if dark:
-            c.flat(6)
+            c.flat(6, hit=c.result)
 
 
 @power(

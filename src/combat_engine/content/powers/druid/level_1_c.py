@@ -400,7 +400,7 @@ def p9637(c: Cast) -> None:
     if victim is not None and any(
         c.marked(on=victim, by=friend) for friend in c.allies()
     ):
-        c.damage("1d6", on=victim)
+        c.damage("1d6", on=victim, hit=c.result)
 
 
 @power(

@@ -536,7 +536,7 @@ def m115826a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.flat(3)
+            c.flat(3, hit=c.result)
     c.shift(2)
 
 
@@ -2418,7 +2418,7 @@ def m4011a2(c: Cast) -> None:
     c.use_power("m4011a0", on=victim, spend=False, again=True)
     second = c.landed
     if first and second:
-        c.flat(5, on=victim)
+        c.flat(5, on=victim, hit=c.swing)
 
 
 @power(
@@ -2590,7 +2590,7 @@ def m4264a4(c: Cast) -> None:
 def m4264a5(c: Cast) -> None:
     foe = _triggering_enemy(c)
     if foe is not None:
-        c.flat(c.roll("1d10"), on=foe)
+        c.damage("1d10", on=foe, hit=c.trigger)
 
 
 # ==========================================================================
@@ -4302,7 +4302,7 @@ def m6646a0(c: Cast) -> None:
         if ca:
             c.damage("4d6", 6)
             if c.crit:
-                c.flat(c.roll("4d6"))
+                c.flat(c.roll("4d6"), hit=c.result)
         else:
             c.damage("2d6", 8)
 

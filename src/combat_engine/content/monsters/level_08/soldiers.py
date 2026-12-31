@@ -725,7 +725,7 @@ def m407a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.damage("1d6")
+            c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(

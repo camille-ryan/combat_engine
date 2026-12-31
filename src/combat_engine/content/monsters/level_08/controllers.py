@@ -448,7 +448,7 @@ def m2960a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d8"))
+            c.flat(c.roll("1d8"), hit=c.result)
 
 
 @power(

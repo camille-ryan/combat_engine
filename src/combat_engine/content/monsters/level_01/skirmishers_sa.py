@@ -1786,7 +1786,7 @@ def m5444a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if steps:
-            c.damage(0, 2 * steps)
+            c.damage(0, 2 * steps, hit=c.result)
 
 
 @power(
@@ -1989,7 +1989,7 @@ def m5584a2(c: Cast) -> None:
         return
     c.hit()
     if c.is_(Condition.SLOWED) or c.is_(Condition.IMMOBILIZED):
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
 
 
 @power(

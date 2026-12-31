@@ -494,7 +494,7 @@ def m5573a1(c: Cast) -> None:
     if victim is not None and (
         c.is_(Condition.GRABBED, on=victim) or c.is_(Condition.UNCONSCIOUS, on=victim)
     ):
-        c.flat(2)
+        c.flat(2, hit=c.result)
     c.grab(dc=16)
 
 
@@ -682,7 +682,7 @@ def m6433a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if has_combat_advantage(c.world, c.me, c.target):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(

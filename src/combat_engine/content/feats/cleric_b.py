@@ -492,7 +492,7 @@ def f2008(c: Cast) -> None:
             return
         paid.append(1)
         c.flat(max(c.con_mod, c.dex_mod), dtype=DamageType.NECROTIC,
-               on=ev.target)
+               on=ev.target, hit=ev)
 
     c.watch(Hit, on_hit, until=When.EONT)
 

@@ -771,7 +771,7 @@ def m1806a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.mark()
 
 
@@ -784,7 +784,7 @@ def m1806a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.mark()
 
 

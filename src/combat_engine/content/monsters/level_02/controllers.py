@@ -294,7 +294,7 @@ def m4787a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if any(c.is_(cond) for cond in HELD_FAST):
-            c.flat(3)
+            c.flat(3, hit=c.result)
 
 
 # --------------------------------------------------------------------------

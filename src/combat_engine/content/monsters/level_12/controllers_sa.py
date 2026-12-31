@@ -2384,7 +2384,7 @@ def m2070a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if bloodied:
-            c.flat(5, dtype=DamageType.THUNDER)
+            c.flat(5, dtype=DamageType.THUNDER, hit=c.result)
     else:
         c.hit(half=True)
         if bloodied:
@@ -6899,7 +6899,7 @@ def m983a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if stunned:
-            c.damage("2d8", dtype=DamageType.NECROTIC)
+            c.damage("2d8", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 def _strips_resistance(c: Cast, victim: int, dtype: DamageType) -> None:

@@ -291,7 +291,7 @@ def f1677(c: Cast) -> None:
     def sting(ev: Any) -> None:
         if ev.attacker == me and ev.target not in acted:
             c.flat(1 + max(c.dex_mod, c.wis_mod),
-                   dtype=DamageType.PSYCHIC, on=ev.target)
+                   dtype=DamageType.PSYCHIC, on=ev.target, hit=ev)
 
     c.watch(Hit, sting, on=me, until=When.ENCOUNTER, once=True)
 

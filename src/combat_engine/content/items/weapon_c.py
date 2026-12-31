@@ -376,7 +376,7 @@ def i2886p1(c: Cast) -> None:
     first = c.landed
     c.basic(on=foe)
     if first and c.landed:
-        c.flat(c.roll("1d6"), on=foe)
+        c.damage("1d6", on=foe, hit=c.swing)
 
 
 @power(
@@ -1933,7 +1933,7 @@ def i2516x1(c: Cast) -> None:
 def i2516p1(c: Cast) -> None:
     """A separate packet of thunder damage, so it carries its own type --
     unlike a bonus riding on somebody else's roll."""
-    c.damage("1d6", dtype=DamageType.THUNDER)
+    c.damage("1d6", dtype=DamageType.THUNDER, hit=c.trigger)
     c.dazed(until=When.EONT)
 
 
@@ -2115,7 +2115,7 @@ def i2964p1(c: Cast) -> None:
     """The die is rolled once and spent twice, because "an equal amount" is
     the same number and not a second roll."""
     n = c.roll("1d8")
-    c.flat(n, dtype=DamageType.NECROTIC)
+    c.flat(n, dtype=DamageType.NECROTIC, hit=c.trigger)
     c.heal(n, on=c.me)
 
 

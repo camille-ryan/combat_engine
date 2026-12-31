@@ -1097,7 +1097,7 @@ def f2117(c: Cast) -> None:
        on=Trigger(Hit, _i_hit, "you hit an enemy with an attack", at_once=True, creature=True))
 def f2117b(c: Cast) -> None:
     foe = c.trigger.target
-    c.damage("1d6", dtype=DamageType.RADIANT, on=foe)
+    c.damage("1d6", dtype=DamageType.RADIANT, on=foe, hit=c.trigger)
     c.grants_advantage(on=foe, to="team", until=When.EONT)
     c.no_invisibility(on=foe, until=When.EONT)
 
@@ -1448,7 +1448,7 @@ def f2319b(c: Cast) -> None:
     """The type is chosen at use, which is what "acid, cold, fire **or**
     lightning" means on a card that carries all four keywords."""
     pick = c.choose(list(_LEGACY), "which damage type")
-    c.flat(3, dtype=pick or DamageType.FIRE, on=c.trigger.target)
+    c.flat(3, dtype=pick or DamageType.FIRE, on=c.trigger.target, hit=c.trigger)
 
 
 @power("f2318", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1551,7 +1551,7 @@ def f2129b(c: Cast) -> None:
 def f2129c(c: Cast) -> None:
     me = c.me
     foe = c.trigger.target
-    c.damage("1d10", on=foe)
+    c.damage("1d10", on=foe, hit=c.trigger)
     c.penalty("attack", max(c.int_mod, c.cha_mod), on=foe,
               until=When.SAVE_ENDS,
               when=lambda ctx: ctx.get("target") == me)
@@ -1793,7 +1793,7 @@ def f2392(c: Cast) -> None:
     def opener(ev: Any) -> None:
         if ev.attacker != me or round_[0] != 1 or ev.target in acted:
             return
-        c.damage("1d6", on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, opener, on=me, until=When.ENCOUNTER, once=True)
 

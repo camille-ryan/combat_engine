@@ -500,7 +500,7 @@ def m4681a3(c: Cast) -> None:
     ev = c.trigger
     victim = getattr(ev, "target", None)
     if victim is not None:
-        c.damage("1d8", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 @power(

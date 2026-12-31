@@ -1150,7 +1150,7 @@ def p14171(c: Cast) -> None:
     foe = getattr(ev, "target", None)
     if foe is None:
         return
-    c.flat(_mod_of(c, getattr(ev, "power", "")), on=foe, from_attack=False)
+    c.flat(_mod_of(c, getattr(ev, "power", "")), on=foe, from_attack=False, hit=c.trigger)
     c.prone(on=foe)
 
 
@@ -1246,7 +1246,7 @@ def p14322(c: Cast) -> None:
     if foe is None or not c.adjacent(foe):
         return
     c.damage("1d6", dtype=DamageType.NECROTIC, on=c.me)
-    c.damage("1d12", dtype=DamageType.NECROTIC, on=foe)
+    c.damage("1d12", dtype=DamageType.NECROTIC, on=foe, hit=c.trigger)
 
 
 @power(

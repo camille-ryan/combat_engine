@@ -921,7 +921,7 @@ def m4707a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and unseen:
-            c.flat(c.roll("2d6"), dtype=DamageType.FIRE, on=victim)
+            c.damage("2d6", dtype=DamageType.FIRE, on=victim, hit=c.result)
             c.ongoing(10, DamageType.FIRE, on=victim)
 
 
@@ -1714,7 +1714,7 @@ def m5618a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(c.roll("1d6"))
+            c.damage("1d6", hit=c.result)
         c.invisible(until=When.SONT)
 
 
@@ -2028,7 +2028,7 @@ def m5976a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_hidden:
-            c.flat(c.roll("2d8"))
+            c.damage("2d8", hit=c.result)
 
 
 @power(
@@ -2079,7 +2079,7 @@ def m5996a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(c.roll("2d8"))
+            c.damage("2d8", hit=c.result)
 
 
 @power(
@@ -2229,7 +2229,7 @@ def m6076a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.flat(c.roll("1d6"))
+            c.damage("1d6", hit=c.result)
         c.invisible(until=When.SONT)
 
 
@@ -2319,7 +2319,7 @@ def m6426a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if was_hidden:
-            c.flat(c.roll("1d6") + 6)
+            c.damage("1d6", 6, hit=c.result)
 
 
 @power(

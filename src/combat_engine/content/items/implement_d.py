@@ -2224,7 +2224,7 @@ def i1303p1(c: Cast) -> None:
 def i1899p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is not None:
-        c.damage("2d6", on=foe)
+        c.damage("2d6", on=foe, hit=c.trigger)
 
 
 @power(

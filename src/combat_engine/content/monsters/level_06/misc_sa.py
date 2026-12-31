@@ -799,7 +799,7 @@ def m6371a1(c: Cast) -> None:
         if c.strike():
             c.hit()
             if has_combat_advantage(c.world, c.me, c.target):
-                c.flat(3)
+                c.flat(3, hit=c.result)
 
 
 @power(
@@ -908,7 +908,7 @@ def m6544a3(c: Cast) -> None:
     c.use_power("m6544a2", on=victim)
     second_hit = c.landed
     if first_hit and second_hit:
-        c.flat(5, on=victim)
+        c.flat(5, on=victim, hit=c.swing)
 
 
 @power(

@@ -493,7 +493,7 @@ def m5300a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.flat(1)
+            c.flat(1, hit=c.result)
 
 
 @power("m5300a1", level=6, usage=AT_WILL, action=MOVE, reach=PERSONAL, target=NO_TARGET)
@@ -709,7 +709,7 @@ def m6431a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if has_combat_advantage(c.world, c.me, c.target):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -744,7 +744,7 @@ def m6676a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if any(is_(c.world, c.target, cnd) for cnd in _PINNED_FOUR):
-            c.flat(3)
+            c.flat(3, hit=c.result)
 
 
 @power(

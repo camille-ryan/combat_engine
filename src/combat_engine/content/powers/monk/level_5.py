@@ -314,7 +314,7 @@ def p15986(c: Cast) -> None:
     if c.strike(plus=2 if charged else 0):
         c.damage("3d10", c.dex_mod)
         if charged:
-            c.flat(c.roll("1d10"))
+            c.damage("1d10", hit=c.result)
         c.slide(2)
         c.prone()
     else:

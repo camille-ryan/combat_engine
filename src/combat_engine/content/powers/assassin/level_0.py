@@ -338,9 +338,9 @@ def p13799(c: Cast) -> None:
         return
     dice = 1 + sum(c.level >= n for n in (3, 7, 13, 17, 23, 27))
     if c.is_(Condition.HELPLESS, on=victim):
-        c.flat(dice * 10, on=victim)
+        c.flat(dice * 10, on=victim, hit=c.trigger)
     else:
-        c.damage(f"{dice}d10", on=victim)
+        c.damage(f"{dice}d10", on=victim, hit=c.trigger)
 
 
 @power(
@@ -366,9 +366,9 @@ def p14372(c: Cast) -> None:
         return
     dice = 1 + (c.level >= 11) + (c.level >= 21)
     if c.is_(Condition.HELPLESS, on=victim):
-        c.flat(dice * 10, on=victim)
+        c.flat(dice * 10, on=victim, hit=c.trigger)
     else:
-        c.damage(f"{dice}d10", on=victim)
+        c.damage(f"{dice}d10", on=victim, hit=c.trigger)
 
 
 @power(

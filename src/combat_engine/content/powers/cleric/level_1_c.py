@@ -170,7 +170,7 @@ def p13942(c: Cast) -> None:
         if ev.target != foe or spent:
             return
         spent.append(1)
-        c.flat(c.roll("2d8"), on=foe)
+        c.damage("2d8", on=foe, hit=ev if isinstance(ev, Hit) else None)
 
     hold = c.watch(Hit, burst, until=When.EONT, on=c.me, label=c.ref)
     hold.subs.append(c.world.bus.on(Miss, burst, owner=c.me))

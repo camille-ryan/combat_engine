@@ -229,7 +229,7 @@ def _katar_strike(c: Cast, crit_total: int, *, crit_dtype: DamageType = DamageTy
         if c.crit:
             extra = crit_total - 9
             if extra > 0:
-                c.flat(extra, dtype=crit_dtype)
+                c.flat(extra, dtype=crit_dtype, hit=c.result)
 
 
 def _katar_and_coil(
@@ -3029,7 +3029,7 @@ def m5818a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.is_(Condition.SLOWED, victim):
-            c.damage("1d8", 0, dtype=DamageType.POISON)
+            c.damage("1d8", 0, dtype=DamageType.POISON, hit=c.result)
         spot = _free_square_beside(c, c.me)
         if spot is not None and victim is not None:
             c.slide(1, on=victim, to=spot)
@@ -3477,7 +3477,7 @@ def m6020a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if bonus:
-            c.flat(bonus)
+            c.flat(bonus, hit=c.result)
     else:
         c.hit(half=True)
 
@@ -3835,7 +3835,7 @@ def m6546a3(c: Cast) -> None:
     if foe is None:
         return
     if c.basic(on=foe) and c.landed:
-        c.flat(5, on=foe)
+        c.flat(5, on=foe, hit=c.swing)
 
 
 # ==========================================================================
@@ -3855,7 +3855,7 @@ def m919a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.damage("2d12", 0)
+            c.flat(c.roll("2d12"), hit=c.result)
 
 
 @power(
@@ -3870,7 +3870,7 @@ def m919a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.marked(on=victim, by=c.me):
-            c.flat(3, dtype=DamageType.RADIANT)
+            c.flat(3, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(

@@ -176,7 +176,7 @@ def m258a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if [a for a in c.within(2, side="ally") if a != c.me]:
-            c.damage(bonus=6)
+            c.damage(bonus=6, hit=c.result)
 
 
 # -- m2830 ------------------------------------------------------------------
@@ -274,7 +274,7 @@ def m2830a2(c: Cast) -> None:
     c.hit()
     extra = _crowd(c, c.target, "m2830")
     if extra:
-        c.damage(bonus=extra)
+        c.damage(bonus=extra, hit=c.result)
     c.ongoing(5, DamageType.POISON)
     if already:
         c.weakened(until=When.SAVE_ENDS)
@@ -1201,7 +1201,7 @@ def m77a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.is_(Condition.PRONE):
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
 
 
 @power(

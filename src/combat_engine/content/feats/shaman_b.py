@@ -494,7 +494,7 @@ def f1856(c: Cast) -> None:
     where the trigger was pointing at the wrong card rather than at the
     wrong moment of the right one.
     """
-    c.flat(c.roll("1d8"), on=c.trigger.target)
+    c.damage("1d8", on=c.trigger.target, hit=c.trigger)
 
 
 @power("f3053", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

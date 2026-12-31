@@ -526,7 +526,7 @@ def p1886(c: Cast) -> None:
         dtype = c.choose(soft, f"{c.ref}: which weakness to strike") or soft[0]
     c.damage("2d6", c.cha_mod, dtype=dtype)
     if soft and c.build("dark"):
-        c.flat(max(0, c.int_mod), dtype=DamageType.PSYCHIC, on=victim)
+        c.flat(max(0, c.int_mod), dtype=DamageType.PSYCHIC, on=victim, hit=c.result)
 
 
 @power(
@@ -721,7 +721,7 @@ def p5910(c: Cast) -> None:
     if c.may("pull the blow"):
         c.weakened(until=When.EOT)
     else:
-        c.damage("1d8", dtype=DamageType.NECROTIC)
+        c.damage("1d8", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -795,7 +795,7 @@ def p5912(c: Cast) -> None:
         DamageType.THUNDER,
     )
     extra = max(0, c.int_mod)
-    c.flat(extra, dtypes=burn)
+    c.flat(extra, dtypes=burn, hit=c.result)
     if c.build("vestige") and victim is not None:
         for near in c.within(1, of=victim):
             if near != victim:

@@ -309,7 +309,7 @@ def p917(c: Cast) -> None:
         return
     if arena == "f981" and c.hurt_me_since(foe):
         with c.credit("f981"):
-            c.flat(c.wis_mod, on=foe)
+            c.flat(c.wis_mod, on=foe, hit=c.result)
     if (c.feat("f1297") and not c.ranged
             and c.result is not None and c.result.advantage):
         with c.credit("f1297"):
@@ -317,7 +317,7 @@ def p917(c: Cast) -> None:
     if (c.feat("f1300") and c.con_mod > 0
             and any(c.is_(hold, on=foe) for hold in _HELD_FAST)):
         with c.credit("f1300"):
-            c.flat(c.con_mod, on=foe)
+            c.flat(c.con_mod, on=foe, hit=c.result)
 
 
 @power(
@@ -722,10 +722,10 @@ def p87(c: Cast) -> None:
         if (foe is not None and c.feat("f1298") and c.int_mod > 0
                 and _is_named_kind(c, foe)):
             with c.credit("f1298"):
-                c.flat(c.int_mod, on=foe)
+                c.flat(c.int_mod, on=foe, hit=c.result)
         if foe is not None and c.feat("f1306") and _surprise_round(c):
             with c.credit("f1306"):
-                c.flat(c.dex_mod if c.ranged else c.str_mod, on=foe)
+                c.flat(c.dex_mod if c.ranged else c.str_mod, on=foe, hit=c.result)
     chain_shift()                       # after
     if (arena == "f974" and len(landed) == 2 and landed[0] == landed[1]
             and _both_hands(c, "spear", "flail")):
@@ -799,7 +799,7 @@ def p2209(c: Cast) -> None:
             landed += 1
             c.damage(c.w(1, hand=hand), c.attack_mod)
     if landed == 2:
-        c.flat(c.wis_mod)
+        c.flat(c.wis_mod, hit=c.result)
 
 
 @power(

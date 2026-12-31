@@ -1830,7 +1830,7 @@ def m6057a4(c: Cast) -> None:
     which is the same blow either way."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("1d10", on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)
 
 
 # ==========================================================================

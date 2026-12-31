@@ -1018,7 +1018,7 @@ def m1136a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d8"))
+            c.flat(c.roll("1d8"), hit=c.result)
 
 
 @power(
@@ -1740,7 +1740,7 @@ def m3271a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
 
 
 @power(
@@ -1777,7 +1777,7 @@ def m3271a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
         c.ongoing(5)
     if c.first:
         _recharge_when_bloodied(c)
@@ -1817,7 +1817,7 @@ def m3542a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
 
 
 @power(
@@ -1852,7 +1852,7 @@ def m3542a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
         c.push(2 if c.charge else 1)
 
 
@@ -1873,7 +1873,7 @@ def m3542a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d12"))
+            c.flat(c.roll("1d12"), hit=c.result)
     c.heal(12, on=c.me)
 
 
@@ -2083,7 +2083,7 @@ def m4623a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("2d4"))
+            c.flat(c.roll("2d4"), hit=c.result)
 
 
 @power(

@@ -419,7 +419,7 @@ def m3057a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("4d4"), dtype=DamageType.FIRE)
+        c.flat(c.roll("4d4"), dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

@@ -1123,7 +1123,7 @@ def m659a2(c: Cast) -> None:
     if c.strike(plus=2 if hard else 0):
         c.hit()
         if hard:
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(

@@ -296,7 +296,7 @@ def p7459(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.dex_mod)
         if press:
-            c.flat(press)
+            c.flat(press, hit=c.result)
 
 
 @power(

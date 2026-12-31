@@ -1793,7 +1793,7 @@ def m5383a1(c: Cast) -> None:
     c.prone()
     victim = c.target
     if victim is not None and c.bloodied(on=victim):
-        c.flat(c.roll("1d12"))
+        c.damage("1d12", hit=c.result)
         c.dazed(until=When.SAVE_ENDS)
 
 

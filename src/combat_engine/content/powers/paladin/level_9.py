@@ -447,7 +447,7 @@ def p7260(c: Cast) -> None:
         for sq in spread(theirs, 1) - theirs
     )
     if walled:
-        c.flat(c.roll(c.w(1)), on=victim)
+        c.damage(c.w(1), on=victim, hit=c.result)
 
 
 def _ally_hurt_within(radius: int, *, weapon: bool = False):  # noqa: ANN202

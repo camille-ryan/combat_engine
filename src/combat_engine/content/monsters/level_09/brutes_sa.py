@@ -1388,7 +1388,7 @@ def m3786a1(c: Cast) -> None:
         return
     c.charge_at(foe, "m3786a0")
     if c.landed:
-        c.flat(c.roll("1d10"), on=foe)
+        c.damage("1d10", on=foe, hit=c.swing)
         c.mark(on=foe, until=When.EONT)
 
 
@@ -2873,7 +2873,7 @@ def m6145a0(c: Cast) -> None:
         return
     extra = sum(1 for a in c.allies() if c.adjacent_to(a, c.me) and c.adjacent_to(a, victim))
     if extra:
-        c.flat(extra)
+        c.flat(extra, hit=c.result)
 
 
 # ==========================================================================

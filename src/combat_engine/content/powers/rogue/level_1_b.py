@@ -869,7 +869,7 @@ def p2504(c: Cast) -> None:
     if c.strike():
         extra = c.str_mod if c.build("brawny") else 0
         c.damage(c.w(1), c.dex_mod + extra)
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
         c.grants_advantage()
 
 

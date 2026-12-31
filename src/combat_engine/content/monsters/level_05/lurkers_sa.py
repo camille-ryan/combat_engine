@@ -468,7 +468,7 @@ def m115741a0(c: Cast) -> None:
         if victim is not None:
             near = len([a for a in c.allies() if c.adjacent_to(a, victim)])
             if near:
-                c.flat(2 * near)
+                c.flat(2 * near, hit=c.result)
 
 
 @power(
@@ -1683,9 +1683,9 @@ def m5311a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and victim in snapshot:
-            c.flat(c.roll("3d6"), dtype=DamageType.NECROTIC)
+            c.damage("3d6", dtype=DamageType.NECROTIC, hit=c.result)
         else:
-            c.flat(c.roll("1d6"), dtype=DamageType.NECROTIC)
+            c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -2470,7 +2470,7 @@ def m6598a4(c: Cast) -> None:
         return
     c.bonus("attack", 2, on=c.me, until=When.EOT, once=True)
     c.use_power("m6598a1", on=foe)
-    c.flat(8 if c.landed else 4, on=foe)
+    c.flat(8 if c.landed else 4, on=foe, hit=c.swing if c.landed else None)
 
 
 # ==========================================================================

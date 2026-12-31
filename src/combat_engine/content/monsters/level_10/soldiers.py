@@ -875,7 +875,7 @@ def m2962a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("1d12"))
+        c.flat(c.roll("1d12"), hit=c.result)
     c.mark(until=When.SAVE_ENDS)
 
     def against_its_friends(ctx: dict[str, Any]) -> bool:

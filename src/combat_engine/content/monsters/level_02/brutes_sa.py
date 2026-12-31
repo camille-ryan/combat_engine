@@ -1220,7 +1220,7 @@ def m6107a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if held:
-            c.flat(6)
+            c.flat(6, hit=c.result)
 
 
 @power(
@@ -1370,7 +1370,7 @@ def m6625a0(c: Cast) -> None:
     c.hit()
     extra = _crowd(c, c.target, "m6625")
     if extra:
-        c.flat(extra)
+        c.flat(extra, hit=c.result)
 
 
 @power(

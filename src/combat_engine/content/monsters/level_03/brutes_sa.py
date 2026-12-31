@@ -2470,7 +2470,7 @@ def m6631a2(c: Cast) -> None:
     touched."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("1d10", on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)
 
 
 @power(
@@ -2795,7 +2795,7 @@ def m907a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.opportunity:
-            c.damage("1d6", dtype=DamageType.COLD)
+            c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

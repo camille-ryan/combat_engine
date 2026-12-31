@@ -390,7 +390,7 @@ def _difficult_aura(c: Cast, radius: int) -> None:
 def m1000a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(3, dtype=DamageType.FORCE)
+        c.flat(3, dtype=DamageType.FORCE, hit=c.result)
         c.mark()
 
 
@@ -408,7 +408,7 @@ def m1000a0(c: Cast) -> None:
 def m1000a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(3, dtype=DamageType.FORCE)
+        c.flat(3, dtype=DamageType.FORCE, hit=c.result)
         c.mark()
 
 
@@ -748,7 +748,7 @@ def m1101a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if already_held:
-            c.damage("2d6", 0, on=victim)
+            c.damage("2d6", 0, on=victim, hit=c.result)
         c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS)
 
 
@@ -1234,7 +1234,7 @@ def m2064a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.is_(Condition.IMMOBILIZED, on=victim):
-            c.damage("3d6", 0, dtype=DamageType.PSYCHIC)
+            c.damage("3d6", 0, dtype=DamageType.PSYCHIC, hit=c.result)
         c.penalty(
             "save", 2, on=victim, until=When.SONT,
             when=lambda ctx: Condition.IMMOBILIZED in ctx.get("conditions", ()),
@@ -3698,7 +3698,7 @@ def m5788a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None and c.adjacent(victim):
-            c.damage("2d8", 0, on=victim)
+            c.damage("2d8", 0, on=victim, hit=c.result)
 
 
 @power(

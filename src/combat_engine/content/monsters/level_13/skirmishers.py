@@ -423,7 +423,7 @@ def m156a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("2d6"))
+        c.flat(c.roll("2d6"), hit=c.result)
 
 
 @power(

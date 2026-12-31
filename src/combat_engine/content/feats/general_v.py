@@ -2082,7 +2082,7 @@ def f3551(c: Cast) -> None:
 
     def struck(ev: Any) -> None:
         if ev.target == foe and ev.attacker in friends:
-            c.flat(2, on=foe)
+            c.flat(2, on=foe, hit=ev)
 
     c.watch(Hit, struck, until=When.SONT, once=True)
 

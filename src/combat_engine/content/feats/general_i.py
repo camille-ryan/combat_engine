@@ -703,7 +703,7 @@ def f1377b(c: Cast) -> None:
 
     def on_hit(ev: Any) -> None:
         if ev.target == victim:
-            c.flat(c.roll("1d6"), on=victim)
+            c.damage("1d6", on=victim, hit=ev)
 
     c.watch(Hit, on_hit, on=c.me, until=When.EONT, once=True,
             label=f"{c.ref} mark")

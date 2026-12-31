@@ -1001,7 +1001,7 @@ def m1105a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.FORCE)
+            c.flat(c.roll("3d6"), dtype=DamageType.FORCE, hit=c.result)
 
 
 @power(
@@ -1062,7 +1062,7 @@ def m1105a4(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.RADIANT)
+            c.flat(c.roll("3d6"), dtype=DamageType.RADIANT, hit=c.result)
         c.dazed(until=When.EONT)
 
 
@@ -1082,7 +1082,7 @@ def m1105a5(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.FORCE)
+            c.flat(c.roll("3d6"), dtype=DamageType.FORCE, hit=c.result)
         c.push(3)
         c.prone()
 
@@ -1131,7 +1131,7 @@ def m1105a6_attack(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("3d6"), dtype=DamageType.COLD)
+            c.flat(c.roll("3d6"), dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -1177,7 +1177,7 @@ def m1105a6(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("3d6"), dtype=DamageType.COLD)
+        c.flat(c.roll("3d6"), dtype=DamageType.COLD, hit=c.result)
     held = c.grab(on=victim, by=shape or None)
     if held is None:
         return
@@ -1650,7 +1650,7 @@ def m1785a1(c: Cast) -> None:
         return
     c.hit()
     if c.origin is not None and c.origin in squares_of(c.world, victim):
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
 
 
 @power(
@@ -2320,7 +2320,7 @@ def m2555a4(c: Cast) -> None:
         return
     c.hit()
     if crowd:
-        c.flat(crowd, dtype=DamageType.LIGHTNING)
+        c.flat(crowd, dtype=DamageType.LIGHTNING, hit=c.result)
     # *"Any ally damaged by the attack gains a +1 bonus to any recharge
     # rolls at the start of its next turn."* `actions.recharge` reads the
     # `recharge` key now.

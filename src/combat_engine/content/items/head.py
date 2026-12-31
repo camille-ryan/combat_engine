@@ -975,7 +975,7 @@ def i725p1(c: Cast) -> None:
     foe = _foe(c)
     if foe is None:
         return
-    c.flat(c.str_mod, on=foe)
+    c.flat(c.str_mod, on=foe, hit=c.trigger)
     c.push(1, on=foe)
     c.prone(on=foe)
 

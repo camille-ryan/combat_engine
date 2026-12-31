@@ -206,7 +206,7 @@ def m2821a4(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.is_(Condition.PRONE):
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
 
 
 @power(

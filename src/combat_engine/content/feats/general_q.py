@@ -682,7 +682,7 @@ def f3186b(c: Cast) -> None:
     """
     if c.strike():
         c.damage(c.w(), c.str_mod)
-        c.damage(c.w(1, hand="off"))
+        c.damage(c.w(1, hand="off"), hit=c.result)
         c.prone()
         c.immobilized(until=When.SAVE_ENDS)
 

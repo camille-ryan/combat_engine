@@ -806,7 +806,7 @@ def m1811a0(c: Cast) -> None:
         # `c.bloodied()` asks about the target -- `_who(None)` returns
         # `self.target`. #621.
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.ongoing(5)
 
 
@@ -828,7 +828,7 @@ def m1811a1(c: Cast) -> None:
         # `c.bloodied()` asks about the target -- `_who(None)` returns
         # `self.target`. #621.
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.ongoing(10)
 
 
@@ -851,7 +851,7 @@ def m1811a2(c: Cast) -> None:
         # `c.bloodied()` asks about the target -- `_who(None)` returns
         # `self.target`. #621.
         if c.bloodied(on=c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
         c.slide(3)
 
 
@@ -888,7 +888,7 @@ def m1814a0(c: Cast) -> None:
     if c.strike(plus=plus):
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d6"))
+            c.flat(c.roll("1d6"), hit=c.result)
 
 
 @power(
@@ -1301,7 +1301,7 @@ def m3787a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if len(c.within(1, of=c.me, side="enemy")) == 1:
-            c.flat(5)
+            c.flat(5, hit=c.result)
 
 
 @power(
@@ -1832,7 +1832,7 @@ def m5183a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if len(c.within(1, of=c.me, side="enemy")) == 1:
-            c.damage("1d8", 0)
+            c.damage("1d8", 0, hit=c.result)
 
 
 @power(
@@ -2596,7 +2596,7 @@ def m5908a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -2615,7 +2615,7 @@ def m5908a2(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.flat(4)
+            c.flat(4, hit=c.result)
 
 
 @power(
@@ -2674,7 +2674,7 @@ def m6014a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.damage("3d4", 0)
+            c.damage("3d4", 0, hit=c.result)
 
 
 @power(
@@ -3409,7 +3409,7 @@ def m6172a1(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
-            c.flat(5)
+            c.flat(5, hit=c.result)
         c.shift(1)
 
 

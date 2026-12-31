@@ -283,7 +283,7 @@ def f618b(c: Cast) -> None:
     """"All targets hit by the power" -- the trigger names one, so the
     extra lands on that one. A `Hit` is announced per target, so a burst
     that hits three pays three times, which is the printed line."""
-    c.flat(c.roll("1d10"), dtype=DamageType.RADIANT, on=c.trigger.target)
+    c.damage("1d10", dtype=DamageType.RADIANT, on=c.trigger.target, hit=c.trigger)
 
 
 _granted("f620", "f620b")
@@ -315,7 +315,7 @@ def f620b(c: Cast) -> None:
         spent.append(1)
         extra = c.total("crit_damage", on=me)
         if extra:
-            c.flat(extra, on=ev.target)
+            c.flat(extra, on=ev.target, hit=ev)
 
     c.watch(Hit, ordinary, on=me, until=When.EONT, label=c.ref)
 

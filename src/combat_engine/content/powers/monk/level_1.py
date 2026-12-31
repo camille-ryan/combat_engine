@@ -98,7 +98,7 @@ def p11208(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.dex_mod)
         if was_bloodied and c.str_mod > 0:
-            c.flat(c.str_mod)
+            c.flat(c.str_mod, hit=c.result)
             victim = c.target
             c.bonus(
                 "damage", c.str_mod, on=c.me, until=When.EONT, once=True,
@@ -404,7 +404,7 @@ def p13136(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.dex_mod)
         if c.wielding("mace") or c.wielding("staff"):
-            c.flat(c.con_mod)
+            c.flat(c.con_mod, hit=c.result)
         c.slowed(until=When.EONT)
 
 

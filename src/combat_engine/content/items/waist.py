@@ -2148,7 +2148,7 @@ def i1292x1(c: Cast) -> None:
 def i1357x1(c: Cast) -> None:
     if not c.ammunition():
         return
-    c.damage(f"{_plus(c)}d6", dtype=DamageType.COLD)
+    c.damage(f"{_plus(c)}d6", dtype=DamageType.COLD, hit=c.trigger)
     c.slowed(until=When.EOTNT)
 
 
@@ -2159,7 +2159,7 @@ def i1357x1(c: Cast) -> None:
 def i1735x1(c: Cast) -> None:
     if not c.ammunition():
         return
-    c.damage(f"{_plus(c)}d6", dtype=DamageType.LIGHTNING)
+    c.damage(f"{_plus(c)}d6", dtype=DamageType.LIGHTNING, hit=c.trigger)
 
 
 @power("i2576x1", level=3, cls=ITEM, action=ActionType.NONE,

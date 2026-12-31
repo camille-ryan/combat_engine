@@ -958,7 +958,7 @@ def m5002a4(c: Cast) -> None:
     )
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 _M5002_FRIEND_BLED = "an ally within 3 squares of the m5002 is first bloodied"

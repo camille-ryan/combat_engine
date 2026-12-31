@@ -388,7 +388,7 @@ def m1823a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -406,7 +406,7 @@ def m1823a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied(c.me):
-            c.flat(5, dtype=DamageType.NECROTIC)
+            c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

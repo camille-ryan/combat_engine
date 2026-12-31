@@ -542,7 +542,7 @@ def p4385(c: Cast) -> None:
             c.damage(c.w(1, hand="off" if swing else "main"), c.str_mod)
     if landed == 2:
         c.prone()
-        c.flat(max(0, c.wis_mod))
+        c.flat(max(0, c.wis_mod), hit=c.result)
     elif landed == 0:
         for foe in c.enemies():
             c.grants_advantage(on=c.me, to=foe, until=When.SONT)

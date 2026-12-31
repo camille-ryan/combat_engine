@@ -2015,7 +2015,7 @@ def m5008a4(c: Cast) -> None:
     every other rider in the tree shows in the log."""
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim)
+        c.damage("2d6", dtype=DamageType.PSYCHIC, on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------

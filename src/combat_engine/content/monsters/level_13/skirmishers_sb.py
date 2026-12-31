@@ -3740,7 +3740,7 @@ def m6149a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER)
+        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER, hit=c.result)
     c.push(2)
 
 

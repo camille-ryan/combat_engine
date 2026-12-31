@@ -814,7 +814,7 @@ def m5540a3(c: Cast) -> None:
         c.forbid("m5540a4", on=c.me, until=When.ENCOUNTER)
     if c.strike():
         c.hit()
-        c.damage("3d6", dtype=DamageType.FIRE)
+        c.damage("3d6", dtype=DamageType.FIRE, hit=c.result)
         c.ongoing(5, DamageType.FIRE)
 
 

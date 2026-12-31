@@ -1901,7 +1901,7 @@ def m2241a2(c: Cast) -> None:
     if c.strike():
         if c.crit:
             c.hit()
-            c.flat(6, dtype=DamageType.NECROTIC)
+            c.flat(6, dtype=DamageType.NECROTIC, hit=c.result)
         else:
             c.hit()
         victim = c.target
@@ -4065,7 +4065,7 @@ def m6447a1(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.damage("1d6", 0)
+        c.damage("1d6", 0, hit=c.result)
     c.immobilized(until=When.EONT)
 
 

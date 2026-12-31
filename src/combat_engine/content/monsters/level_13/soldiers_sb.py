@@ -255,7 +255,7 @@ def m115829a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.marked():
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -1739,7 +1739,7 @@ def m2643a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("1d6"))
+            c.flat(c.roll("1d6"), hit=c.result)
         c.slowed(until=When.EONT)
 
 
@@ -2301,7 +2301,7 @@ def m4463a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(c.roll("4d8"))
+            c.flat(c.roll("4d8"), hit=c.result)
         c.mark(until=When.EONT)
 
 
@@ -2673,7 +2673,7 @@ def m4610a0(c: Cast) -> None:
     )
     c.hit()
     if already:
-        c.damage("1d8")
+        c.damage("1d8", hit=c.result)
     c.immobilized(until=When.SAVE_ENDS)
 
 

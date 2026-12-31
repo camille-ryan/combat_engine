@@ -628,7 +628,7 @@ def m265a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
     c.shift(1)
 
 
@@ -647,7 +647,7 @@ def m265a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.result is not None and c.result.advantage:
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
 
 
 @power(
@@ -694,7 +694,7 @@ def m2798a0(c: Cast) -> None:
     )
     c.hit()
     if burning:
-        c.damage("1d10", dtype=DamageType.ACID)
+        c.damage("1d10", dtype=DamageType.ACID, hit=c.result)
 
 
 _M2798_ALLY_DOWN = "another of the hive within 10 squares drops to 0 hit points"
@@ -1065,7 +1065,7 @@ def m485a0(c: Cast) -> None:
         was_prone = c.is_(Condition.PRONE)
         c.hit()
         if was_prone:
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
         elif c.result is not None and c.result.advantage:
             c.prone()
     c.shift(4)

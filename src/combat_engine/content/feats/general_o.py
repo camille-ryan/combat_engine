@@ -322,7 +322,7 @@ def f2902b(c: Cast) -> None:
         return
     already = c.is_(Condition.SLOWED)
     c.damage(c.w(), 0)
-    c.damage(0, best, dtype=DamageType.POISON)
+    c.damage(0, best, dtype=DamageType.POISON, hit=c.result)
     if already:
         c.immobilized(until=When.EONT)
     else:
@@ -1323,7 +1323,7 @@ def f3046(c: Cast) -> None:
         def landed(hit: Any) -> None:
             if hit.result is not blow:
                 return
-            c.damage(dice, dtype=DamageType.POISON, on=hit.target)
+            c.damage(dice, dtype=DamageType.POISON, on=hit.target, hit=hit)
 
         c.watch(Hit, landed, until=When.EOT, once=True)
 
@@ -1387,7 +1387,7 @@ def f3065b(c: Cast) -> None:
     best = max(c.dex_mod, c.cha_mod)
     if c.strike(plus=best - c.attack_mod):
         c.damage(c.w(), best)
-        c.damage("1d6", dtypes=(DamageType.COLD, DamageType.NECROTIC))
+        c.damage("1d6", dtypes=(DamageType.COLD, DamageType.NECROTIC), hit=c.result)
         c.insubstantial(on=c.me, until=When.EONT)
 
 

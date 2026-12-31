@@ -467,7 +467,7 @@ def m115769a1(c: Cast) -> None:
     plus = 2 if c.bloodied(on=c.me) else 0
     if c.strike():
         c.hit()
-        c.flat(plus)
+        c.flat(plus, hit=c.result)
         c.mark(until=When.EONT)
 
 
@@ -1683,7 +1683,7 @@ def m5825a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.target == _current_quarry(c):
-            c.flat(5)
+            c.flat(5, hit=c.result)
         c.prone()
 
 
@@ -1896,7 +1896,7 @@ def m5857a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.charge:
-            c.damage("1d8", 0)
+            c.damage("1d8", 0, hit=c.result)
         c.grab(dc=15)
 
 

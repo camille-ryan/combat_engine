@@ -122498,6 +122498,60 @@ def each_part_of_a_hit_meets_its_own_resistance(out: Result) -> None:
              str(got))
 
 
+def every_part_of_a_hit_says_which_hit(out: Result) -> None:
+    """Read from the rows: after a hit's first damage, another damage call on the same
+    target is part of that hit and says so with `hit=`. Left out, a bonus to damage counts
+    twice and resist all comes off twice, and nothing goes red. #2702, #2705.
+    """
+    import ast
+    from pathlib import Path
+
+    #: The card gives this damage a sentence of its own: "the target takes damage equal
+    #: to ...", or the target hurts itself.
+    alone = {"p6997", "p11394", "p11216", "p3405"}
+    deals = {"c.hit", "c.damage", "c.flat"}
+    swings = {"strike", "attack", "basic", "use_power", "charge_at"}
+
+    def attacks(node: ast.AST) -> bool:
+        return any(isinstance(x, ast.Attribute) and x.attr in swings for x in ast.walk(node))
+
+    def loose(call: ast.AST) -> bool:
+        return (isinstance(call, ast.Call) and ast.unparse(call.func) in deals
+                and not {k.arg for k in call.keywords} & {"hit", "half", "on"})
+
+    def found(tree: ast.AST) -> set[tuple[str, str]]:
+        got: set[tuple[str, str]] = set()
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            for node in ast.walk(fn):
+                for block in (getattr(node, "body", None), getattr(node, "orelse", None)):
+                    first = False
+                    for step in block if isinstance(block, list) else ():
+                        if isinstance(step, ast.Expr):
+                            if loose(step.value):
+                                if first:
+                                    got.add((fn.name, ast.unparse(step)))
+                                first = True
+                        elif attacks(step):
+                            first = False
+                        elif first and isinstance(step, ast.If):
+                            got |= {(fn.name, ast.unparse(x))
+                                    for x in ast.walk(step) if loose(x)}
+        return got
+
+    sample = ast.parse("def r(c):\n if c.strike():\n  c.hit()\n  if c.crit:\n   c.flat(2)")
+    out.that(found(sample) == {("r", "c.flat(2)")}, "the reader finds a loose part")
+    content = Path(__file__).resolve().parent.parent / "src/combat_engine/content"
+    files = sorted(content.rglob("*.py"))
+    got = set().union(*(found(ast.parse(f.read_text())) for f in files))
+    out.that(len(files) > 100 and {r for r, _ in got} >= alone,
+             "the rows were read, and the ones that stand alone are still there",
+             f"{len(files)} files, {sorted(r for r, _ in got)}")
+    bad = sorted(x for x in got if x[0] not in alone)
+    out.that(not bad, "no part of a hit is dealt as a blow of its own", str(bad[:8]))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -251237,6 +251291,11 @@ DRIVERS = {
         each_part_of_a_hit_meets_its_own_resistance,
         "each part of a hit meets the resistance to its own type, and resist all counts "
         "once for the hit (#2707)",
+    ),
+    "parts_say_which_hit": (
+        every_part_of_a_hit_says_which_hit,
+        "a row's second damage call on the same target says which hit it belongs to "
+        "(#2702, #2705)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

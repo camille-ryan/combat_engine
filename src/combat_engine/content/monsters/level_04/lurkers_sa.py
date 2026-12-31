@@ -851,7 +851,7 @@ def m4737a0(c: Cast) -> None:
     if c.strike():
         c.hit()
         if dark:
-            c.flat(6)
+            c.flat(6, hit=c.result)
 
 
 @power(
@@ -1616,7 +1616,7 @@ def m6584a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if unseen:
-            c.damage("1d8")
+            c.damage("1d8", hit=c.result)
 
 
 @power(

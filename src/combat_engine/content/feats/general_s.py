@@ -551,7 +551,7 @@ def f3692b(c: Cast) -> None:
 
     def struck(ev: Any) -> None:
         if ev.target == foe and ev.attacker in friends:
-            c.flat(2, on=foe)
+            c.flat(2, on=foe, hit=ev)
 
     c.watch(Hit, struck, until=When.EONT)
 
@@ -1678,7 +1678,7 @@ def f3745(c: Cast) -> None:
 
     def crit(ev: Any) -> None:
         if ev.attacker == c.me and ev.critical and c.size_of(ev.target).order > mine:
-            c.flat(c.roll("1d6"), on=ev.target)
+            c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(Hit, crit, until=When.ENCOUNTER)
 

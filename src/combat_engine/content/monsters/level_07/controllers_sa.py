@@ -2705,7 +2705,7 @@ def m3999a0(c: Cast) -> None:
     max-dice-plus-bonus, so no body code is needed for it."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

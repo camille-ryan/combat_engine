@@ -285,7 +285,7 @@ def p4818(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
-    c.damage(_extra(c, 6))
+    c.damage(_extra(c, 6), hit=c.result)
 
 
 @power(
@@ -385,7 +385,7 @@ def p563(c: Cast) -> None:
     over at all."""
     if c.strike():
         c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
-        c.damage(_extra(c, 8))
+        c.damage(_extra(c, 8), hit=c.result)
     if c.first and not in_rage(c):
         for defence in ALL_DEFENCES:
             c.penalty(defence, 2, on=c.me, until=When.SONT)

@@ -1105,7 +1105,7 @@ def m5441a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.crit:
-            c.flat(5, dtype=DamageType.FORCE)
+            c.flat(5, dtype=DamageType.FORCE, hit=c.result)
             c.prone()
 
 
@@ -1469,7 +1469,7 @@ def m6599a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if uncovered:
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 # --------------------------------------------------------------------------
@@ -1535,7 +1535,7 @@ def m6623a3(c: Cast) -> None:
     if c.strike():
         c.hit()
         if uncovered:
-            c.damage("1d6", dtype=DamageType.PSYCHIC)
+            c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 # --------------------------------------------------------------------------

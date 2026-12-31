@@ -307,7 +307,7 @@ def m115940a1(c: Cast) -> None:
         return
     c.hit()
     if any(c.is_(cond) for cond in _HELPLESS_ENOUGH):
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -481,7 +481,7 @@ def m1974a0(c: Cast) -> None:
     c.hit()
     crowd = len(_kin_beside(c, victim, "m1974a0"))
     if crowd:
-        c.flat(crowd, dtype=DamageType.NECROTIC)
+        c.flat(crowd, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 # ==========================================================================
@@ -582,7 +582,7 @@ def m2639a0(c: Cast) -> None:
         return
     c.hit()
     if c.is_(Condition.IMMOBILIZED):
-        c.flat(5, dtype=DamageType.PSYCHIC)
+        c.flat(5, dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -633,7 +633,7 @@ def m3923a0(c: Cast) -> None:
         return
     c.hit()
     if c.crit:
-        c.flat(4, dtype=DamageType.FIRE)
+        c.flat(4, dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

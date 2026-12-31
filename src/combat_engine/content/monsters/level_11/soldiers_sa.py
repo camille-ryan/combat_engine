@@ -1048,7 +1048,7 @@ def m2091a0(c: Cast) -> None:
     c.hit()
     picked = c.choose(list(PICKABLE), f"{c.ref}: which element")
     if picked is not None:
-        c.damage("1d10", dtype=picked)
+        c.damage("1d10", dtype=picked, hit=c.result)
 
 
 @power(
@@ -1314,7 +1314,7 @@ def m2344a0(c: Cast) -> None:
     if c.strike(plus=2 if hurt else 0):
         c.hit()
         if hurt:
-            c.flat(2)
+            c.flat(2, hit=c.result)
 
 
 @power(
@@ -1336,7 +1336,7 @@ def m2344a1(c: Cast) -> None:
     """
     victim = c.target
     if victim is not None and c.charge_at(victim) and c.landed:
-        c.flat(10, on=victim)
+        c.flat(10, on=victim, hit=c.swing)
 
 
 @power(
@@ -1436,7 +1436,7 @@ def m2355a0(c: Cast) -> None:
     else:
         c.hit()
         if weak:
-            c.flat(5)
+            c.flat(5, hit=c.result)
     c.world.effects.apply(
         victim, me, When.SAVE_ENDS, label=f"{c.ref} mark",
         relations=[(Relation.MARKED_BY, me, victim)],
@@ -1466,7 +1466,7 @@ def m2355a1(c: Cast) -> None:
     if c.strike():
         c.hit()
         if c.bloodied():
-            c.flat(5, dtype=DamageType.PSYCHIC)
+            c.flat(5, dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 # ==========================================================================
