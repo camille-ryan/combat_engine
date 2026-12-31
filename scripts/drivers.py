@@ -38451,6 +38451,20 @@ def conjurer_count(out: Result) -> None:
              " leaving the servant at a count of zero",
              f"servant {theirs3.rolled if theirs3 else '?'}")
 
+    # Somebody else on the very same count comes after the pair, not between them.
+    world4, me4, _ = _board()
+    enc4 = world4.encounter
+    level = world4.need(me4, Initiative).rolled
+    tied = enc4.join(loader.spawn(world4, "m1932", (1, 1)), count=level)
+    rival = enc4.order[tied]
+    first, second = (Cast(world=world4, me=me4, ref="drivers:conjurer").summon(
+        "m1932c0", after=me4) for _ in range(2))
+    here = enc4.order.index(me4)
+    out.that(world4.need(rival, Initiative).rolled == level
+             and enc4.order[here:here + 3] == [me4, first, second] and rival in enc4.order,
+             "**with a rival on the same count, both servants still go straight after their "
+             "conjurer, first come first**", f"{enc4.order} me {me4} rival {rival}")
+
     # ---- and the row that wanted it from the other end -----------------
     #
     # `m5624a4` is "four <minions> appear in its space … these act on the
@@ -40891,14 +40905,17 @@ def a_teleport_to_a_named_square_arrives(out: Result) -> None:
         if other not in (near, foe):
             place(world, other, free(world, at(world, near), 6, 20)[-1])
     place(world, foe, free(world, at(world, near), 4, 5)[0])
-    mark = len(world.bus.log)
+    stood, mark = at(world, foe), len(world.bus.log)
     use(world, me, "i1350p2", spend=False, trigger=AttackDeclared(
         attacker=me, target=near, power="mba", vs=AC))
     swung = [e.target for e in world.bus.log[mark:]
              if isinstance(e, AttackDeclared) and e.attacker == me]
-    out.that(distance(at(world, me), at(world, foe)) == 1 and swung == [foe],
+    # Where it landed, not where they are now: the swing may push.
+    landed = [e.at for e in world.bus.log[mark:]
+              if isinstance(e, MoveEnd) and e.kind_ == "teleport" and e.actor == me]
+    out.that(bool(landed) and distance(landed[0], stood) == 1 and swung == [foe],
              "i1350p2: it lands beside a second enemy, and swings at that one",
-             f"{at(world, me)} {at(world, foe)} {swung}")
+             f"{landed} {stood} {swung}")
 
     # -- the square beside somebody, by a wall ------------------------------
     from combat_engine.content.feats import general_u
@@ -67589,6 +67606,8 @@ def a_prerequisite_term_resolves(out: Result) -> None:
                              background=leaf["background"]), []
         if "class" in leaf:
             return Character(cls=leaf["class"], level=10, race="r2"), []
+        if "skill" in leaf:
+            return Character(cls="fighter", level=10, race="r2", skills=(leaf["skill"],)), []
         # **A `source` leaf, which this builder did not know** -- so every
         # posing for `q36` came back `None` and the arm below reported it
         # *never satisfiable*. It is satisfiable: `meets` answers True for
@@ -124180,7 +124199,7 @@ def a_burst_leaves_rough_ground(out: Result) -> None:
     cards = {ref: re.sub(r"\s+", " ", text or "")
              for ref, text in game().execute("SELECT ref, spec FROM trap")}
     odd = [r for r in terrain.ROUGHENS if not re.search(
-        r"(area|burst|blast|squares)[^.]{0,60}difficult terrain", cards[r])]
+        r"(area|burst|blast|squares)[^.]{0,60}diffi ?cult terrain", cards[r])]
     out.that(not odd, "each card says so", str(odd))
 
     def board(ref: str, at: tuple[int, int], die: int) -> tuple[World, int, int]:
@@ -124204,9 +124223,11 @@ def a_burst_leaves_rough_ground(out: Result) -> None:
                 traps.wake(world, eid)
             else:
                 traps.go_off(world, eid, one)
-            rough, size = set(world.grid.difficult), trap.size
+            rough = set(world.grid.difficult)
+            size = trap.size if trap.rough is None else trap.rough
+            least = size * size if trap.shape == "blast" else 2 * size + 1
             far = {sq for sq in rough if distance((20, 20), sq) > size}
-            if len(rough) < 2 * size + 1 or (20, 21) in rough \
+            if len(rough) < min(least, 2 * size + 1) or (20, 21) in rough \
                     or (trap.shape == "burst" and (far or (20 + size, 20) not in rough)) \
                     or (trap.shape == "blast" and len(rough) > size * size):
                 bad[ref, die] = (len(rough), size, len(far))
@@ -201458,7 +201479,7 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
     from combat_engine.db import game
     from combat_engine.engine import Gear, When, Window
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health, Ident, Mods, Powers
+    from combat_engine.engine.components import Health, Ident, Mods, Position, Powers
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import (
         AttackDeclared,
@@ -201468,6 +201489,7 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
         EffectApplied,
         Hit,
     )
+    from combat_engine.engine.movement import place
     from combat_engine.engine.query import enemies
     from combat_engine.engine.types import Condition, DamageType, Keyword, Usage
 
@@ -201633,8 +201655,11 @@ def with_this_weapon_is_not_with_a_spell(out: Result) -> None:
         rolls: list[Any] = []
         world.bus.on(DamageRolled, rolls.append)
         dealt = []
+        spot = {who: world.need(who, Position).square for who in (me, enemies(world, me)[0])}
         for _ in range(2):
             rolls.clear()
+            for who, square in spot.items():    # a feat of the dealt hero's may have pushed it
+                place(world, who, square)
             played(world, me, "mba")
             dealt.append(sum(e.amount for e in rolls))
         sums.append(dealt)
