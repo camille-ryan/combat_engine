@@ -929,6 +929,9 @@ _BACK = (("back",),)
 #: are left out that need words this hasn't got: downhill, toward a named thing, an effect
 #: rolled on a table, a teleport.
 #:
+#: `("roll", 6, (4, step), (6, step))` rolls a d6 and plays the last line it reached,
+#: which may hold several steps. It comes last: the card's text reads on from it.
+#:
 #: `("already", "slowed", ...)` stands in place of the rest for a target who already was,
 #: and `("spared", ...)` in place of the damage too. #2575.
 ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
@@ -956,6 +959,7 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     # Neither says how long it slows. As long as the zone the same burst makes.
     "t:42": (("pull", 4), _held("slowed", last="next"),),
     "t:45": (("push", 1),),
+    "t:48": (("slide", 3), ("roll", 6, (4, ("prone",)), (6, _held("slowed"))),),
     "t:56": (("push", 1),),
     "t:57": (_held("restrained", escape=18, after=("prone",)),),
     "t:58": (("already", "slowed", ("damage", "1d8", "acid"), _held("slowed", last="trap")),
@@ -1327,7 +1331,6 @@ TRAP_CONDITION: dict[str, tuple[str, ...]] = {
     "t:25": ("DAZED",),
     "t:35": ("IMMOBILIZED",),
     "t:41": ("SLOWED",),
-    "t:48": ("SLOWED",),
     "t:50": ("RESTRAINED",),
     "t:75": ("IMMOBILIZED",),
     "t:84": ("DOMINATED",),

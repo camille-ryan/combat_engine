@@ -920,6 +920,11 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             _play(world, eid, victim, trap, tuple(how))
         elif what == "crit":        # this on a critical hit, and otherwise the next
             _play(world, eid, victim, trap, tuple(how[:1] if crit else how[1:]))
+        elif what == "roll":        # a die, and the last line whose number it reached
+            faces, *lines = how
+            got = world.rng.die(faces)
+            _play(world, eid, victim, trap,
+                  next((tuple(does) for n, *does in reversed(lines) if got >= n), ()))
         elif what in ("push", "pull", "slide"):
             far = speed(world, victim) if how[0] == "speed" else how[0]
             if far == "out":        # to the nearest square its burst doesn't reach

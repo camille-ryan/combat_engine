@@ -74,6 +74,14 @@ def _step(what: str, how: tuple[Any, ...]) -> str:
     if what == "crit":
         rest = steps(how[1:])
         return f"{steps(how[:1])} on a critical hit" + (f", otherwise {rest}" if rest else "")
+    if what == "roll":
+        die, *lines = how
+        ends = [line[0] - 1 for line in lines[1:]] + [die]
+        said = [f"{at}-{to} {steps(does)}" if to > at else f"{at} {steps(does)}"
+                for (at, *does), to in zip(lines, ends, strict=True)]
+        if low := lines[0][0] - 1:
+            said.insert(0, f"{f'1-{low}' if low > 1 else '1'} nothing more")
+        return f"on a d{die}: {'; '.join(said)}"
     if what == "push" and how[0] == "out":
         return "pushed to the nearest square it doesn't reach"
     if what in ("push", "pull", "slide"):

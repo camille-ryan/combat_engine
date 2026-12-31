@@ -47356,6 +47356,9 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
             return ["grabbed", *(rf"card:\b{n}\b" for n in how[:2]), *" ".join(how[2:]).split()]
         if what in ("push", "pull", "slide") and how[1:]:
             return [what, str(how[0]), "random direction"]
+        if what == "roll":
+            return [f"Roll 1d{how[0]}", *(w for n, *does in how[1:]
+                                          for w in (str(n), *(w for x in does for w in words(x))))]
         if what in ("crit", "both"):
             return ["critical hit" if what == "crit" else "", *(w for x in how for w in words(x))]
         if what != "hold":
@@ -47367,7 +47370,8 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
                     "stop": ["falls?|into the pit|movement stops"],
                     "back": ["returns to"]}.get(what, [what, str(how[0]) if how else ""])
         more = how[2] if len(how) > 2 else {}
-        found = [*({"blinded": "blind", "removed": "removed|vanishes"}.get(w, w)
+        found = [*({"blinded": "blind", "removed": "removed|vanishes",
+                    "pinned": "unable to stand"}.get(w, w)
                    for w in how[0].split()), lasting.get(how[1], "")]
         found += [w for n, kinds in [more["burn"]] for w in
                   (rf"ongoing {n}|takes {n} damage|ongoing damage increases to {n}",
@@ -47388,7 +47392,7 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
     wrong, idle, made_up = [], [], []
     for ref, does in terrain.ON_A_HIT.items():
         hit = re.search(r"Hit ?:.*", cards[ref])
-        line = re.split(r"Countermeasures", hit[0] if hit else "")[0]
+        line = re.split(r"(?<!see )Countermeasures", hit[0] if hit else "")[0]
         wrong += [(ref, w) for step in does for w in words(step)
                   if w and not re.search(w.removeprefix("card:"),
                                          cards[ref] if w.startswith("card:") else line, re.I)]
@@ -47407,6 +47411,25 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
     out.that(not idle, "**and every one can be laid, and does something when it hits**",
              str(idle))
     out.that(not made_up, "and none does damage its card doesn't print", str(made_up))
+
+    # -- one that rolls for what comes after the slide.
+    got, ends = {}, set()
+    for face in range(1, 7):
+        world, who, eid = board("t:48", die=1)          # that one missed
+        rolls = world.rng.die
+        world.rng.loaded = 20
+        world.rng.die = lambda n, face=face, rolls=rolls: face if n == 6 else rolls(n)
+        x, y = world.need(who, Position).square
+        traps.fire(world, eid, who, why="drivers")
+        now = world.need(who, Position).square
+        got[face] = (max(abs(now[0] - x), abs(now[1] - y)),
+                     is_(world, who, Condition.PRONE), is_(world, who, Condition.SLOWED))
+        ends |= {e[1] for e in held(world, who) if "slowed" in e[0]}
+    out.that(got == {1: (3, False, False), 2: (3, False, False), 3: (3, False, False),
+                     4: (3, True, False), 5: (3, True, False), 6: (3, False, True)}
+             and ends == {When.SAVE_ENDS.value},
+             "**t:48 slides whoever it hits 3 squares, and on a d6 knocks them down with 4 or 5"
+             " and slows them with 6**", f"{got} {ends}")
 
     # -- three whose length or damage is somewhere else on the card. #2575.
     for ref, flat in (("t:42", False), ("t:268", True)):
@@ -127941,6 +127964,15 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
              and "Attack: whoever set it off, vs. AC" in shot.does,
              "one that shoots only whoever steps on it lights just that square",
              str(shot)[:200])
+    world.despawn(eid)
+
+    eid, _ = lay("t:48")
+    told = shown(eid)
+    want = ("Hit: slid 3 squares, on a d6: 1-3 nothing more; 4-5 knocked prone; "
+            "6 slowed (save ends)")
+    out.that(told is not None and want in told.does,
+             "**one that rolls for the rest of its hit says what each number does**",
+             str(told and told.does))
     world.despawn(eid)
 
     eid, trap = lay("t:7")
