@@ -2971,6 +2971,24 @@ def shove_burns(world: Any, shover: int, target: int, how: Any, far: int) -> dic
     return {to: best(to, far - 1, inside(to) - was) for to in steps(at.square)}
 
 
+def _still_struck(world: Any, actor: int, spots: list[Any]) -> set[Any]:
+    """The squares where the blow this creature is slipping away from would still land.
+    Out of its reach, an interrupt makes it miss. #2703."""
+    from combat_engine.engine import lost
+
+    now = world.running[-1] if world.running else None
+    row = get(now.ref) if now is not None else None
+    blow = getattr(now, "trigger", None)
+    if row is None or blow is None or row.action_of(now.branch) not in lost.INTERRUPTS:
+        return set()
+    way = getattr(getattr(blow, "result", None), "way", None) or getattr(
+        getattr(blow, "blow", None), "way", None)
+    # A friend sent off by the power was perhaps never aimed at.
+    if way is None or actor not in {getattr(blow, "target", None), *way.among}:
+        return set()
+    return lost.still_reached(world, blow, actor, spots)
+
+
 def _being_shoved(world: Any, shover: int) -> tuple[int, Any, int] | None:
     """Whom this creature is shoving now, how, and how many squares are left."""
     from combat_engine.engine.events import ForcedMove, Moved
@@ -4884,6 +4902,9 @@ class DoctrinePolicy:
                     + _falls(world, actor, sq)
                     for sq in options}
             options = [sq for sq in options if risk[sq] <= 0] or options
+            if not mindless(world, actor):
+                still = _still_struck(world, actor, options)
+                options = [sq for sq in options if sq not in still] or options
             # The badly hurt step away: the score sees nothing in that. #2530.
             if not retreat and (
                     best := self.best_step(world, actor, kind, options)) is not None:
