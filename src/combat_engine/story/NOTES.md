@@ -3837,3 +3837,16 @@ note also said what the try was for.
 On 25 obstacles written by somebody who hadn't seen the code, two blind readers, 94
 replies a side: right 63 and 60 before, 77 and 77 after; faults 26 and 28, then 10 and 11.
 Measured in challenges only, so only a challenge's note says it.
+
+## Holding a reply against the record, by one letter (#2666)
+
+The form copied out the record's line before it gave its verdict, and that was most of the
+time. One letter with worked examples caught 71 of 76 clashes against the form's 60, on
+lines written by somebody who hadn't seen it.
+
+**It needs the whole record.** With only the lines that share a word it caught 63: "I
+never had any children" shares no word with "her sons went to sea". So a short record is
+shown whole. Records longer than ten lines were never tried, so ten is the most.
+
+**The other two questions keep the form.** Whether a line says the same as a note is asked
+the same way, and one letter was only measured for a clash.

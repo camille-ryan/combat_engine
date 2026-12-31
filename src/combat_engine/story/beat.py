@@ -58,7 +58,7 @@ from typing import Any
 from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
-from . import heard, llm, meant, tabletalk, whosays
+from . import heard, llm, meant, onrecord, tabletalk, whosays
 from .graph import Fact
 from .module import SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
@@ -2925,7 +2925,7 @@ class Director:
             # refused for it. asked: who is the lord here? #2199.
             if not says or (intent.note and _to_the_word(says, bare)) or (not (
                     intent.note and _stretched(says, known)) and not self.clash(
-                    says, nearest(f"{intent.wondered} {says}", record))):
+                    says, record, intent.wondered)):
                 break
             # asked: who are the mages of this hall? 19 asked again, and 11 of
             # those still went against the record.
@@ -3036,7 +3036,7 @@ class Director:
                     and not _new_names(says, known) \
                     and not whosays.as_another(npc.name, says, asks) \
                     and not self._tells(says, npc.hides, list(npc.knows)) \
-                    and not self.clash(says, nearest(f"{asks} {says}", record)):
+                    and not self.clash(says, record, asks):
                 return sentence(says)
             self.refused.append(f"a small answer: {big or says[:80]}")
             # Told nothing new, it writes the same line three times.
@@ -3151,11 +3151,18 @@ class Director:
         return any(self._compare(re.split(r",? but ", x, maxsplit=1)[-1], record)
                    == _COMPARED[0] for x in re.findall(r"[^.!?]+[.!?]*", says))
 
-    def clash(self, says: str, record: list[str]) -> bool:
-        """Does any of this go against what is on record?"""
-        return any(self._compare(line, record) == _COMPARED[1]
-                   for line in re.findall(r"[^.!?]+[.!?]*", says)
-                   if _could_clash(line, record))
+    def clash(self, says: str, record: list[str], about: str = "") -> bool:
+        """Does any of this go against what is on record? `about`: what it answers."""
+        near = nearest(f"{about} {says}", record)
+        whole = onrecord.shown(near, record)
+        for line in re.findall(r"[^.!?]+[.!?]*", says):
+            if whole and _could_clash(line, near):
+                wrong = onrecord.against(self.roles["match"], line, whole)
+                if wrong is None:       # no odds from this one, so the form it was before
+                    wrong = self._compare(line, near) == _COMPARED[1]
+                if wrong:
+                    return True
+        return False
 
     def _fits(self, note: str, asks: str) -> bool:
         """Does this note answer the question at all? 0 of 14 that do not got
@@ -3750,7 +3757,8 @@ class Director:
                 does, says = whosays.clean(
                     npc.name, str(row.get("does", "")), str(row.get("says", "")))
                 says = tabletalk.said(says)
-                near = nearest(says, [*record, *npc.knows, npc.aims, npc.looks])
+                held = [*record, *npc.knows, npc.aims, npc.looks]
+                near = nearest(says, held)
                 if does and (whosays.did(does, so_far) or (
                         "beard" in does and "beard" not in npc.looks)):
                     does = ""
@@ -3766,7 +3774,7 @@ class Director:
                     or ("it gave away what they keep to themselves"
                         if _gives_away(says, list(npc.hides)) else "")
                     or (f"it went against what is true: {' '.join(near[:3])}"
-                        if says and self.clash(says, near) else ""))
+                        if says and self.clash(says, held) else ""))
                 if why[npc.name]:
                     self.refused.append(why[npc.name])
                 else:
@@ -3867,8 +3875,7 @@ class Director:
                 parts = [x.strip() for x in re.findall(r"[^.!?]+[.!?]*", happens)]
                 if len(parts) > 1 and not amiss(parts[0]):
                     happens, why = parts[0], ""
-            if not why and self.clash(
-                    happens, nearest(f"{words} {happens}", [*true, *kept])):
+            if not why and self.clash(happens, [*true, *kept], words):
                 why = "it went against what is true there"
             if not why:
                 if playing.told is not None:

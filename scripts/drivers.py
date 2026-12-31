@@ -161278,8 +161278,8 @@ def a_stranger_says_who_they_are(out: Result) -> None:
         def _retell(self, *_a: Any, **_k: Any) -> str:
             return self.news
 
-        def clash(self, says: str, record: list[str]) -> bool:
-            del says, record
+        def clash(self, says: str, record: list[str], about: str = "") -> bool:
+            del says, record, about
             return False
 
     def play(module: Any, news: str = "", camp: Any = None,
@@ -177249,6 +177249,77 @@ def a_companions_moment_has_something_in_it(out: Result) -> None:
     now = {a.slot: a.wants for a in run_mod.actors_for(campaign)}
     out.that(now[1] == table[campaign.party.sheets[1].cls.lower()] and now[2] == "to see the sea",
              "in a story begun before, too, unless they were given one", f"{now}")
+
+
+def a_reply_is_held_against_the_whole_record(out: Result) -> None:
+    """#2666: one letter for each sentence, with all of a short record in view.
+
+    With only the lines that share a word it caught 63 clashes of 76, with all of it 71.
+    """
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import llm, onrecord
+
+    record = ["Oda keeps the mill by the ford.", "Her sons went to sea.",
+              "The bridge fell in spring."]
+    likely = {"C": .9, "S": .05, "N": .05}
+    asked: list[tuple[str, tuple[str, ...]]] = []
+    forms: list[str] = []
+    odds: dict[str, dict[str, float]] = {}
+
+    def letter(_role: Any, messages: list[dict], letters: tuple[str, ...]) -> dict[str, float]:
+        put = messages[-1]["content"]
+        asked.append((put, letters))
+        line = put.rpartition("THE NEW LINE: ")[2]
+        return odds.get(line, {"C": .1, "S": .1, "N": .8})
+
+    def form(_role: Any, messages: list[dict], _schema: dict, **_k: Any) -> dict:
+        forms.append(messages[-1]["content"])
+        return {"record_line": "", "verdict": "cannot both be true"}
+
+    dm = bt.Director(roles=llm.ROLES)
+
+    def clash(says: str, held: list[str], about: str = "") -> bool:
+        asked.clear()
+        forms.clear()
+        with patch.object(llm, "odds", letter), patch.object(llm, "structured", form):
+            return dm.clash(says, held, about)
+
+    wrong = "I never had any children at all."
+    odds[wrong] = likely
+    out.that(clash(wrong, record) and not forms,
+             "a sentence that is most likely against the record is stopped, by one question",
+             f"{len(asked)} letters, {len(forms)} forms")
+    lines = [x[2:] for x in asked[0][0].splitlines() if x.startswith("- ")] if asked else []
+    out.that(lines == record, "and the whole of a short record is shown, in its own order, "
+             "though the sentence shares no word with it", f"{lines}")
+    odds[wrong] = {"C": .4, "S": .3, "N": .3}
+    out.that(not clash(wrong, record), "one that is less likely wrong than right goes through",
+             f"{odds[wrong]}")
+    odds[wrong] = likely
+    out.that(clash(f"The bridge fell last spring. {wrong}", record) and len(asked) == 2,
+             "each sentence is asked about by itself", f"{len(asked)} asked")
+    out.that(not clash("Good evening!", record) and not asked,
+             "a greeting is asked nothing", f"{asked}")
+    out.that(not clash(wrong, []) and not asked and not forms,
+             "and with nothing on record there is nothing to go against", f"{asked}{forms}")
+
+    long = [f"The well at farm {n} is dry." for n in range(30)]
+    long[3] = "Oda keeps the mill by the ford."
+    clash("Oda never kept a mill here.", long)
+    lines = [x[2:] for x in asked[0][0].splitlines() if x.startswith("- ")] if asked else []
+    out.that(len(lines) == onrecord.MOST and long[3] in lines and lines[-1] == long[-1]
+             and lines == [x for x in long if x in lines],
+             "of a long record it's the lines that share its words, and then the latest",
+             f"{lines}")
+    clash("Nobody here says so, not one.", long, "Who keeps the mill?")
+    out.that(bool(asked) and long[3] in asked[0][0],
+             "and what was asked counts for which lines those are", f"{asked[:1]}")
+
+    odds[wrong] = {}
+    out.that(clash(wrong, record) and len(forms) == 1,
+             "with no odds from the model, the form is asked as before", f"{len(forms)} forms")
 
 
 def a_name_nobody_has_heard_of_still_reaches_the_dm(out: Result) -> None:
@@ -241180,6 +241251,10 @@ DRIVERS = {
     "cold_hours": (
         hours_in_the_cold_cost_the_party_healing_surges,
         "hours in the cold cost the party healing surges (#971)",
+    ),
+    "whole_record": (
+        a_reply_is_held_against_the_whole_record,
+        "what somebody says is held against the whole record, one letter a sentence (#2666)",
     ),
     "unknown_name": (
         a_name_nobody_has_heard_of_still_reaches_the_dm,
