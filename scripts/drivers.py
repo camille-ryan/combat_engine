@@ -159730,6 +159730,51 @@ def a_trap_that_can_be_broken_is_shown(out: Result) -> None:
              "a word that says nothing by itself is explained", does)
 
 
+def a_card_says_what_its_page_does(out: Result) -> None:
+    """How a monster gets about but on foot, what a solo does between turns, and the rough
+    ground a trap leaves. #2741, #2738, #2734."""
+    from combat_engine.api import dangers, render
+    from combat_engine.api.session import Session
+    from combat_engine.content import terrain
+    from combat_engine.content.loader import rank_of, spawn
+    from combat_engine.engine.components import Ident, Initiative, Movement, Position, Trap
+
+    fight = Session.create(seed=3, level=1, pcs=["fighter"] * 2)
+    world, me = fight.world, must(fight.current, "a hero to move")
+
+    def card(eid: int) -> Any:
+        return next(a for a in render.state(fight).actors if a.id == fight.wire.id(eid))
+
+    foe = next(e for e, _ in world.each(Ident) if world.need(e, Ident).ref[:1] == "m")
+    moves = world.need(foe, Movement)
+    moves.modes.clear()
+    out.that(card(foe).ways == [], "CONTROL: one that only walks has nothing beside its speed")
+    moves.modes.update(phasing=9, fly=8)
+    out.that(card(foe).ways == ["fly 8", "phasing"],
+             "**a flyer's card says how fast, and going through things has no number**",
+             str(card(foe).ways))
+    count = world.need(foe, Initiative).rolled + 10
+    out.that(card(foe).does == [], "CONTROL: one that acts only on its turn says nothing",
+             str(card(foe).does))
+    must(world.encounter, "a fight").acts_at(foe, count, lambda: None)
+    out.that(card(foe).does == [f"Acts once more each round, at initiative {count}. That is "
+                                "not a turn"] and card(me).does == [],
+             "one that acts between turns says when, and nobody else does", str(card(foe).does))
+    solo = spawn(world, "m491", (0, 0))
+    out.that(rank_of("m491") == card(solo).rank == "solo", "a solo is still called one")
+
+    x, y = world.need(me, Position).square
+    for ref, tail in (("t:19", "after that"), ("t:120", "once it is set off"),
+                      ("t:944", "after that, until the end of its next turn")):
+        eid = terrain.arm(world, (x + 1, y), level=1, printed=terrain.named_trap(ref))
+        does = dangers.trap(world.need(eid, Trap), False, 1)
+        out.that(f"Its area is difficult terrain {tail}" in does,
+                 f"{ref} says how long its rough ground lasts", str(does))
+    plain = terrain.arm(world, (x + 1, y), level=1, printed=terrain.named_trap("t:20"))
+    out.that("difficult" not in str(dangers.trap(world.need(plain, Trap), False, 1)),
+             "CONTROL: one that leaves none does not")
+
+
 def what_a_trap_holds_is_told(out: Result) -> None:
     """The log's words for a hold that turns worse, and for somebody taken away. #2573."""
     from combat_engine.api import render
@@ -202273,12 +202318,14 @@ def a_mini_shows_the_form_somebody_is_in(out: Result) -> None:
     the one it ends on. A body takes what was worn and held with it; new features leave the
     weapon in the hand. #2331."""
     from combat_engine.api import looks, mini, render
+    from combat_engine.api.session import Session
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers, Side, Team
     from combat_engine.engine.dsl import get
     from combat_engine.engine.durations import When
 
-    session = wire_session()
+    # A foe with a face: whoever a seed deals may be a scorpion.
+    session = Session.create(seed=3, level=1, pcs=["fighter", "cleric"], enemies=["m80"])
     world, wire, me = session.world, session.wire, session.current
     assert me is not None
     # Nobody is here to answer, so nothing may be asked.
@@ -249315,6 +249362,10 @@ DRIVERS = {
     "jump_told": (
         a_jump_is_offered_and_told,
         "a jump over a danger is offered with its chance, and told in the log (#2555)",
+    ),
+    "page_card": (
+        a_card_says_what_its_page_does,
+        "a card says how it flies, what it does between turns, and what a trap leaves (#2741)",
     ),
     "break_told": (
         a_trap_that_can_be_broken_is_shown,

@@ -319,6 +319,8 @@ class ActorDTO(BaseModel):
     rank: str = "standard"
     size: str = "medium"
     speed: int = 6
+    #: How else it gets about: `fly 8`, or a bare `phasing`.
+    ways: list[str] = Field(default_factory=list)
     initiative_mod: int = 0
     senses: str | None = None
     mtype: str | None = None
