@@ -117,6 +117,10 @@ _CACHE: dict[str | int, dict[int, Fraction]] = {}
 _DICE = re.compile(r"\s*(\d*)d(\d+)\s*(?:([+-])\s*(\d+))?\s*$")
 
 
+#: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
+Line = tuple[str, str | int, int | Fraction, int, bool, str | int]
+
+
 class Way(NamedTuple):
     """One way an attack can go, and what it deals then."""
 
@@ -130,6 +134,9 @@ class Way(NamedTuple):
     #: For each hit, how often its roll is a critical: above 0 where it was one, below
     #: where it was an ordinary hit. #2544.
     crits: tuple[float, ...] = ()
+    #: The lines each attack roll led to, a roll at a time: what is resisted comes off
+    #: every hit and not off the average. `spread` and `burning` read one. #2722.
+    blows: tuple[tuple[Line, ...], ...] = ()
 
     def at(self, live: float, base: float) -> float:
         """How likely this way is where a roll hits `live` of the time, and not `base`.
@@ -302,8 +309,9 @@ class Ledger(Cast):
         self._at = 0
         #: The kinds of ongoing damage it has laid on its target.
         self.laid_burns: set[DamageType] = set()
-        #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
-        self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
+        self.lines: list[Line] = []
+        #: How many attack rolls had been made when each of them was written down.
+        self.after: list[int] = []
         #: Whose damage is written down. None for everybody but itself.
         self.only: Collection[int] | None = None
         #: While a roll is being announced: what it needs, and if two dice are counted.
@@ -555,8 +563,7 @@ class Ledger(Cast):
             hand=getattr(self, "_swung_hand", "") if swung else "",
         )
 
-    def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
-                                           str | int]) -> None:
+    def _dealt(self, who: int, line: Line) -> None:
         """Write a line down, unless it is a price this creature pays itself. #2013.
 
         In the notes of the row being run. A row tried before it may still be answering its
@@ -565,6 +572,7 @@ class Ledger(Cast):
         into = _RUNNING[-1] if _RUNNING and _RUNNING[-1].me == self.me else self
         if who != into.me if into.only is None else who in into.only:
             into.lines.append(line)
+            into.after.append(into._at)
             if into is not self:
                 from .events import Note
 
@@ -720,7 +728,34 @@ class Ledger(Cast):
 ONGOING_TICKS = Fraction(20, 11)
 
 
-def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]],
+def spread(lines: Sequence[Line]) -> dict[Fraction, Fraction]:
+    """What these lines deal together at once, as value -> probability. #2722."""
+    out = {Fraction(0): Fraction(1)}
+    for kind, dice, bonus, enh, crit, hc in lines:
+        if kind == "ongoing":
+            continue
+        if kind == "half":
+            one = [((v + int(bonus)) // 2, p) for v, p in dist(dice).items()]
+        elif kind == "flat":
+            one = [(bonus, Fraction(1))]
+        elif crit:
+            one = [(most(dice) + bonus + enh + v, p) for v, p in dist(hc).items()]
+        else:
+            one = [(v + bonus + enh, p) for v, p in dist(dice).items()]
+        nxt: dict[Fraction, Fraction] = {}
+        for had, q in out.items():
+            for v, p in one:
+                nxt[had + v] = nxt.get(had + v, Fraction(0)) + p * q
+        out = nxt
+    return out
+
+
+def burning(lines: Sequence[Line]) -> list[float]:
+    """The ongoing damage these lines lay, a tick of each."""
+    return [float(bonus) for kind, _, bonus, *_ in lines if kind == "ongoing"]
+
+
+def worth(lines: list[Line],
           ticks: Fraction = ONGOING_TICKS) -> Fraction:
     """Expected damage of one recorded path, exactly."""
     total = Fraction(0)
@@ -840,6 +875,9 @@ def expected(world: Any, me: int, ref: str, target: int, *,
 
     summed: dict[tuple, tuple[int, int, bool]] = {}
 
+    #: The lines of the last path run, a roll at a time.
+    blows: list[tuple[Line, ...]] = []
+
     def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any, int]:
         """One run of the body. Either a value, or the roll it asked for; and `_saved`.
 
@@ -854,10 +892,12 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         # points, and the Ledger's own `damage` records rather than calling
         # `deal_damage`, so nothing here is counted twice.
         foreign: list[int] = []
+        then: list[int] = []        # how many rolls had been made by then
         sub = world.bus.on(
             DamageApplied,
             # Not what it does to itself: a price paid for hitting is not dealt.
-            lambda ev: (foreign.append(ev.amount) if ev.source == me and (
+            lambda ev: ((foreign.append(ev.amount), then.append(c._at))
+                        if ev.source == me and (
                 ev.target != me if only is None else ev.target in only) else None),
         )
         was, world.rng = world.rng, _Mean(world.rng)
@@ -887,6 +927,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 burns.update(c.laid_burns)
                 for e in left:
                     burns.update(e.ongoing_types or (e.ongoing[1],))
+            if paths is not None:
+                told: dict[int, list[Line]] = {}
+                for n, line in (*zip(c.after, c.lines, strict=True),
+                                *((n, ("flat", 0, got, 0, False, 0))
+                                  for n, got in zip(then, foreign, strict=True)),
+                                *((c._at, ("ongoing", 0, e.ongoing[0], 0, False, 0))
+                                  for e in left)):
+                    told.setdefault(n, []).append(line)
+                blows[:] = [tuple(told[n]) for n in sorted(told)]
             return (worth(c.lines, ticks) + sum(foreign)
                     + ticks * sum(e.ongoing[0] for e in left)), None, c._saved
         finally:
@@ -922,6 +971,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 live.clear()
                 live.update(world.effects.live)
         value, rolled, low = once(prefix)
+        dealt = tuple(blows)        # before any other path is run
         rest, share = Fraction(0), Fraction(1)
         if low:
             # Only the misses from `low` up were made hits. The others are tried apart.
@@ -934,7 +984,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             if paths is not None and value:
                 hits = sum(hit for hit, _, _ in prefix)
                 paths.append(Way(float(odds), hits, len(prefix) - hits - len(near),
-                                 float(value), near, crit_odds))
+                                 float(value), near, crit_odds, dealt))
             return rest + share * (value or 0)
         if len(prefix) >= cap:
             return rest

@@ -10096,6 +10096,77 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
              "and a square that flanks is never cut unweighed", f"{sorted(good - kept)}")
 
 
+def resist_comes_off_each_hit(out: Result) -> None:
+    """What a foe resists comes off every hit, and a miss has nothing to resist. The AI took
+    it off the average with the misses in it, and saw no use in a blow whose good rolls get
+    through. #2722."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import DamageType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def scene(ref: str, how: str, much: int) -> tuple[World, int, int]:
+        w = World(Grid(20, 12), Rng(1), Bus())
+        me = loader.spawn(w, ref[: ref.rindex("a")], (6, 5), team=Team.ENEMY)
+        foe = dummy.spawn(w, 1, (5, 5), team=Team.PC)
+        d = w.need(foe, Defences)
+        for kind in DamageType:
+            if how == "immune":
+                d.immune.add(kind)
+            elif how in ("resist", "vulnerable"):
+                getattr(d, how)[kind] = much
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        place(w, foe, (5, 5))
+        place(w, me, (6, 5))
+        if how == "half":
+            Cast(world=w, me=foe, ref="mba").insubstantial(until=When.ENCOUNTER, on=foe)
+        D.forget()
+        T.clear()
+        return w, me, foe
+
+    def price(ref: str, how: str = "", much: int = 0) -> float:
+        w, me, foe = scene(ref, how, much)
+        return T.expected_vs(w, me, ref, foe)
+
+    def struck(ref: str, how: str, much: int, n: int = 1500) -> float:
+        w, me, foe = scene(ref, how, much)
+        dealt = [0]
+        w.bus.on(DamageApplied, lambda ev: dealt.append(ev.amount if ev.target == foe else 0))
+        h, known = w.need(foe, Health), w.need(me, Powers)
+        for i in range(n):
+            w.rng, h.hp, h.max_hp = Rng(i), 10**6, 10**6
+            w.round += 1
+            known.used.clear()
+            known.last_round.clear()
+            place(w, foe, (5, 5))
+            place(w, me, (6, 5))
+            use(w, me, ref, targets=[foe], spend=False)
+        return sum(dealt) / n
+
+    ref = "m1053a0"
+    for how, much, say in (
+        ("", 0, "control: nothing resisted, the price is what real blows deal"),
+        ("resist", 3, "**what is resisted comes off the hits and not the misses**"),
+        ("resist", 9, "**a blow whose average is under it is still worth its good rolls**"),
+        ("vulnerable", 5, "**what it takes more comes on top of the hits only**"),
+        ("half", 0, "and a foe who takes half takes half of each hit"),
+    ):
+        ai, real = price(ref, how, much), struck(ref, how, much)
+        out.that(ai > 0 and abs(ai - real) < 0.15 + 0.08 * real, say,
+                 f"the AI says {ai:.2f}, real blows deal {real:.2f}")
+    immune = price(ref, "immune")
+    out.that(immune == 0, "THE CONTROL: at a foe who is immune it is worth nothing",
+             f"{immune:.2f}")
+
+
 def a_shared_helper_is_read(out: Result) -> None:
     """Many monsters deal more to somebody who grants them advantage, through a helper that
     several files share. The AI looked for one in the row's own file only, and priced their
@@ -189299,6 +189370,7 @@ def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
     from combat_engine.content import dummy, loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health
     from combat_engine.engine.types import Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
@@ -189336,6 +189408,8 @@ def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
     w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
     eid = loader.spawn(w, "m3440", (2, 6))
     foe = dummy.spawn(w, 5, (3, 6), team=Team.PC)
+    # Hurt, so that what the helper does is worth clearly more than the 5. #2722.
+    w.need(foe, Health).hp = 20
     enc = Encounter(w)
     enc.start()
     w.turn = eid
@@ -189344,7 +189418,7 @@ def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
     who, hurt = T.called(w, eid, ref)
     does = sum(best * T.lasts(w, Team.ENEMY, left) for best, left in who)
     owed = T.risked(w, foe, does) - T.risked(w, eid, hurt)
-    out.that(hurt == 5 and bool(who) and abs(got - owed) < 1e-6,
+    out.that(hurt == 5 and bool(who) and owed > 0 and abs(got - owed) < 1e-6,
              f"**{ref} is paid for whom it calls, less what it does to its user**",
              f"{got:.3f}, owed {owed:.3f}, hurt {hurt}")
     out.that(T.row_damage(w, eid, ref) == 0, "**and what it does to its user is no blow**",
@@ -203639,8 +203713,20 @@ def the_ai_halves_what_the_target_halves(out: Result) -> None:
     out.that(half and took == 10, "THE CONTROL: this one takes half",
              f"{took}")
     out.that(said == took, "**the AI counts half as well**", f"{said}, {took}")
-    out.that(swing == T.row_damage(world, me, "mba") / 2,
-             "so its own swing is worth half against it", f"{swing}")
+    # Each hit is halved by itself and rounded down, so it's up to half a point under. #2722.
+    whole = T.row_damage(world, me, "mba")
+    out.that(whole / 2 - 0.5 <= swing <= whole / 2,
+             "so its own swing is worth half against it, each hit rounded down",
+             f"{swing} of {whole}")
+    world, me, foe = pose("m3436")
+    swung, struck = [], 0
+    world.need(foe, Health).max_hp = world.need(foe, Health).hp = 10**6
+    for hurt in (7, 8, 15):
+        was = world.need(foe, Health).hp
+        deal_damage(world, me, foe, hurt, DamageType.FIRE)
+        swung.append(was - world.need(foe, Health).hp)
+        struck += hurt // 2
+    out.that(sum(swung) == struck, "THE CONTROL: the game rounds each half down", f"{swung}")
     world, me, foe = pose("m3436")
     held = world.get(foe, Defences) or world.add(foe, Defences())
     held.resist[DamageType.FIRE] = 5
@@ -253898,6 +253984,10 @@ DRIVERS = {
     "step_to_the_flank": (
         a_rogue_steps_into_the_flank_first,
         "one who does more from a flank steps there before the blow, if it pays (#2502)",
+    ),
+    "resist_comes_off_each_hit": (
+        resist_comes_off_each_hit,
+        "what a foe resists comes off each hit in the AI's price (#2722)",
     ),
     "a_shared_helper_is_read": (
         a_shared_helper_is_read,

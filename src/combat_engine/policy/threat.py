@@ -2930,6 +2930,16 @@ def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
     carrying `ignore resist`. Both make this read low rather than high, which is
     the safer direction for a term that decides what to attack.
     """
+    if dmg <= 0:
+        return 0.0
+    halves, gone, off = _defences(world, target, types, by, ref, branch)
+    return 0.0 if gone else max(0.0, (dmg / 2 if halves else dmg) - off)
+
+
+def _defences(world: Any, target: int, types: tuple[DamageType, ...], by: int | None = None,
+              ref: str = "", branch: int = 0) -> tuple[bool, bool, int]:
+    """Whether a blow is halved, whether it does nothing at all, and what comes off it.
+    Below 0 for a target that takes more."""
     # **`Defences`, not `Defenses`.** Two components one letter apart:
     # `Defenses` holds AC, Fort, Ref and Will; `Defences` holds resist,
     # vulnerable and immune. Imported locally so the two spellings never sit
@@ -2939,23 +2949,20 @@ def after_defences(world: Any, target: int, types: tuple[DamageType, ...],
     from combat_engine.engine.query import takes_half
     from combat_engine.engine.resolve import _mods
 
-    if dmg <= 0:
-        return 0.0
     ctx: dict[str, Any] = {"source": by, "target": target}
     if ref:
         # Some take half from one kind of attack only. #2579.
         ctx |= {"power": ref, "branch": branch, "from_attack": True}
-    if takes_half(world, target, frozenset(types), ctx) and not (
-            by is not None and _mods(world, by, "ignore insubstantial", ctx)):
-        dmg /= 2
+    halves = takes_half(world, target, frozenset(types), ctx) and not (
+        by is not None and _mods(world, by, "ignore insubstantial", ctx))
     d = world.get(target, Defences)
     if d is None:
-        return dmg
+        return halves, False, 0
     if types and all(t in d.immune for t in types):
-        return 0.0
+        return halves, True, 0
     resist = min((d.resist.get(t, 0) for t in types), default=0)
     vuln = max((d.vulnerable.get(t, 0) for t in types), default=0)
-    return max(0.0, dmg + vuln - resist)
+    return halves, False, resist - vuln
 
 
 def effective_hp(world: Any, eid: int) -> int:
@@ -3114,15 +3121,20 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
     paths = store.get((*key, "paths"), ())
     if (left == math.inf and store.get((*key, "plain"), True)) or not 0 < base < 1:
         return min(dmg * live / base, left)
-    scale = dmg / row_damage(world, eid, ref, arm, sort)
+    each = memo(world, VS).get(
+        ("each", getattr(world, "round", 0), eid, _with(ref, arm), target))
+    if each is None or len(each) != len(paths):
+        scale = dmg / row_damage(world, eid, ref, arm, sort)
+        each = tuple(way.dealt * scale for way in paths)
+
     # A miss does nothing to a minion, whatever the row prints for one.
     def missed(way: Way) -> bool:
         return not way.hits and max(way.near, default=0) <= 0 and (
             way.misses > 0 or bool(way.near))
 
     spared = any(map(missed, paths)) and is_minion(world, target)
-    return sum(way.at(live, base) * min(way.dealt * scale, left)
-               for way in paths if not (spared and missed(way)))
+    return sum(way.at(live, base) * min(got, left)
+               for way, got in zip(paths, each, strict=True) if not (spared and missed(way)))
 
 
 def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None,
@@ -3142,8 +3154,10 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None,
     if whole <= 0 or left <= 0 or not paths:
         return max(0.0, min(whole, left))
     dmg = _against(world, eid, ref, target, arm)
-    most = max(way.dealt for way in paths) * dmg
-    if most <= left * row_damage(world, eid, ref, arm, sort):
+    each = memo(world, VS).get(
+        ("each", getattr(world, "round", 0), eid, _with(ref, arm), target))
+    if (max(each) <= left if each else max(way.dealt for way in paths) * dmg
+            <= left * row_damage(world, eid, ref, arm, sort)):
         return min(whole, left)
     live = chance(world, eid, target, get(ref), arm, how)
     base = _baseline_hit(world, eid, ref, arm, sort)
@@ -3179,16 +3193,42 @@ def _against(world: Any, eid: int, ref: str, target: int,
     dmg = row_damage(world, eid, ref, arm, sort)
     if dmg <= 0:
         return 0.0
-    kinds = _burns(world, eid, ref, arm, sort)
+    kinds, longer = _burns(world, eid, ref, arm, sort), 1.0
     if kinds:
         p = get(ref)
         chance = save_chance(world, target, burns=kinds,
                              keywords=frozenset(p.keywords) if p is not None else frozenset())
         if chance != SAVE_CHANCE:
             now = _at_once(world, eid, ref, arm, sort)
-            dmg = now + (dmg - now) * SAVE_CHANCE / chance
+            longer = SAVE_CHANCE / chance
+            dmg = now + (dmg - now) * longer
     # **What the target would actually take**, which this did not ask. #317.
-    return after_defences(world, target, row_types(ref), dmg, eid, ref, arm[1] if arm else 0)
+    halves, gone, off = _defences(world, target, row_types(ref), eid, ref, arm[1] if arm else 0)
+    if gone:
+        return 0.0
+    if not halves and not off:
+        return dmg
+    paths = memo(world, ROWS).get((*_key(eid, ref, arm, sort), "paths"), ())
+    if not paths:
+        return max(0.0, (dmg / 2 if halves else dmg) - off)
+    # Off every hit by itself, and never below 0: a miss has nothing to resist, and the
+    # best rolls get through where the average doesn't. #2722.
+    each = tuple(_let_through(way, halves, off, longer) for way in paths)
+    memo(world, VS)["each", getattr(world, "round", 0), eid, _with(ref, arm), target] = each
+    return sum(way.odds * got for way, got in zip(paths, each, strict=True))
+
+
+def _let_through(way: Way, halves: bool, off: int, longer: float) -> float:
+    """What a target takes of one way an attack can go, `off` coming off each blow and
+    each tick of what burns. `longer` is how much longer than most it burns."""
+    from combat_engine.engine.expect import ONGOING_TICKS, burning, spread
+
+    def left(hurt: float) -> float:
+        return max(0.0, (hurt // 2 if halves else hurt) - off) if hurt > 0 else 0.0
+
+    return sum(sum(float(odds) * left(float(hurt)) for hurt, odds in spread(blow).items())
+               + float(ONGOING_TICKS) * longer * sum(map(left, burning(blow)))
+               for blow in way.blows)
 
 
 @dataclass(frozen=True)
