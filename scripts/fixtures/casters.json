@@ -6,8 +6,7 @@
    "armour chain",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3610 1d8  one-handed versatile",
-   "held w:orb 1d4"
+   "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
    "cf:ardent-f0",
@@ -37,9 +36,7 @@
    "armour chain",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w:orb 1d4",
-   "held w3610 1d8  one-handed versatile",
-   "held w:ki-focus 1d4"
+   "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
    "cf:ardent-f0",
@@ -75,9 +72,7 @@
    "armour chain",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w:totem 1d4",
-   "held w3610 1d8  one-handed versatile",
-   "held w:staff 1d8"
+   "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
    "cf:ardent-f0",
@@ -107,7 +102,9 @@
    "armour chain",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3610 1d8  one-handed versatile"
+   "belt w:totem 1d4",
+   "held w3610 1d8  one-handed versatile",
+   "held w:staff 1d8"
   ],
   "hand": [
    "cf:ardent-f0",
@@ -138,8 +135,7 @@
    "armour chain",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3610 1d8  one-handed versatile",
-   "held w:orb 1d4"
+   "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
    "cf:ardent-f0",
@@ -240,7 +236,7 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3610 1d8  one-handed versatile",
-   "held w:ki-focus 1d4"
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:ardent-f0",
@@ -755,6 +751,7 @@
    "belt w3662 1d4 (5, 10) load minor small two-handed",
    "belt w3663 1d4  high crit small two-handed",
    "held w3611 1d6  off-hand one-handed",
+   "held w:holy-symbol 1d4",
    "held w:ki-focus 1d4"
   ],
   "hand": [
@@ -884,7 +881,6 @@
    "armour leather",
    "shield 1",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w3663 1d4  high crit small two-handed",
    "held w3611 1d6  off-hand one-handed",
    "held w:ki-focus 1d4"
   ],
@@ -961,9 +957,7 @@
    "armour cloth",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w:orb 1d4",
-   "belt w:staff 1d8",
-   "belt w:wand 1d4",
+   "belt w:totem 1d4",
    "held w3610 1d8  one-handed versatile",
    "held w:holy-symbol 1d4"
   ],
@@ -1072,7 +1066,6 @@
   "gear": [
    "armour cloth",
    "shield 0",
-   "belt w3622 1d4  one-handed reach",
    "held w3610 1d8  one-handed versatile",
    "held w3627 1d6 (10, 20) load free one-handed",
    "held w:holy-symbol 1d4"
@@ -1111,10 +1104,8 @@
    "armour cloth",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w3678 1d8  off-hand one-handed",
    "held w3610 1d8  one-handed versatile",
-   "held w:holy-symbol 1d4",
-   "held w:ki-focus 1d4"
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:avenger-f0",
@@ -1150,11 +1141,9 @@
   "gear": [
    "armour cloth",
    "shield 0",
-   "belt w3678 1d8  off-hand one-handed",
    "held w3610 1d8  one-handed versatile",
    "held w3627 1d6 (10, 20) load free one-handed",
-   "held w:holy-symbol 1d4",
-   "held w:ki-focus 1d4"
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:avenger-f0",
@@ -1300,7 +1289,6 @@
   "gear": [
    "armour hide",
    "shield 0",
-   "belt w3622 1d4  one-handed reach",
    "belt w3630 1d8 (15, 30) load free small two-handed",
    "belt w3631 1d10 (20, 40) load free two-handed",
    "held w3612 1d12  high crit two-handed"
@@ -1367,7 +1355,8 @@
   "gear": [
    "armour hide",
    "shield 0",
-   "held w3612 1d12  high crit two-handed"
+   "held w3612 1d12  high crit two-handed",
+   "held w:ki-focus 1d4"
   ],
   "hand": [
    "cf:barbarian-f0",
@@ -1400,6 +1389,7 @@
   "gear": [
    "armour hide",
    "shield 0",
+   "belt w:wand 1d4",
    "held w3612 1d12  high crit two-handed"
   ],
   "hand": [
@@ -1433,7 +1423,6 @@
   "gear": [
    "armour hide",
    "shield 0",
-   "belt w:wand 1d4",
    "held w3612 1d12  high crit two-handed"
   ],
   "hand": [
@@ -1999,7 +1988,6 @@
    "armour scale",
    "shield 2",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w:wand 1d4",
    "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
@@ -2071,7 +2059,9 @@
    "armour scale",
    "shield 2",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3610 1d8  one-handed versatile"
+   "belt w:wand 1d4",
+   "held w3610 1d8  one-handed versatile",
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:battlemind-f0",
@@ -2123,7 +2113,7 @@
    "p7408",
    "p841",
    "p893",
-   "p916"
+   "p913"
   ],
   "leg": "devoted",
   "race": "r42",
@@ -2152,7 +2142,7 @@
    "cf:cleric-templar-f2",
    "cf:cleric-templar-f3",
    "p12410",
-   "p12604",
+   "p12411",
    "p13945",
    "p14233",
    "p14292",
@@ -2160,12 +2150,12 @@
    "p14293b",
    "p1455",
    "p16512",
-   "p475",
+   "p7082",
    "p7086",
    "p7099",
    "p7408",
-   "p9307",
-   "p9336"
+   "p916",
+   "p9335"
   ],
   "leg": "devoted",
   "race": "r2",
@@ -2336,7 +2326,7 @@
    "p3585",
    "p490",
    "p7885",
-   "p916"
+   "p913"
   ],
   "leg": "devoted",
   "race": "r27",
@@ -2370,11 +2360,11 @@
    "p14299",
    "p1455",
    "p1580",
+   "p2834",
+   "p7081",
    "p7093",
-   "p916",
-   "p9318",
-   "p9324",
-   "p9984"
+   "p915",
+   "p916"
   ],
   "leg": "battle",
   "race": "r18",
@@ -2478,7 +2468,6 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
-   "held w:holy-symbol 1d4",
    "held w:staff 1d8"
   ],
   "hand": [
@@ -2516,10 +2505,8 @@
   "gear": [
    "armour hide",
    "shield 0",
-   "belt w3622 1d4  one-handed reach",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
-   "held w:ki-focus 1d4",
    "held w:staff 1d8"
   ],
   "hand": [
@@ -2722,7 +2709,7 @@
   "background": "x6_446",
   "chassis": "sentinel",
   "gear": [
-   "armour chain",
+   "armour hide",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
@@ -2771,6 +2758,7 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
+   "held w:ki-focus 1d4",
    "held w:staff 1d8"
   ],
   "hand": [
@@ -2818,7 +2806,6 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
-   "held w:ki-focus 1d4",
    "held w:staff 1d8"
   ],
   "hand": [
@@ -3413,10 +3400,10 @@
   "gear": [
    "armour chain",
    "shield 1",
-   "belt w3628 1d6 (10, 20) load free one-handed",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "belt w3630 1d8 (15, 30) load free small two-handed",
    "belt w3631 1d10 (20, 40) load free two-handed",
+   "belt w:orb 1d4",
    "held w3596 1d8  one-handed versatile",
    "held w:staff 1d8"
   ],
@@ -3489,6 +3476,7 @@
   "gear": [
    "armour chain",
    "shield 1",
+   "belt w3628 1d6 (10, 20) load free one-handed",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
    "held w:staff 1d8"
@@ -3565,7 +3553,6 @@
   "gear": [
    "armour chain",
    "shield 1",
-   "belt w3628 1d6 (10, 20) load free one-handed",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
    "held w:staff 1d8"
@@ -3640,7 +3627,7 @@
    "armour cloth",
    "shield 0",
    "belt w3610 1d8  one-handed versatile",
-   "belt w:wand 1d4",
+   "belt w3660 1d6  heavy thrown off-hand one-handed",
    "held w3678 1d8  off-hand one-handed",
    "held w:ki-focus 1d4"
   ],
@@ -3684,7 +3671,6 @@
   "gear": [
    "armour cloth",
    "shield 0",
-   "belt w3676 2d4  double off-hand",
    "held w3678 1d8  off-hand one-handed",
    "held w:ki-focus 1d4"
   ],
@@ -3755,7 +3741,6 @@
   "gear": [
    "armour cloth",
    "shield 0",
-   "held w3662 1d4 (5, 10) load minor small two-handed",
    "held w3678 1d8  off-hand one-handed",
    "held w:ki-focus 1d4"
   ],
@@ -3832,7 +3817,6 @@
   "gear": [
    "armour cloth",
    "shield 0",
-   "belt w3676 2d4  double off-hand",
    "held w3678 1d8  off-hand one-handed",
    "held w:ki-focus 1d4"
   ],
@@ -3874,6 +3858,7 @@
   "gear": [
    "armour cloth",
    "shield 0",
+   "belt w3622 1d4  one-handed reach",
    "held w3678 1d8  off-hand one-handed",
    "held w:ki-focus 1d4"
   ],
@@ -4008,7 +3993,7 @@
    "p1566",
    "p1746",
    "p1747",
-   "p7244",
+   "p358",
    "p7247",
    "p805"
   ],
@@ -4028,7 +4013,6 @@
   "gear": [
    "armour plate",
    "shield 2",
-   "belt w3628 1d6 (10, 20) load free one-handed",
    "held w3610 1d8  one-handed versatile",
    "held w:holy-symbol 1d4"
   ],
@@ -4041,12 +4025,12 @@
    "p1746",
    "p1747",
    "p3271",
-   "p3286",
-   "p7250",
-   "p755",
+   "p7241",
+   "p7243",
+   "p7252",
    "p805",
    "p833",
-   "p836"
+   "p9323"
   ],
   "leg": "protecting",
   "race": "r42",
@@ -4064,7 +4048,6 @@
   "gear": [
    "armour plate",
    "shield 2",
-   "belt w:wand 1d4",
    "held w3610 1d8  one-handed versatile",
    "held w:holy-symbol 1d4"
   ],
@@ -4142,7 +4125,6 @@
   "gear": [
    "armour plate",
    "shield 2",
-   "belt w3660 1d6  heavy thrown off-hand one-handed",
    "held w3610 1d8  one-handed versatile",
    "held w:holy-symbol 1d4"
   ],
@@ -4184,7 +4166,6 @@
   "gear": [
    "armour plate",
    "shield 2",
-   "belt w:wand 1d4",
    "held w3610 1d8  one-handed versatile",
    "held w:holy-symbol 1d4"
   ],
@@ -4406,7 +4387,6 @@
    "armour cloth",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w3660 1d6  heavy thrown off-hand one-handed",
    "held w3596 1d8  one-handed versatile",
    "held w:staff 1d8"
   ],
@@ -4473,6 +4453,7 @@
   "gear": [
    "armour cloth",
    "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
    "held w:staff 1d8"
@@ -4510,7 +4491,6 @@
    "armour cloth",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "belt w3660 1d6  heavy thrown off-hand one-handed",
    "held w3596 1d8  one-handed versatile",
    "held w:staff 1d8"
   ],
@@ -4582,7 +4562,8 @@
    "armour hide",
    "shield 0",
    "held w3611 1d6  off-hand one-handed",
-   "held w3611 1d6  off-hand one-handed"
+   "held w3611 1d6  off-hand one-handed",
+   "held w:orb 1d4"
   ],
   "hand": [
    "cf:ranger-scout-f0",
@@ -4656,8 +4637,7 @@
    "belt w3606 1d6  heavy thrown off-hand one-handed",
    "belt w3607 1d10  one-handed versatile",
    "held w3611 1d6  off-hand one-handed",
-   "held w3611 1d6  off-hand one-handed",
-   "held w:orb 1d4"
+   "held w3611 1d6  off-hand one-handed"
   ],
   "hand": [
    "cf:ranger-hunter-f0",
@@ -4694,8 +4674,7 @@
    "armour hide",
    "shield 0",
    "held w3611 1d6  off-hand one-handed",
-   "held w3611 1d6  off-hand one-handed",
-   "held w:holy-symbol 1d4"
+   "held w3611 1d6  off-hand one-handed"
   ],
   "hand": [
    "cf:ranger-hunter-f0",
@@ -4744,7 +4723,7 @@
    "p13704",
    "p1505",
    "p4369",
-   "p4378",
+   "p4377",
    "p4385"
   ],
   "leg": "companion",
@@ -4766,7 +4745,8 @@
    "armour hide",
    "shield 0",
    "held w3611 1d6  off-hand one-handed",
-   "held w3611 1d6  off-hand one-handed"
+   "held w3611 1d6  off-hand one-handed",
+   "held w:ki-focus 1d4"
   ],
   "hand": [
    "cf:ranger-scout-f0",
@@ -4805,8 +4785,7 @@
    "belt w3606 1d6  heavy thrown off-hand one-handed",
    "belt w3607 1d10  one-handed versatile",
    "held w3611 1d6  off-hand one-handed",
-   "held w3611 1d6  off-hand one-handed",
-   "held w:orb 1d4"
+   "held w3611 1d6  off-hand one-handed"
   ],
   "hand": [
    "cf:ranger-f0",
@@ -4841,16 +4820,15 @@
    "armour hide",
    "shield 0",
    "held w3611 1d6  off-hand one-handed",
-   "held w3611 1d6  off-hand one-handed",
-   "held w3661 1d4 (4, 8) light thrown one-handed"
+   "held w3611 1d6  off-hand one-handed"
   ],
   "hand": [
    "cf:ranger-f0",
    "cf:ranger-f1",
    "cf:ranger-f2",
    "cf:ranger-f3",
+   "p10698",
    "p13697",
-   "p2207",
    "p2603",
    "p4392",
    "p4402",
@@ -4886,13 +4864,13 @@
    "cf:ranger-f1",
    "cf:ranger-f2",
    "p10597",
-   "p10620",
-   "p11529",
-   "p13690",
-   "p4378",
+   "p11573",
+   "p13697",
    "p4384",
+   "p4393",
    "p7390",
    "p848",
+   "p868",
    "p87"
   ],
   "leg": "two-blade",
@@ -4928,7 +4906,7 @@
    "p13702",
    "p1386",
    "p1521",
-   "p4375",
+   "p4374",
    "p4405",
    "p917"
   ],
@@ -4983,7 +4961,8 @@
    "armour leather",
    "shield 0",
    "held w3594 1d4  light thrown off-hand one-handed",
-   "held w3627 1d6 (10, 20) load free one-handed"
+   "held w3627 1d6 (10, 20) load free one-handed",
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:rogue-scoundrel-f0",
@@ -5284,8 +5263,7 @@
    "armour scale",
    "shield 1",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3596 1d8  one-handed versatile",
-   "held w:holy-symbol 1d4"
+   "held w3596 1d8  one-handed versatile"
   ],
   "hand": [
    "cf:runepriest-f0",
@@ -5415,8 +5393,8 @@
    "shield 1",
    "belt w3606 1d6  heavy thrown off-hand one-handed",
    "belt w3607 1d10  one-handed versatile",
-   "belt w3622 1d4  one-handed reach",
    "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3660 1d6  heavy thrown off-hand one-handed",
    "held w3596 1d8  one-handed versatile"
   ],
   "hand": [
@@ -5793,6 +5771,7 @@
   "gear": [
    "armour leather",
    "shield 0",
+   "belt w3628 1d6 (10, 20) load free one-handed",
    "held w3598 1d8  one-handed versatile",
    "held w:totem 1d4"
   ],
@@ -5826,6 +5805,7 @@
   "gear": [
    "armour leather",
    "shield 0",
+   "belt w:orb 1d4",
    "held w3598 1d8  one-handed versatile",
    "held w:totem 1d4"
   ],
@@ -5936,7 +5916,7 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w3660 1d6  heavy thrown off-hand one-handed",
+   "belt w3628 1d6 (10, 20) load free one-handed",
    "held w3598 1d8  one-handed versatile",
    "held w:totem 1d4"
   ],
@@ -5973,7 +5953,6 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w:wand 1d4",
    "held w3598 1d8  one-handed versatile",
    "held w:totem 1d4"
   ],
@@ -6011,7 +5990,6 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w:orb 1d4",
    "held w3598 1d8  one-handed versatile",
    "held w:totem 1d4"
   ],
@@ -6276,6 +6254,7 @@
    "armour cloth",
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w3662 1d4 (5, 10) load minor small two-handed",
    "held w3594 1d4  light thrown off-hand one-handed",
    "held w:staff 1d8"
   ],
@@ -6371,7 +6350,6 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w3621 1d10  one-handed versatile",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3611 1d6  off-hand one-handed"
   ],
@@ -6540,7 +6518,6 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w3660 1d6  heavy thrown off-hand one-handed",
    "held w3611 1d6  off-hand one-handed",
    "held w3627 1d6 (10, 20) load free one-handed"
   ],
@@ -6718,8 +6695,7 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
-   "held w:holy-symbol 1d4",
-   "held w:ki-focus 1d4"
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:vampire-f0",
@@ -6752,7 +6728,8 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
-   "held w:holy-symbol 1d4"
+   "held w:holy-symbol 1d4",
+   "held w:ki-focus 1d4"
   ],
   "hand": [
    "cf:vampire-f0",
@@ -6821,8 +6798,7 @@
    "shield 0",
    "belt w3629 1d8 (15, 30) load minor two-handed",
    "held w3596 1d8  one-handed versatile",
-   "held w:holy-symbol 1d4",
-   "held w:ki-focus 1d4"
+   "held w:holy-symbol 1d4"
   ],
   "hand": [
    "cf:vampire-f0",
@@ -6928,6 +6904,7 @@
    "armour hide",
    "shield 2",
    "belt w3627 1d6 (10, 20) load free one-handed",
+   "belt w3628 1d6 (10, 20) load free one-handed",
    "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
@@ -7035,6 +7012,7 @@
    "armour hide",
    "shield 2",
    "belt w3629 1d8 (15, 30) load minor two-handed",
+   "belt w:wand 1d4",
    "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
@@ -7072,8 +7050,7 @@
    "belt w3606 1d6  heavy thrown off-hand one-handed",
    "belt w3607 1d10  one-handed versatile",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3610 1d8  one-handed versatile",
-   "held w:ki-focus 1d4"
+   "held w3610 1d8  one-handed versatile"
   ],
   "hand": [
    "cf:warden-f0",
@@ -7145,9 +7122,9 @@
   "gear": [
    "armour hide",
    "shield 2",
-   "belt w3623 2d4  reach two-handed",
    "belt w3629 1d8 (15, 30) load minor two-handed",
-   "held w3610 1d8  one-handed versatile"
+   "held w3610 1d8  one-handed versatile",
+   "held w:ki-focus 1d4"
   ],
   "hand": [
    "cf:warden-f0",
@@ -7185,8 +7162,7 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w3610 1d8  one-handed versatile",
-   "held w3628 1d6 (10, 20) load free one-handed",
+   "held w3610 1d8  one-handed versatile",
    "held w:rod 1d4"
   ],
   "hand": [
@@ -7198,7 +7174,7 @@
    "cf:warlock-binder-f5",
    "p16348",
    "p16349",
-   "p4055"
+   "p222"
   ],
   "leg": "fey",
   "race": "r3",
@@ -7233,12 +7209,13 @@
    "cf:warlock-binder-f7",
    "cf:warlock-binder-f8",
    "cf:warlock-binder-f9",
-   "p12890",
-   "p1326",
+   "p13883",
+   "p13883b",
    "p13903",
-   "p4279",
-   "p5915",
-   "p9299"
+   "p16512",
+   "p5918",
+   "p7428",
+   "p9335"
   ],
   "leg": "gloom",
   "race": "r42",
@@ -7265,12 +7242,12 @@
    "cf:warlock-f2",
    "cf:warlock-f3",
    "cf:warlock-f4",
-   "p10378",
+   "p11553",
+   "p12888",
    "p1333",
    "p3403",
    "p4311",
-   "p5903",
-   "p750"
+   "p6857"
   ],
   "leg": "dark",
   "race": "r69",
@@ -7298,9 +7275,9 @@
    "cf:warlock-f3",
    "cf:warlock-f4",
    "p10379",
+   "p12888",
    "p1333",
-   "p1376",
-   "p15903",
+   "p1401",
    "p3403",
    "p4311",
    "p9349"
@@ -7355,6 +7332,7 @@
   "gear": [
    "armour leather",
    "shield 0",
+   "belt w:wand 1d4",
    "held w:rod 1d4"
   ],
   "hand": [
@@ -7368,10 +7346,9 @@
    "cf:warlock-binder-f7",
    "cf:warlock-binder-f8",
    "cf:warlock-binder-f9",
+   "p13879",
    "p13903",
-   "p13952",
-   "p13952b",
-   "p1472",
+   "p13955",
    "p5909"
   ],
   "leg": "gloom",
@@ -7390,7 +7367,6 @@
   "gear": [
    "armour leather",
    "shield 0",
-   "belt w:wand 1d4",
    "held w:rod 1d4"
   ],
   "hand": [
@@ -7407,8 +7383,9 @@
    "cf:warlock-binder-f9",
    "p13912",
    "p13913",
-   "p1471",
-   "p5913",
+   "p13952",
+   "p13952b",
+   "p3406",
    "p729",
    "p9344"
   ],
@@ -7467,6 +7444,7 @@
   "gear": [
    "armour leather",
    "shield 0",
+   "belt w:wand 1d4",
    "held w3741 1d12  one-handed",
    "held w:rod 1d4"
   ],
@@ -7998,7 +7976,6 @@
    "armour cloth",
    "shield 0",
    "belt w3607 1d10  one-handed versatile",
-   "belt w:wand 1d4",
    "held w3606 1d6  heavy thrown off-hand one-handed",
    "held w:tome 1d4"
   ],
@@ -8074,7 +8051,6 @@
   "gear": [
    "armour cloth",
    "shield 0",
-   "held w3628 1d6 (10, 20) load free one-handed",
    "held w:orb 1d4"
   ],
   "hand": [
