@@ -123726,6 +123726,68 @@ def an_echo_waits_for_somebody_to_hit(out: Result) -> None:
     out.that(not struck(oath=True, die=17)[0], "nor for a hit that is no critical")
 
 
+def down_is_down_until_you_stand(out: Result) -> None:
+    """Prone lasts until you stand up, PHB 277. Whoever knocked you down died, and you were on
+    your feet at once. #2735."""
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mod
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import Condition, DamageType, Team
+
+    def board() -> tuple[World, int, int, Cast]:
+        world = World(bus=Bus(), grid=Grid(14, 14), rng=Rng(3))
+        one = dummy.spawn(world, 3, (5, 5), team=Team.PC)
+        foe, _ = (dummy.spawn(world, 3, at, team=Team.ENEMY) for at in ((6, 5), (12, 12)))
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        while world.turn != one:
+            world.encounter.advance()
+        return world, one, foe, Cast(world, foe, "drivers")
+
+    def kill(world: World, who: int, by: int) -> None:
+        deal_damage(world, by, who, 9999, DamageType.UNTYPED)
+
+    for state in (Condition.PRONE, Condition.PETRIFIED):
+        for how in ("dies", "leaves"):
+            world, one, foe, c = board()
+            c.condition(state, until=When.ENCOUNTER, on=one)
+            c.condition(Condition.RESTRAINED, until=When.ENCOUNTER, on=one)
+            if how == "dies":
+                kill(world, foe, one)
+            else:
+                world.effects.forget(foe)
+            out.that(is_(world, one, state), f"**{state.value} stays when whoever did it {how}**")
+            out.that(not is_(world, one, Condition.RESTRAINED),
+                     "while a hold it was keeping up is over", how)
+    world, one, foe, c = board()
+    c.prone(on=one)
+    kill(world, foe, one)
+    enc = world.encounter
+    up = [a for a in legal(world, enc, one) if a.kind == "stand"]
+    perform(world, enc, one, up[0])
+    out.that(not is_(world, one, Condition.PRONE), "and standing up ends it, as ever")
+    world, one, foe, c = board()
+    c.prone(on=one)
+    kill(world, one, foe)
+    out.that(not is_(world, one, Condition.PRONE), "nothing is left on whoever died")
+    world, one, foe, c = board()
+    c.prone(on=one)
+    world.effects.forget(one)
+    out.that(not world.effects.of(one), "nor on whoever left the board")
+    world, one, foe, c = board()
+    world.effects.apply(one, foe, When.ENCOUNTER, label="named")
+    world.effects.apply(one, foe, When.ENCOUNTER, label="weak", conditions=(Condition.PRONE,),
+                        mods=[(one, Mod("attack", -2))])
+    kill(world, foe, one)
+    out.that(not world.effects.of(one), "a mere name, or a penalty beside it, goes with them",
+             str(world.effects.of(one)))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252529,6 +252591,8 @@ DRIVERS = {
                       "a card that answers a fatal blow answers the enemy who struck it (#2732)"),
     "sworn_echo": (an_echo_waits_for_somebody_to_hit,
                    "a daily that needs a sworn target isn't spent without one (#2733)"),
+    "down_is_down": (down_is_down_until_you_stand,
+                     "you stay down when whoever knocked you down dies (#2735)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",

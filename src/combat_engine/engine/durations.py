@@ -111,6 +111,14 @@ _TARGET_CLOCKED = {When.EOTNT, When.SOTNT, When.SAVE_ENDS}
 #: the grabber dies, death has to -- which is the right answer for a hold
 #: that only its holder sustains.
 _UNREACHABLE = {When.ENCOUNTER, When.STANCE, When.SUSTAIN, When.ESCAPE}
+#: What nobody keeps up once it is done: you are down until you stand, and stone for good.
+_DONE = {Condition.PRONE, Condition.PETRIFIED}
+
+
+def _is_done(eff: Effect) -> bool:
+    """Is this no more than somebody lying down, or turned to stone? #2735."""
+    return bool(eff.when is When.ENCOUNTER and eff.conditions and _DONE.issuperset(eff.conditions)
+                and not (eff.mods or eff.ongoing or eff.relations or eff.escape_dc))
 
 
 @dataclass
@@ -175,6 +183,8 @@ class Effect:
     #: annotation made correct code report as wrong and the real contract
     #: ("called once, result discarded") was unstated.
     on_end: list[Callable[[], object]] = field(default_factory=list)
+    #: Why it ended, for an `on_end` that asks: `escaped`, `saved`, `expired`.
+    ended_by: str = ""
     #: Runs each time the effect is sustained. A sustain line that also
     #: deals damage or moves somebody has a payout half, and the clock
     #: refreshing was all that ever happened -- so that half was silently
@@ -1504,7 +1514,7 @@ class Effects:
     def end(self, eff: Effect, why: str = "expired") -> None:
         if eff.ended:
             return
-        eff.ended = True
+        eff.ended, eff.ended_by = True, why
         self.live.pop(eff.id, None)
         self._outburnt.discard(eff.id)
 
@@ -1572,7 +1582,10 @@ class Effects:
     def forget(self, eid: int, why: str = "left play") -> None:
         """End everything `eid` is either end of. Total removal only."""
         for eff in list(self.live.values()):
-            if eff.owner == eid or eff.source == eid or eff.clock == eid:
+            if eff.owner != eid and _is_done(eff):
+                if eid in (eff.source, eff.clock):      # nobody's now
+                    eff.source = eff.clock = eff.owner
+            elif eff.owner == eid or eff.source == eid or eff.clock == eid:
                 self.end(eff, why)
 
     def bereave(self, eid: int, why: str = "died") -> None:
@@ -1598,7 +1611,8 @@ class Effects:
             if eff.outlives:
                 continue
             on_the_corpse = eff.owner == eid
-            nothing_will_end_it = eff.source == eid and eff.when in _UNREACHABLE
+            nothing_will_end_it = eff.source == eid and eff.when in _UNREACHABLE \
+                and not _is_done(eff)
             # A zone is *somewhere*, not something the dead creature is
             # still doing, so its own effect outlives whoever lit it. A
             # death throe that sets a fire "until the end of the encounter"
