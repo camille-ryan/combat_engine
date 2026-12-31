@@ -121532,7 +121532,7 @@ def a_cage_breaks_and_a_trident_is_fetched(out: Result) -> None:
     from combat_engine.engine.events import Hit, Miss, OpportunityWindow
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.movement import place
-    from combat_engine.engine.query import alive, cover_between
+    from combat_engine.engine.query import cover_between
     from combat_engine.engine.resolve import deal_damage
     from combat_engine.engine.types import Condition, Cover, DamageType, Relation, Team
 
@@ -121658,12 +121658,17 @@ def a_cage_breaks_and_a_trident_is_fetched(out: Result) -> None:
     while world.turn != hero:
         fight.advance()
     known = {e for e, _ in world.each(Health)}
+    was = world.need(it, Health).hp
     must(Cast(world, hero, "drivers").basic(on=it), "a swing at it")
     new = [e for e, _ in world.each(Health) if e not in known]
     order = fight.order
-    out.that(len(new) == 1 and alive(world, new[0])
-             and order[(order.index(it) + 1) % len(order)] == new[0],
+    out.that(len(new) == 1 and order[(order.index(it) + 1) % len(order)] == new[0],
              "m2552a5: what takes its place acts right after it", f"{new} in {order}, it is {it}")
+    # It may well die of it: the blow is really its own now. #2701.
+    hurt = [world.need(e, Health).max_hp - world.need(e, Health).hp for e in new]
+    out.that(all(n > 0 for n in hurt) and bool(hurt) and world.need(it, Health).hp == was,
+             "**m2552a5: the blow lands on what takes its place, and not on it**",
+             f"{hurt}, it had {was} and has {world.need(it, Health).hp}")
 
 
 def what_a_monster_card_adds_is_added(out: Result) -> None:
