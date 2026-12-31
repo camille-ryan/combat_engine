@@ -27,6 +27,7 @@ from .components import (
     Powers,
     Side,
     Stats,
+    Trap,
     Undying,
 )
 from .dsl import (
@@ -4199,7 +4200,10 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # watching for an escape must not have to know which kind it was.
     if ((grabbed(world, actor) and not held_tight(world, actor))
             or fastened(world, actor) is not None):
-        costs = {ActionType.MOVE} | {
+        hold = None if grabbed(world, actor) else fastened(world, actor)
+        by = world.get(hold.source, Trap) if hold is not None else None
+        costs = {ActionType.STANDARD if by is not None and by.slow_escape
+                 else ActionType.MOVE} | {
             cost for (what, cost) in _granted(world, actor) if what == "escape"
         }
         for cost in sorted(costs, key=lambda a: a.value):

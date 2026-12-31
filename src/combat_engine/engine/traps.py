@@ -57,6 +57,8 @@ from .events import (
     Dropped,
     EffectApplied,
     EnterSquare,
+    Hit,
+    Miss,
     Moved,
     Note,
     PowerResolved,
@@ -261,10 +263,14 @@ def _breaks(world: World, eid: int) -> None:
 
     `("attack", {...})` goes off once more, with what the card changes about it;
     `("rubble", n)` leaves rough ground that far round it, and `("free", ...)` is what
-    happens to whoever comes out.
+    happens to whoever comes out. `("falls",)` attacks once on a turn it rolls for now.
     """
     trap = world.need(eid, Trap)
     does = {what: how for what, *how in trap.when_broken}
+    if "falls" in does and not suppressed(world, eid):
+        trap.goes_on, trap.found = ("after", 1), True
+        wake(world, eid)
+        return
     if "attack" in does and not suppressed(world, eid):
         with _as(trap, does["attack"][0]):
             go_off(world, eid, why="broken")
@@ -283,7 +289,8 @@ def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
 
     `("wake",)` sets it off, `("attack", {...})` is an immediate reaction, so once a
     round, with what the card changes about it,
-    and `("hurts", n, type, far)` harms everybody that near on a hit.
+    `("hurts", n, type, far)` harms everybody that near on a hit, and `("draws", n)` is a
+    bonus to its next attack on whoever attacked it.
     """
     from .query import alive, creatures, squares
 
@@ -300,6 +307,11 @@ def _answers(world: World, eid: int) -> Callable[[PowerResolved], None]:
                 answered[0] = world.round
                 with _as(trap, how[0] if how else {}):
                     go_off(world, eid, ev.actor, why="struck")
+            elif what == "draws":
+                mods = world.need(eid, Mods).items
+                mods[:] = [m for m in mods if m.label != f"drawn {ev.actor}"]
+                mods.append(Mod("attack", how[0], label=f"drawn {ev.actor}",
+                                when=lambda ctx, at=ev.actor: ctx.get("target") == at))
             elif what == "hurts":
                 points, kind, far = how
                 here = world.grid.around(frozenset(world.need(eid, Position).squares), far)
@@ -336,6 +348,14 @@ def give_body(world: World, eid: int, body: tuple[Health, Defenses, Defences],
         world.need(eid, Defences).half_when.append(_half_from(half_from))
     if world.need(eid, Trap).when_struck:
         world.bus.on(PowerResolved, _answers(world, eid), owner=eid)
+
+        def drawn(ev: Hit | Miss) -> None:
+            if ev.attacker == eid:
+                items = world.need(eid, Mods).items
+                items[:] = [m for m in items if m.label != f"drawn {ev.target}"]
+
+        for kind in (Hit, Miss):
+            world.bus.on(kind, drawn, owner=eid)
     world.add(eid, Mods(items=[Mod("no_miss_damage", 1, label="trap")] if no_miss else []))
 
     def fell(ev: Dropped) -> None:
@@ -361,6 +381,8 @@ def breakable(world: World, actor: int) -> list[int]:
             if trap.found and not trap.disabled and world.get(eid, Health) is not None
             # One that is spent is let be, unless it has hold of somebody.
             and not (trap.sprung and trap.initiative is None and not _holds(world, eid))
+            and world.need(eid, Health).hp > 0
+            and not (trap.hit_awake and world.get(eid, Initiative) is None)
             and not (trap.each_square and len(world.need(eid, Position).squares) > 1)]
 
 
@@ -452,6 +474,8 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
     | `("ends", far)` | somebody ends their turn that near |
     | `("opens", spared)` | a door on it or beside it is opened, unless `picked` or `broken` |
     | `("at once",)` | it attacks as it wakes, too |
+    | `("same type",)` | from then on it deals the kind that woke it, and shrugs it off |
+    | `("broken",)` | nothing here: it waits to be broken, and `_breaks` does the rest |
     | `("again", "turn" or "round")` | not spent by going off: once in each of these |
 
     It answers a power once that is over, by who stood where as it began.
@@ -462,7 +486,7 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
     trap = world.need(eid, Trap)
     words = {what: how for what, *how in trap.woken_on}
     #: Each power now under way: whom it would set this off by, and who stood near.
-    begun: dict[tuple[int, str], tuple[bool, set[int]]] = {}
+    begun: dict[tuple[int, str], tuple[bool, set[int], set[str]]] = {}
 
     def near(who: int, far: int | None) -> bool:
         if far is None:
@@ -474,11 +498,15 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
     def counts(who: int) -> bool:
         return who != eid and world.get(who, Trap) is None and sets_off(world, eid, who)
 
-    def now(who: int) -> None:
+    def now(who: int, said: Iterable[str] = ()) -> None:
         if suppressed(world, eid) or world.get(eid, Initiative) is not None:
             return
         if trap.initiative is not None:
             trap.found = True
+            if "same type" in words:
+                trap.damage_types = tuple(sorted(said))
+                if (skin := world.get(eid, Defences)) is not None:
+                    skin.immune |= {DamageType(k) for k in said}
             wake(world, eid)
             if "at once" in words:
                 strike(who)
@@ -520,15 +548,16 @@ def listen(world: World, eid: int, strike: Callable[[int | None], None]) -> None
             and not ev.area.isdisjoint(world.need(eid, Position).squares) \
             and (not words["caught"][0] or bool(said & set(words["caught"][0])))
         if by_use or by_blow or by_area or stood:
-            begun[ev.actor, ev.power] = by_use or by_blow or by_area, stood
+            begun[ev.actor, ev.power] = (by_use or by_blow or by_area, stood,
+                                         said & set(words.get("uses", ((),))[0]))
 
     def over(ev: PowerResolved) -> None:
-        going, stood = begun.pop((ev.actor, ev.power), (False, set()))
+        going, stood, said = begun.pop((ev.actor, ev.power), (False, set(), set()))
         if going:
-            now(ev.actor)
+            now(ev.actor, said)
         for roll in ev.rolls:
             if roll.hit and roll.target in stood and counts(roll.target):
-                now(roll.target)
+                now(roll.target, said)
 
     def bled(ev: Bloodied) -> None:
         if not counts(ev.actor) or world.get(eid, Initiative) is not None:
@@ -821,7 +850,7 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
           steps: tuple[tuple[Any, ...], ...], crit: bool = False) -> None:
     """What a card does beside plain damage, in printed order. #2522, #2253."""
     from .movement import forced, step_back, stop_here
-    from .query import alive, speed
+    from .query import alive, speed, squares
 
     for what, *how in steps:
         if not alive(world, victim):
@@ -853,6 +882,10 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             _play(world, eid, victim, trap, tuple(how[:1] if crit else how[1:]))
         elif what in ("push", "pull", "slide"):
             far = speed(world, victim) if how[0] == "speed" else how[0]
+            if far == "out":        # to the nearest square its burst doesn't reach
+                own = world.need(eid, Position).squares
+                far = trap.size + 1 - min(distance(a, b) for a in own
+                                          for b in squares(world, victim))
             to = None
             if how[1:]:     # in a direction nobody chooses
                 x, y = world.need(victim, Position).square
@@ -890,8 +923,8 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
     """Conditions and a burn that end together.
 
     `worse` is what takes their place on a failed save, `after` what is left when they
-    end, `saves` what the card adds to each save, and `escape` the number that gets one
-    out. No card prints both of the first
+    end (not for one that a save ends and they escaped from), `saves` what the card adds
+    to each save, and `escape` the number that gets one out. No card prints both of the first
     two for one hold: `after` would come as it worsened. #2253.
 
     `fails` happens on each failed save and ends nothing. `less` is a penalty, to the
@@ -912,7 +945,8 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
         defences.vulnerable_when.append(soft)
 
     def left() -> None:
-        if after and not world.effects.closing and alive(world, victim):
+        out = lasts == "save" and held is not None and held.ended_by == "escaped"
+        if after and not out and not world.effects.closing and alive(world, victim):
             _play(world, eid, victim, trap, (after,))
 
     def failed(held: Any) -> None:
@@ -924,7 +958,7 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
                      else f"vulnerable {weak[0]}" if weak else "advantage")
     if weak:
         weaken()
-    world.effects.apply(
+    held = world.effects.apply(
         victim, eid, _LASTS[lasts], label=f"{trap.ref} {said}",
         conditions=tuple(Condition(word) for word in words.split()),
         mods=[(victim, m) for m in mods],
