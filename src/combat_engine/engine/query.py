@@ -3267,10 +3267,10 @@ def refusals(world: World) -> list[Callable[[Any], bool]]:
 
 def can_answer(world: World, eid: int) -> bool:
     """Has this creature an opportunity action to take, whoever gives it the opening?"""
+    if world.get(eid, Budget) is None:      # a conjured thing, which never strikes. #2711
+        return False
     fight = world.encounter
-    if fight is None or world.get(eid, Budget) is None:
-        return can_react(world, eid)
-    return fight.can_spend(eid, ActionType.OPPORTUNITY)
+    return can_react(world, eid) if fight is None else fight.can_spend(eid, ActionType.OPPORTUNITY)
 
 
 def attack_rolls_twice(world: World, eid: int, ctx: dict[str, Any]) -> bool:

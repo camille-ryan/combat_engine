@@ -123005,6 +123005,72 @@ def paid_back_in_the_same_types(out: Result) -> None:
         out.that((lost > 0) == hurts and back == want, f"{ref}: {says}", f"{lost} {back}")
 
 
+def a_conjured_thing_makes_no_opening(out: Result) -> None:
+    """What `p3041` leaves standing takes no actions, so walking away from it opens nothing.
+    It counted as one who may strike, and a computer hero feared the walk. #2711.
+
+    What a caster **summons** does take them, and still strikes.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.content.loader import spawn_associate
+    from combat_engine.db import game
+    from combat_engine.engine.components import Budget, Conjuration, Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import place, provoked_along, threats_to
+    from combat_engine.engine.query import can_answer
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(3))
+    me = dummy.spawn(w, 1, (5, 5), team=Team.PC)
+    foe = dummy.spawn(w, 1, (12, 5), team=Team.ENEMY)
+    for who in (me, foe):
+        w.need(who, Health).hp = w.need(who, Health).max_hp = 500
+    w.need(foe, Powers).known.append("p3041")
+    w.encounter = fight = Encounter(w)
+    fight.start()
+    w.turn = foe
+    w.rng.loaded = 20
+    use(w, foe, "p3041", targets=[me], spend=False)
+    w.rng.loaded = None
+    made = [e for e, c in w.each(Conjuration) if c.ref == "p3041"]
+    if not made:
+        out.skip("p3041 left nothing standing")
+        return
+    spike = made[0]
+    x, y = w.need(spike, Position).square
+    w.turn = me
+
+    def walked(who: int) -> list[int]:
+        """Who strikes at `me` as it walks away from beside `who`, by the forecast."""
+        at = w.need(who, Position).square
+        place(w, me, (at[0] - 1, at[1]))
+        return provoked_along(w, me, [(at[0] - 2, at[1]), (at[0] - 3, at[1])])
+
+    place(w, me, (x - 1, y))
+    out.that(spike in threats_to(w, me) and w.get(spike, Budget) is None,
+             "the premise: it is an enemy's, it can be walked away from, and it has no actions",
+             f"{threats_to(w, me).keys()}")
+    out.that(walked(spike) == [], "**walking away from a conjured thing opens nothing**",
+             str(walked(spike)))
+    out.that(walked(foe) == [foe], "walking away from its caster does", str(walked(foe)))
+    w.encounter = None
+    out.that(not can_answer(w, spike) and can_answer(w, foe),
+             "and the same when no fight has begun")
+    w.encounter = fight
+
+    ref = game().execute("SELECT ref FROM associate WHERE kind = 'summoned creature'"
+                         " ORDER BY ref").fetchone()[0]
+    beast = spawn_associate(w, ref, (9, 9), of=foe)
+    fight.join(beast)
+    out.that(walked(beast) == [beast], f"walking away from a summoned creature ({ref}) does",
+             str(walked(beast)))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -251770,6 +251836,10 @@ DRIVERS = {
     "paid_back_in_kind": (
         paid_back_in_the_same_types,
         "half damage turned away is paid back in the types it was of (#2709)",
+    ),
+    "conjured_no_opening": (
+        a_conjured_thing_makes_no_opening,
+        "a conjured thing can't strike at who walks away from it (#2711)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
