@@ -238469,6 +238469,35 @@ def a_hero_says_what_is_ready_for_the_day(out: Result) -> None:
     out.that(may_ready(made("fighter", "", 1)) == [],
              "THE CONTROL: a fighter has nothing to choose")
 
+    # -- whoever nobody asks: a companion, a hero the computer plays. #2581 -----
+    from random import Random
+
+    from combat_engine.chargen import power_level
+    from combat_engine.chargen.ready import draw_ready, slots
+
+    for cls, chassis, level in (("wizard", "mage", 5), ("wizard", "bladesinger", 5),
+                                ("assassin", "executioner", 9), ("fighter", "", 1)):
+        sheet, rng = made(cls, chassis, level), Random(1)
+        others = [c for c in sheet.choices if not c.startswith("ready:")]
+        nights = []
+        for _ in range(60):
+            draw_ready(sheet, rng)
+            nights.append(tuple(o.now for o in slots(sheet, sheet.choices)))
+        if chassis == "":
+            out.that(set(nights) == {()} and sheet.choices == others,
+                     "a fighter's night draws nothing")
+            continue
+        learned = {c.rsplit(":", 1)[1] for c in others for o in slots(sheet, others)
+                   if c.startswith("option:") and (o.slot in c or (o.kind == "poison"
+                                                   and "executioner-f3:" in c))}
+        out.that({r for day in nights for r in day} == learned and len(learned) > 1,
+                 f"**{chassis}: in 60 nights, everything learned is ready on some day**",
+                 f"never {learned - {r for day in nights for r in day}}")
+        out.that(others == [c for c in sheet.choices if not c.startswith("ready:")]
+                 and (chassis != "bladesinger" or all(
+                     len({power_level(r) for r in day}) == len(day) for day in nights)),
+                 f"{chassis}: and nothing else changes, nor are two of one level ready")
+
 
 def an_answer_to_a_hit_waits_for_the_hit(out: Result) -> None:
     """*"You are hit by an attack"*, *"when an attack hits an ally adjacent to you"*. These
@@ -248115,7 +248144,7 @@ DRIVERS = {
     ),
     "ready_today": (
         a_hero_says_what_is_ready_for_the_day,
-        "a mage's spells and an executioner's vials are chosen each day (#2108, #2111)",
+        "a mage's spells and an executioner's vials are chosen each day (#2108, #2111, #2581)",
     ),
     "waits_for_the_hit": (
         an_answer_to_a_hit_waits_for_the_hit,
