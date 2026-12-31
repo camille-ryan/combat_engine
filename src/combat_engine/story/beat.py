@@ -2778,19 +2778,21 @@ class Director:
             # Picked from their own short list, where the long one had none.
             # asked: how do we get inside? 18.
             intent = replace(intent, note=npc.knows[got - 1])
-        if not intent.note and intent.unsaid != "later" and any(
-                self._fits(h, intent.speech) for h in npc.hides):
+        # Asked three times over it was 4 seconds of a 10 second wait. #2666.
+        secret: bool | None = None
+        if not intent.note and intent.unsaid != "later" and (secret := any(
+                self._fits(h, intent.speech) for h in npc.hides)):
             # What they hide is the answer. The writer is not shown it, and
             # guessed it: a sage said how little he could do. #1917.
             # asked: will you come with us? 22.
             intent = replace(intent, unsaid="later")
         small = not intent.note and self.small_talk(intent.speech)
-        if intent.unsaid == "later" and not (small and not any(
-                self._fits(h, intent.speech) for h in npc.hides)):
+        if intent.unsaid == "later" and secret is None:
+            secret = any(self._fits(h, intent.speech) for h in npc.hides)
+        if intent.unsaid == "later" and not (small and not secret):
             # Written here and not by the model, which wandered off instead.
             # asked: what are you so afraid of? 38.
-            lines = PUT_OFFS if any(self._fits(h, intent.speech)
-                                    for h in npc.hides) else NOT_YET
+            lines = PUT_OFFS if secret else NOT_YET
             # One not yet used here, while there is one: the same words twice sound canned.
             used = {i.says for b in playing.beats for i in b.intents}
             lines = [x for x in lines if x not in used] or lines

@@ -133963,6 +133963,17 @@ def a_look_or_a_whisper_is_not_for_whoever_stands_there(out: Result) -> None:
              got)
 
     ASKS = "what do you put in the soup?"
+    # The same question about what somebody hides was put to the model three times. #2666.
+    for fits in (True, False):
+        put: list[str] = []
+        holds = Talk(scene(hides=("he is a thief", "he is a spy")), small=True)
+        with patch.object(Quiet, "_fits", lambda _d, note, _asks, fits=fits, put=put: (
+                put.append(note), fits)[1]):
+            got = holds.say(ASKS, "Onions, mostly.")
+        out.that(sorted(put) == (["he is a thief"] if fits else ["he is a spy", "he is a thief"]),
+                 "whether they hide the answer is asked once for each thing they hide", f"{put}")
+        out.that(("Onions" in got) != fits, "and one who does puts it off"
+                 if fits else "and one who doesn't answers", got)
     talk = Talk(scene(), small=True)
     got = talk.say(ASKS, "Onions, mostly, and whatever is left over.")
     out.that("Onions" in got and "do not know" not in got,
