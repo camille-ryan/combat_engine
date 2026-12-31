@@ -47305,7 +47305,7 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
     import re
 
     from combat_engine import chargen
-    from combat_engine.content import terrain
+    from combat_engine.content import loader, terrain
     from combat_engine.db import game
     from combat_engine.engine import Bus, Grid, Rng, World, traps
     from combat_engine.engine.components import Health, Mods, Position, Trap
@@ -47313,9 +47313,9 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
     from combat_engine.engine.escape import holders
     from combat_engine.engine.events import AttackDeclared, DamageApplied, TurnEnd
     from combat_engine.engine.movement import forced, place, shift, walk
-    from combat_engine.engine.query import alive, has_combat_advantage, is_, speed
+    from combat_engine.engine.query import alive, has_combat_advantage, is_, speed, unseen_by
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import Condition, DamageType, Forced
+    from combat_engine.engine.types import Condition, DamageType, Forced, Relation, Team
 
     def board(ref: str, die: int = 20, at: tuple[int, int] = (9, 6)) -> tuple[World, int, int]:
         world = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
@@ -47356,6 +47356,8 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
             return ["grabbed", *(rf"card:\b{n}\b" for n in how[:2]), *" ".join(how[2:]).split()]
         if what in ("push", "pull", "slide") and how[1:]:
             return [what, str(how[0]), "random direction"]
+        if what == "teleport":
+            return [f"teleport.* {how[0]} squares (to a|in a) random"]
         if what == "roll":
             return [f"Roll 1d{how[0]}", *(w for n, *does in how[1:]
                                           for w in (str(n), *(w for x in does for w in words(x))))]
@@ -47384,6 +47386,7 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
             for w in more["less"][1].split())] if more.get("less") else []
         found += [f"vulnerab.* {more['weak'][0]}", more["weak"][1]] if more.get("weak") else []
         found += ["grants combat advantage"] if more.get("open_") else []
+        found += ["invisible"] if more.get("unseen") else []
         found += ["Failed Sav|failed sav", *words(more["worse"])] if more.get("worse") else []
         found += ["Aftereffect|reappears|effect ends", *words(more["after"])] \
             if more.get("after") else []
@@ -47430,6 +47433,43 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
              and ends == {When.SAVE_ENDS.value},
              "**t:48 slides whoever it hits 3 squares, and on a d6 knocks them down with 4 or 5"
              " and slows them with 6**", f"{got} {ends}")
+
+    # -- three that throw whoever they hit to a random square.
+    for ref, stun, veil in (("t:359", When.EOTNT, When.EOTNT),
+                            ("t:360", When.SAVE_ENDS, When.EOTNT),
+                            ("t:925", None, None)):
+        landed, lasts, unseen = set(), set(), set()
+        for seed in range(24):
+            world, who, eid = board(ref, die=1)
+            foe = loader.spawn(world, "m80", (20, 3), team=Team.ENEMY)
+            world.rng = Rng(seed)
+            world.rng.loaded = 20
+            place(world, who, (9, 6))
+            traps.fire(world, eid, who, why="drivers")
+            x, y = world.need(who, Position).square
+            landed.add((x - 9, y - 6))
+            lasts |= {e[1] for e in held(world, who) if "stunned" in e[0]}
+            unseen.add(next((e.when for e in world.effects.of(who) if any(
+                r[0] is Relation.HIDDEN_FROM for r in e.relations)), None))
+            unseen.add(veil if unseen_by(world, foe, who) == (veil is not None) else "seen")
+        far = {max(abs(x), abs(y)) for x, y in landed}
+        out.that(far == {1, 2, 3, 4} and all(0 in (x, y) or abs(x) == abs(y) for x, y in landed)
+                 and len({(x > 0) - (x < 0) + 3 * ((y > 0) - (y < 0)) for x, y in landed}) >= 6
+                 and lasts == ({stun.value} if stun else set()) and unseen == {veil},
+                 f"**{ref} throws whoever it hits 1 to 4 squares, any way at all**",
+                 f"{sorted(landed)} {lasts} {unseen}")
+    ended = []
+    for way in ({(9, y) for y in range(7, 11)}, set()):
+        for seed in range(8):
+            world, who, eid = board("t:359", die=1)
+            world.grid.blocking |= {(x, y) for x in range(24) for y in range(14)} - way - {(9, 6)}
+            world.rng = Rng(seed)
+            world.rng.loaded = 20
+            traps.fire(world, eid, who, why="drivers")
+            ended.append(world.need(who, Position).square)
+    out.that(set(ended[:8]) <= {(9, y) for y in range(7, 11)} and set(ended[8:]) == {(9, 6)}
+             and is_(world, who, Condition.STUNNED),
+             "**with room one way only they go that way, and with none they stay**", str(ended))
 
     # -- three whose length or damage is somewhere else on the card. #2575.
     for ref, flat in (("t:42", False), ("t:268", True)):
@@ -127974,6 +128014,13 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
              "**one that rolls for the rest of its hit says what each number does**",
              str(told and told.does))
     world.despawn(eid)
+    eid, _ = lay("t:360")
+    told = shown(eid)
+    want = ("Hit: 2d8+6 damage, teleported 1d4 squares in a random direction, stunned (save"
+            " ends), invisible (until the end of their next turn)")
+    out.that(told is not None and want in told.does,
+             "**one that throws them somewhere and hides them says both**", str(told and told.does))
+    world.despawn(eid)
 
     eid, trap = lay("t:7")
     waits = shown(eid)
@@ -128123,7 +128170,7 @@ def a_traps_card_says_all_its_hit_does(out: Result) -> None:
                 states.discard("prone")
             if lost := {s for s in states if s not in first.lower()}:
                 silent.append((ref, word, sorted(lost), first))
-            if went and not re.search("pushed|pulled|slid|last square", first):
+            if went and not re.search("pushed|pulled|slid|last square|teleported", first):
                 still.append((ref, word, went, first))
     out.that(len(refs) > 400 and held > 200 and not silent,
              "every state a trap leaves somebody in is on its card",

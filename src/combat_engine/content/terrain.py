@@ -932,6 +932,8 @@ _BACK = (("back",),)
 #: `("roll", 6, (4, step), (6, step))` rolls a d6 and plays the last line it reached,
 #: which may hold several steps. It comes last: the card's text reads on from it.
 #:
+#: `("teleport", "1d4")` is that far in a direction nobody chooses.
+#:
 #: `("already", "slowed", ...)` stands in place of the rest for a target who already was,
 #: and `("spared", ...)` in place of the damage too. #2575.
 ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
@@ -1072,6 +1074,8 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:341": (_held("dazed", after=_held("weakened", burn=(10, "psychic"))),),
     "t:342": (_held("slowed weakened", burn=(5, "psychic"), after=_held("slowed")),),
     "t:344": (("prone",),),
+    "t:359": (("teleport", "1d4"), _held("stunned", last="turn", unseen=True),),
+    "t:360": (("teleport", "1d4"), _held("stunned"), _held("", last="turn", unseen=True),),
     "t:365": (("already", "slowed", _held("dazed")), _held("slowed", less=(2, "will")),),
     "t:366": (("already", "slowed", _held("dazed")), _held("slowed", less=(2, "will")),),
     "t:367": (("slide", 2),),
@@ -1149,6 +1153,7 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
         "worse": _held("restrained", burn=(5, ""))})),
     "t:921": (("hold", "immobilized", "save", {"worse": _held("immobilized", burn=(5,
               "poison"))}),),
+    "t:925": (("teleport", "1d4"),),
     "t:926": (("push", 1),),
     "t:931": (("prone",), _held("immobilized", last="fight", escape=15),),
     "t:932": (("push", "out"), ("prone",), _held("dazed", last="turn")),
@@ -1247,6 +1252,7 @@ ON_A_MISS: dict[str, tuple[tuple[str | int, ...], ...]] = {
     "t:948": (("slide", 1),),
     "t:1018": (("slide", 2),),
     "t:44": (("slide", 1), ("prone",)),
+    "t:925": (("slide", 1, "random"),),
     "t:926": (("push", 1),),
     "t:1019": (("push", 1),),
     "t:121": (("push", 2),),
@@ -1375,7 +1381,6 @@ TRAP_CONDITION: dict[str, tuple[str, ...]] = {
     "t:343": ("DAZED",),
     "t:345": ("DAZED",),
     "t:346": ("IMMOBILIZED",),
-    "t:360": ("STUNNED",),
     "t:380": ("IMMOBILIZED",),
     "t:381": ("WEAKENED",),
     "t:382": ("RESTRAINED",),
