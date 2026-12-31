@@ -136232,6 +136232,48 @@ def it_sees_what_an_area_does_for_those_inside(out: Result) -> None:
     out.that(untyped(threat.inside)(*near, "mba") is None, "a plain blow makes no area")
 
 
+def a_price_knows_what_stands_on_its_user(out: Result) -> None:
+    """In the fury four attacks deal another die, and were priced as if they didn't. #2700."""
+    from combat_engine.content.features.strikers_sb import FURY, _enter_fury
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    # What the card adds: d6 or d8, on a hit. No upper end while a bonus counts twice: #2702.
+    for ref, die in (("p14408", 3.5), ("p14409", 4.5), ("p14410", 4.5), ("p14411", 4.5)):
+        T.clear()
+        D.forget()
+        world, me, _ = _board(ref, 1, chassis="berserker")
+
+        def price(world: World = world, me: int = me, ref: str = ref) -> float:
+            T.keep_up(world)
+            return T.row_damage(world, me, ref)
+
+        calm = price()
+        world.effects.apply(me, me, When.ENCOUNTER, label="nobody asks for this")
+        T.keep_up(world)
+        kept = me in T.memo(world, T.BOARDS)
+        same = price()
+        assert _enter_fury(Cast(world, me, "cf:barbarian-berserker-f0"), 1), "the fury"
+        fury, swing = price(), T.row_damage(world, me, "mba")
+        T.clear()
+        fresh = price()
+        for held in [e for e in world.effects.of(me) if e.label == FURY]:
+            world.effects.end(held, "over")
+        after = price()
+        out.that(0.4 * die < fury - calm and abs(fresh - fury) < 1e-6,
+                 f"**{ref}: its price has the fury's die in it**",
+                 f"{calm:.2f}, then {fury:.2f}, asked afresh {fresh:.2f}")
+        out.that(kept, f"{ref}: a label it doesn't ask for costs no new measuring")
+        out.that(same == calm and after < fury - 0.4 * die,
+                 f"{ref}: not before, not after, and not for a label it doesn't ask for",
+                 f"{calm:.2f}, {same:.2f}, {after:.2f}")
+        if die == 4.5:
+            out.that(fury > swing, f"**{ref}: in the fury it's worth more than a plain swing**",
+                     f"{fury:.2f} and {swing:.2f}")
+
+
 def it_burns_a_body_that_would_get_up(out: Result) -> None:
     """A fallen foe that rises on its next turn is burned, walked to for that, and is
     otherwise no reason to stand beside it. #2690."""
@@ -247402,6 +247444,10 @@ DRIVERS = {
     "old_prices": (
         it_drops_a_price_that_has_gone_old,
         "a price isn't kept once a step or a longer reach has changed it (#2664)",
+    ),
+    "price_in_the_fury": (
+        a_price_knows_what_stands_on_its_user,
+        "an attack that asks if a fury stands is priced with it, and without it after (#2700)",
     ),
     "burns_the_body": (
         it_burns_a_body_that_would_get_up,
