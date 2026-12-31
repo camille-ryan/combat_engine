@@ -41,6 +41,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.features.strikers_sb import in_fury
 from combat_engine.content.powers.fighter.grips import reach_weapon, two_handed, two_melee
 from combat_engine.engine import (
     AC,
@@ -188,7 +189,7 @@ def p14408(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
-    if c.build("berserker"):
+    if in_fury(c):
         c.damage(_extra(c, 6))
     vacated = c.there
     if c.push(1) and vacated is not None:
@@ -210,7 +211,7 @@ def p14409(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
-    if c.build("berserker"):
+    if in_fury(c):
         c.damage(_extra(c, 8))
     c.grants_advantage(until=When.EONT)
 
@@ -230,7 +231,7 @@ def p14410(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
-    if c.build("berserker"):
+    if in_fury(c):
         c.damage(_extra(c, 8))
     c.slowed(until=When.EONT)
 
@@ -255,7 +256,7 @@ def p14411(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
-    if c.build("berserker"):
+    if in_fury(c):
         c.damage(_extra(c, 8))
 
 

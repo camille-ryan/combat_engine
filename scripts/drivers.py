@@ -2699,9 +2699,8 @@ def granted_keywords(out: Result) -> None:
       at-will by the shape it was declared with -- a granted keyword must
       not make some other row answer that search;
     * `durations.keywords_of(label)` and `policy.threat.row_types(ref)`
-      take a ref and no creature, so there is nothing to ask about. `f1538`
-      keeps a marker naming the first of those rather than being written
-      and quietly half-working.
+      take a ref and no creature, so there is nothing to ask about. An
+      effect itself remembers what its row had been given: `Effect.lent`.
     """
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -121275,6 +121274,36 @@ def four_rows_left_half_done(out: Result) -> None:
                  and pal not in aims,
                  f"{ref}: inside it, aiming at it alone, and the use is back once out",
                  f"{inside}, {held}, {aims}, {again(world, it)}")
+
+
+def the_fury_pays_once_it_has_begun(out: Result) -> None:
+    """Four at-wills paid the fury's die from the first swing. #2695."""
+    from combat_engine.content.features.strikers_sb import FURY, _enter_fury
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY, keywords_of, use
+    from combat_engine.engine.events import DamageRolled
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Keyword
+
+    for ref in ("p14408", "p14409", "p14410", "p14411"):
+        got = []
+        for raging in (False, True):
+            world, me, _ = _board(ref, 1, chassis="berserker")
+            foe = enemies(world, me)[0]
+            world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+            c = Cast(world, me, "cf:barbarian-berserker-f0")
+            assert not c.lingers_label(FURY, on=me), "a fury before the first swing"
+            if raging:
+                assert _enter_fury(c, 1), "the fury"
+            blows: list[str] = []
+            world.bus.on(DamageRolled, lambda ev, ref=ref, blows=blows: blows.append(
+                ev.detail) if ev.detail == ref else None)
+            world.rng.loaded = 15
+            assert use(world, me, ref, targets=[foe]), ref
+            got.append((len(blows), Keyword.PRIMAL in keywords_of(world, me, REGISTRY[ref])))
+        out.that(got == [(1, False), (2, True)],
+                 f"**{ref}: the extra die and the primal keyword come with the fury**", f"{got}")
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -249581,6 +249610,10 @@ DRIVERS = {
     "four_rows_left_half_done": (
         four_rows_left_half_done,
         "one +2 for one roll, a fragment that goes, and two monsters that hold inside (#2388)",
+    ),
+    "the_fury_pays_once_it_has_begun": (
+        the_fury_pays_once_it_has_begun,
+        "a berserker's at-wills are fiercer in the fury, not before it (#2695)",
     ),
     "only_the_attack_that_was_boosted": (
         only_the_attack_that_was_boosted,

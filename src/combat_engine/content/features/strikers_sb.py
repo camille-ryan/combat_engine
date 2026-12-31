@@ -301,6 +301,14 @@ FURY = "cf:barbarian-berserker-fury"
 #: aura `-f1` grants and the opportunity row `-f3` names.
 _FURY_FORBIDS = ("p12660", "p15848")
 
+#: The at-wills that say "this attack gains the primal keyword" while it stands. Each
+#: asks `in_fury` for its extra damage. #2695.
+_FURY_FEEDS = ("p14408", "p14409", "p14410", "p14411")
+
+
+def in_fury(c: Cast) -> bool:
+    return c.lingers_label(FURY, on=c.me)
+
 
 def _fury_is_open(world: World, eid: int) -> bool:
     """`requires=` for the fury: the berserker leg, **or** `f3645`.
@@ -372,6 +380,8 @@ def _enter_fury(c: Cast, dice: int) -> bool:
         c.forbid(ref, on=me, until=When.ENCOUNTER)
     c.bonus("damage", 0, dice=f"{dice}d8", on=me, until=When.ENCOUNTER,
             when=_a_melee_basic)
+    for ref in _FURY_FEEDS:
+        c.counts_as_keyword(ref, Keyword.PRIMAL, on=me)
     if c.feat("f3647"):
         with c.credit("f3647"):
             c.temp_hp(c.surge_value(), on=me)
