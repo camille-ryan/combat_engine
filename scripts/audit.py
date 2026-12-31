@@ -56,11 +56,12 @@ import re
 import textwrap
 import traceback
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 from functools import cache, lru_cache, wraps
 from pathlib import Path
 from typing import Any, NamedTuple
+from unittest import mock
 
 from combat_engine import chargen
 from combat_engine.content import dummy, loader
@@ -3138,10 +3139,18 @@ class Result:
     runs: int = 0
     #: How many blows were rolled at the owner of a row that waits for one. #2559.
     struck: int = 0
+    #: How often the row's own watch changed something while its owner was struck. #2648.
+    answered: int = 0
 
     @property
     def silent(self) -> bool:
         return not self.error and not (self.events & DID_SOMETHING)
+
+    @property
+    def idle(self) -> bool:
+        """It asks whether its owner is the one struck, was struck, and nothing came of it."""
+        return bool(self.struck and not self.answered and not self.error
+                    and not self.silent and _asks_after_its_owner(self.ref))
 
 
 def _weapon_words() -> dict[str, str]:
@@ -12583,13 +12592,96 @@ def _waits_for_a_blow(ref: str) -> bool:
         _BLOW.search(_without_docstrings(_source_of(declared.body, ref))))
 
 
+def _is_me(node: ast.expr) -> bool:
+    return ast.unparse(node) in ("me", "c.me")
+
+
+def _is_a_target(node: ast.expr) -> bool:
+    return ast.unparse(node).endswith(".target") or (
+        isinstance(node, ast.Call) and ast.unparse(node.func) == "getattr"
+        and len(node.args) > 1 and ast.unparse(node.args[1]) == "'target'")
+
+
+@cache
+def _asks_after_its_owner(ref: str) -> bool:
+    """Does a row that waits for a blow go on only if its owner is the target? #2648.
+
+    Either `if target == me: ...`, or `if target != me: return`. The other way round, a
+    row that leaves its owner *out* of it, is not one.
+    """
+    declared = get(ref)
+    if declared is None or not _waits_for_a_blow(ref):
+        return False
+    try:
+        tree = ast.parse(textwrap.dedent(_source_of(declared.body, ref)))
+    except (SyntaxError, ValueError):
+        return False
+    guards = {id(sub) for node in ast.walk(tree) if isinstance(node, ast.If)
+              and all(isinstance(line, ast.Return | ast.Continue) for line in node.body)
+              for sub in ast.walk(node.test)}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare) or len(node.ops) != 1:
+            continue
+        sides = (node.left, node.comparators[0])
+        if any(map(_is_me, sides)) and any(map(_is_a_target, sides)):
+            wanted = ast.NotEq if id(node) in guards else ast.Eq
+            if isinstance(node.ops[0], wanted):
+                return True
+    return False
+
+
+class _Answers:
+    """Counts what one row's own watches change while `on` is set. #2648.
+
+    A change is an event, an effect laid or ended, or a field of the blow rewritten: what
+    `Cast.watch` itself asks for `once=`. A handler that only keeps a tally changed nothing.
+    """
+
+    def __init__(self, ref: str) -> None:
+        self.ref, self.on, self.count = ref, False, 0
+
+    @staticmethod
+    def _look(world, ev: object) -> tuple:  # noqa: ANN001
+        def flat(thing: object) -> dict:
+            return {k: v.copy() if isinstance(v, dict | list | set) else v
+                    for k, v in getattr(thing, "__dict__", {}).items()}
+
+        return (len(world.bus.log), list(world.effects.live),
+                flat(ev), flat(getattr(ev, "result", None)))
+
+    def told(self, world, fn: Callable[[object], object]) -> Callable:  # noqa: ANN001
+        @wraps(fn)
+        def heard(ev: object) -> object:
+            if not self.on:
+                return fn(ev)
+            was = self._look(world, ev)
+            out = fn(ev)
+            self.count += self._look(world, ev) != was
+            return out
+
+        return heard
+
+    @contextlib.contextmanager
+    def listening(self) -> Generator[None]:
+        """Wrap whatever the row hands to `c.watch`, for as long as it is audited."""
+        real = Cast.watch
+
+        @wraps(real)
+        def watch(c, event, fn, **how):  # noqa: ANN001, ANN003, ANN202
+            return real(c, event, self.told(c.world, fn) if c.ref == self.ref else fn, **how)
+
+        with mock.patch.object(Cast, "watch", watch):
+            yield
+
+
 def _strike_the_owner(world, caster: int) -> int:  # noqa: ANN001
     """Have a foe hit, crit and miss the caster, beside it, from range and with each kind
     of blow in `_KIND_SWINGS`, at full health and badly hurt. How many were rolled. #2559.
 
     A row that waits for a blow on its owner was laid and never answered one: 344 of them,
-    and one crashed there. **Only a crash counts.** Nothing here is credited to the row, so
-    no verdict can come out better for it, and nothing is caught, or it would not be seen.
+    and one crashed there. Nothing here is credited to the row, so no verdict can come out
+    better for it, and nothing is caught, or it would not be seen. What the row's watch did
+    about the blows is `Result.answered`.
 
     The next foe tries if the row has left the nearest one unable to strike.
     """
@@ -12610,34 +12702,51 @@ def _strike_the_owner(world, caster: int) -> int:  # noqa: ANN001
     return 0
 
 
+#: What the struck creature's hit points are raised to, so that no blow here ends it. A
+#: minion fell to the first one, its watch went with it, and the other thirty-odd blows
+#: struck a creature with nothing left to answer with. #2648.
+_STURDY = 600
+
+
 def _strikes_from(world, foe: int, caster: int) -> None:  # noqa: ANN001
     from combat_engine.engine import Conditions, Health
 
     health, known = world.get(caster, Health), world.get(foe, Powers)
     if health is None or known is None:
         return
+
+    def blow(swing: str, hp: int, face: int) -> None:
+        _revive_everyone(world, caster)
+        conds = world.get(caster, Conditions)
+        if conds is not None:
+            conds.counts.clear()
+        health.hp = hp
+        world.rng.loaded = face
+        _swing_from_reach(world, foe, caster, swing)
+
     shots = [r for r in _range_lenders() if (p := get(r)) is not None and p.level][:1]
     kinds = [lend for lend, *_ in _KIND_SWINGS.values()]
-    for swing in ("mba", *shots, *kinds):
-        lent = swing not in known.known
-        if lent:
-            known.known.append(swing)
-        try:
-            for hurt in (False, True):
-                for face in (20, 17, 2):
-                    _revive_everyone(world, caster)
-                    conds = world.get(caster, Conditions)
-                    if conds is not None:
-                        conds.counts.clear()
-                    health.hp = max(1, health.max_hp // 3) if hurt else health.max_hp
-                    # A reaction that turns blows aside does it once, and the rest land.
-                    if not hurt:
-                        _free_the_immediate(world, caster)
-                    world.rng.loaded = face
-                    _swing_from_reach(world, foe, caster, swing)
-        finally:
-            if lent and swing in known.known:
-                known.known.remove(swing)
+    printed = health.max_hp
+    health.max_hp = max(printed, _STURDY)
+    try:
+        for swing in ("mba", *shots, *kinds):
+            lent = swing not in known.known
+            if lent:
+                known.known.append(swing)
+            try:
+                for hurt in (False, True):
+                    for face in (20, 17, 2):
+                        # A reaction that turns blows aside does it once, and the rest land.
+                        if not hurt:
+                            _free_the_immediate(world, caster)
+                        blow(swing, health.max_hp // 3 if hurt else health.max_hp, face)
+            finally:
+                if lent and swing in known.known:
+                    known.known.remove(swing)
+    finally:
+        health.max_hp = printed
+    # And one that ends it, last, for whatever waits for that.
+    blow("mba", 1, 17)
 
 
 def _free_the_immediate(world, caster: int) -> None:  # noqa: ANN001
@@ -16052,6 +16161,94 @@ def _a_crash_behind_a_blow_is_seen(ref: str = "f2206") -> list[str]:
     return wrong
 
 
+def _a_row_that_ignores_a_blow_is_named(ref: str = "f2206") -> list[str]:
+    """Bodies that do nothing about a blow on their owner, and ones that do. #2648."""
+    from combat_engine.engine import Window
+    from combat_engine.engine.events import DamageRolled, Hit
+
+    tally: list[int] = []
+
+    # Each lays something of its own first, or the row is silent and not idle.
+    def counts(c: Cast) -> None:
+        def struck(ev: Hit) -> None:
+            if ev.target == c.me:
+                tally.append(1)
+
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
+        c.watch(Hit, struck, until=When.ENCOUNTER)
+
+    def lays(c: Cast) -> None:
+        def struck(ev: Hit) -> None:
+            if ev.target == c.me:
+                c.penalty("attack", 1, on=ev.attacker)
+
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
+        c.watch(Hit, struck, until=When.ENCOUNTER)
+
+    def lays_after(c: Cast) -> None:
+        def struck(ev: Hit) -> None:
+            if ev.target == c.me:
+                c.penalty("attack", 1, on=ev.attacker)
+
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
+        c.watch(Hit, struck, until=When.ENCOUNTER, waits=True)
+
+    def shaves(c: Cast) -> None:
+        def struck(ev: DamageRolled) -> None:
+            if ev.target == c.me:
+                ev.amount = max(0, ev.amount - 1)
+
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
+        c.watch(DamageRolled, struck, until=When.ENCOUNTER, window=Window.BEFORE)
+
+    def another(c: Cast) -> None:
+        def struck(ev: Hit) -> None:
+            if ev.attacker == c.me:
+                c.penalty("attack", 1, on=ev.target)
+
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
+        c.watch(Hit, struck, until=When.ENCOUNTER)
+
+    def anybody_else(c: Cast) -> None:
+        def struck(ev: Hit) -> None:
+            if ev.attacker != c.me or ev.target == c.me:
+                return
+            c.penalty("attack", 1, on=ev.target)
+
+        c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
+        c.watch(Hit, struck, until=When.ENCOUNTER)
+
+    row, wrong = get(ref), []
+    if row is None:
+        return [f"{ref} is not a declared row"]
+    was = row.body
+    try:
+        for body, idle, what in (
+            (counts, True, "only keeps a tally of the blows"),
+            (lays, False, "lays a penalty on whoever hit it"),
+            (lays_after, False, "does so once the hit is over"),
+            (shaves, False, "takes a point off the damage"),
+            (another, False, "waits for its own hit, not for one on it,"),
+            (anybody_else, False, "leaves its owner out of it"),
+        ):
+            row.body = body
+            _asks_after_its_owner.cache_clear()
+            got = audit(ref)
+            if got.idle is not idle or got.error or not got.struck:
+                wrong.append(f"{ref}: a row that {what} is {'' if got.idle else 'not '}called "
+                             f"idle ({got.struck} blows, answered {got.answered})"
+                             f"{got.error[-200:]}")
+    finally:
+        row.body = was
+        _asks_after_its_owner.cache_clear()
+    if not tally:
+        wrong.append(f"{ref}: the watch that keeps a tally was never called")
+    # A minion that answers a miss, and has one hit point to lose to the hits before it.
+    if not (minion := audit("m4911a0")).answered:
+        wrong.append(f"m4911a0: struck {minion.struck} times, and it never answered")
+    return wrong
+
+
 def verdicts(refs: tuple[str, ...] = VERDICT_ROWS) -> list[str]:
     """Check the verdict against rows whose right answer is known.
 
@@ -16123,7 +16320,8 @@ def verdicts(refs: tuple[str, ...] = VERDICT_ROWS) -> list[str]:
                 f"{', '.join(sorted(got.events & DID_SOMETHING))}, "
                 f"but the board cannot satisfy it -- see VERDICT_SILENT"
             )
-    return wrong + _a_crash_behind_a_blow_is_seen()
+    return (wrong + _a_crash_behind_a_blow_is_seen()
+            + _a_row_that_ignores_a_blow_is_named())
 
 
 #: Set by `impact.py --record` to the base path for this run's coverage
@@ -16275,7 +16473,13 @@ def audit(ref: str) -> Result:
         object.__setattr__(row, "body_alt", counted_alt)
     object.__setattr__(row, "body", counted)
     try:
-        out = _audit_once(ref, runs)
+        if _waits_for_a_blow(ref):
+            answers = _Answers(ref)
+            with answers.listening():
+                out = _audit_once(ref, runs, answers)
+            out.answered = answers.count
+        else:
+            out = _audit_once(ref, runs)
     finally:
         object.__setattr__(row, "body", real)
         if alt is not None:
@@ -16284,7 +16488,8 @@ def audit(ref: str) -> Result:
     return out
 
 
-def _audit_once(ref: str, runs: list[int] | None = None) -> Result:
+def _audit_once(ref: str, runs: list[int] | None = None,
+                answers: _Answers | None = None) -> Result:
     _label_this_row(ref)
     out = Result(ref=ref)
     declared = get(ref)
@@ -16586,10 +16791,15 @@ def _audit_once(ref: str, runs: list[int] | None = None) -> Result:
     # On the board it was last played on, after everything it is judged by.
     if world is not None and out.fired and _waits_for_a_blow(ref):
         ran = len(runs or ())
+        if answers is not None:
+            answers.on = True
         try:
             out.struck = _strike_the_owner(world, caster)
         except Exception:  # the traceback is the finding
             out.error = traceback.format_exc()
+        finally:
+            if answers is not None:
+                answers.on = False
         # What the blows set off is not the row being used.
         del (runs or [])[ran:]
     return out
@@ -17197,8 +17407,14 @@ def main() -> int:
 
     broken, silent, never, known_quiet, outgrown = [], [], [], [], []
     blows: list[int] = []
+    idle: set[str] = set()
+    answered: set[str] = set()
     for r in _run_all(chosen, args.jobs):
         blows.append(r.struck)
+        if r.idle:
+            idle.add(r.ref)
+        elif r.answered:
+            answered.add(r.ref)
         if r.error:
             broken.append(r)
         elif r.fired == 0:
@@ -17333,6 +17549,13 @@ def main() -> int:
     usable_now = sorted(left_never - set(thawed))
     if graded_never:
         fresh = [r for r in fresh if r.ref not in base_never]
+
+    # **Held by ref like the silent rows**: a new one is red, and so is a listed one that
+    # answers now. One that wasn't struck this time, or fell silent, is neither. #2648.
+    base_idle = listed("idle_refs")
+    graded_idle = "idle_refs" in mark
+    fresh_idle = sorted(idle - base_idle) if graded_idle else []
+    woke_idle = sorted(base_idle & answered) if graded_idle else []
 
     for r in fresh:
         # **"offered", not "fired", and the body-run count beside it.**
@@ -17471,6 +17694,16 @@ def main() -> int:
     if any(blows):
         print(f"  {sum(map(bool, blows))} row(s) that wait for a blow had their owner struck, "
               f"{sum(blows)} blows in all")
+    if idle:
+        print(f"  {len(idle)} of them ask whether their owner was the target, and did nothing"
+              f" about it: {', '.join(sorted(idle)[:6])}" + (" ..." if len(idle) > 6 else "")
+              + ("" if graded_idle else f" (no `idle_refs` in {WATERMARK.name} yet)"))
+    if fresh_idle:
+        print(f"  {len(fresh_idle)} NEWLY IDLE, their owner is struck and nothing comes of it: "
+              + ", ".join(fresh_idle))
+    if woke_idle:
+        print(f"  {len(woke_idle)} answer a blow now -- remove from `idle_refs` in "
+              f"{WATERMARK.name}: " + ", ".join(woke_idle))
     # **Fires and does something is not the same as finished.** A `dropped=`
     # row is fired and lands in this total, which is honest about what it did
     # and silent about the clause that is missing. Printed on its own line so
@@ -17720,6 +17953,8 @@ def main() -> int:
                 # `m1091` block out, and the row stopped being
                 # offered. An improvement and a withdrawal read identically
                 # and only one of them is news.
+                # Rows whose owner was struck and which did nothing about it. #2648.
+                "idle_refs": sorted(idle),
                 "refused_refs": sorted(
                     ref for ref, _w, how in partial if how in ("TODO", "DEFECT")
                 ),
@@ -17761,7 +17996,7 @@ def main() -> int:
         print(f"\n{stale}", file=_sys.stderr)
     return 1 if (stale or sometimes_broken
                  or broken or fresh or healed or refused or outgrown or awake
-                 or broke_never) else 0
+                 or broke_never or fresh_idle or woke_idle) else 0
 
 
 if __name__ == "__main__":
