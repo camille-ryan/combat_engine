@@ -149,4 +149,4 @@ def lose(world: World, ev: Any, why: str) -> None:
     result = _blow(ev)
     result.lost, result.cancelled, result.hit, result.critical = why, True, False, False
     ev.cancelled, ev.reason = True, f"lost: {why}"
-    world.bus.emit(Note(text=f"{ev.attacker}'s attack on {ev.target} is lost: {why}"))
+    world.bus.emit(Note(text=f"{result.way.attacker}'s attack on {ev.target} is lost: {why}"))

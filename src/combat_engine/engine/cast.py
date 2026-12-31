@@ -18501,14 +18501,11 @@ class Cast:
 
         The hold this leaves ends with the encounter -- or the instant the
         creature dies again, `Effects.bereave` sweeping what sits on a
-        corpse -- and puts the side and the hit point ceiling back as they
-        were. Without that a creature raised for one fight is quietly left
-        on the wrong team for the next.
+        corpse -- and puts the side back as it was. Without that a creature
+        raised for one fight is quietly left on the wrong team for the next.
 
-        One hit point is the printed number and it is not decoration:
-        `dying_at` is half the maximum, so a body at a maximum of 1 dies
-        outright to anything that touches it, which is the rule the card is
-        describing.
+        Its maximum stays its own, so it can be healed like anybody. A row
+        whose card says otherwise adds `c.no_healing`. #2731.
         """
         from .components import Side
         from .events import Summoned
@@ -18529,10 +18526,9 @@ class Cast:
             if free is None:
                 return False
             grave = free
-        was_max, was_side = body.max_hp, self.world.get(who, Side)
+        was_side = self.world.get(who, Side)
         old_team = was_side.team if was_side is not None else None
-        body.max_hp = max(1, hp)
-        body.hp = max(1, hp)
+        body.hp = max(1, min(hp, body.max_hp))
         body.temp = 0
         body.failures = 0
         if was_side is not None:
@@ -18542,13 +18538,6 @@ class Cast:
         place(self.world, who, grave)
 
         def lay_down() -> None:
-            # Only for a creature still standing. When the hold ends
-            # because the body died *again*, `bereave` runs inside the
-            # death and putting the old ceiling back moved `dying_at` down
-            # with it -- so `alive` answered True for a corpse that had
-            # just been announced dead.
-            if alive(self.world, who):
-                body.max_hp = was_max
             if was_side is not None and old_team is not None:
                 was_side.team = old_team
 

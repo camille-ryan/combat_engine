@@ -17,8 +17,6 @@ report.
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.engine import (
     AC,
     DAILY,
@@ -58,13 +56,12 @@ from combat_engine.engine import (
     World,
     both,
     by_melee,
-    get,
     hits_me,
     power,
     spread,
     would_hit_me,
 )
-from combat_engine.engine.query import types_of
+from combat_engine.engine.query import rolled_with, types_of
 from combat_engine.engine.types import Light
 from combat_engine.engine.zones import Zone
 
@@ -91,18 +88,6 @@ def _elemental_damage(world: World, me: int, ev: Event) -> bool:
 
 def _provoked_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "actor", None) == me
-
-
-def _strength_damage(ctx: dict[str, Any]) -> bool:
-    """"Damage rolls that include the target's Strength modifier."
-
-    Read off the attack line of whichever row is rolling: a row that attacks
-    with Strength is a row whose damage adds that modifier, and nothing else
-    on the damage context says so.
-    """
-    p = get(ctx.get("power", "") or "")
-    line = p.attack if p is not None else None
-    return line is not None and line.ability is Ability.STR
 
 
 @power(
@@ -134,12 +119,15 @@ def p12326(c: Cast) -> None:
     keywords=PRIMAL,
 )
 def p13513(c: Cast) -> None:
-    """The damage bonus is the only half with a board to act on; the
-    Athletics and carrying-capacity halves are checks."""
-    c.bonus(
-        "damage", 2, until=When.ENCOUNTER, kind="power", when=_strength_damage
-    )
-    c.note(f"{c.ref}: +2 to Athletics and Strength checks, and four points of carrying")
+    """A roll "that includes the target's Strength modifier" is one of an attack it makes
+    with Strength. How much somebody can carry is asked nowhere."""
+    who = c.target
+    if who is None:
+        return
+    c.bonus("damage", 2, on=who, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: rolled_with(c.world, who, ctx, Ability.STR))
+    for what in ("skill:athletics", "ability:str"):
+        c.bonus(what, 2, on=who, until=When.ENCOUNTER, kind="power")
 
 
 @power(

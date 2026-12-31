@@ -12,7 +12,6 @@ else about which ability is being used.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
 
 from combat_engine.engine import (
     DAILY,
@@ -40,11 +39,10 @@ from combat_engine.engine import (
     Trigger,
     When,
     World,
-    get,
     power,
     spread,
 )
-from combat_engine.engine.query import distance_between, team
+from combat_engine.engine.query import distance_between, rolled_with, team
 from combat_engine.engine.skills import SKILLS
 
 from .forms import ends_with, in_beast_form
@@ -53,15 +51,17 @@ PRIMAL = [Keyword.PRIMAL]
 BEAST_FORM = "you must be in beast form"
 
 
-def _attacks_with(ability: Ability) -> Any:
-    """"A Charisma attack roll", read off the row being rolled."""
-
-    def gate(ctx: dict[str, Any]) -> bool:
-        p = get(ctx.get("power", "") or "")
-        line = p.attack if p is not None else None
-        return line is not None and line.ability is ability
-
-    return gate
+def _good_at(c: Cast, ability: Ability) -> None:
+    """"Charisma attack rolls", and the checks that go by it, for whoever is touched."""
+    who = c.target
+    if who is None:
+        return
+    c.bonus("attack", 1, on=who, until=When.ENCOUNTER, kind="power",
+            when=lambda ctx: rolled_with(c.world, who, ctx, ability))
+    for skill, by in SKILLS.items():
+        if by is ability:
+            c.bonus(f"skill:{skill}", 2, on=who, until=When.ENCOUNTER, kind="power")
+    c.bonus(f"ability:{ability.value}", 2, on=who, until=When.ENCOUNTER, kind="power")
 
 
 def _ally_crit_within_10(world: World, me: int, ev: Event) -> bool:
@@ -128,9 +128,8 @@ def p12834(c: Cast) -> None:
     keywords=PRIMAL,
 )
 def p13520(c: Cast) -> None:
-    c.bonus("attack", 1, until=When.ENCOUNTER, kind="power", when=_attacks_with(Ability.CHA))
+    _good_at(c, Ability.CHA)
     c.bonus(WILL, 1, until=When.ENCOUNTER, kind="power")
-    c.note(f"{c.ref}: +2 to Charisma-based checks")
 
 
 @power(
@@ -163,8 +162,8 @@ def p13521(c: Cast) -> None:
     keywords=PRIMAL,
 )
 def p13522(c: Cast) -> None:
-    c.bonus("attack", 1, until=When.ENCOUNTER, kind="power", when=_attacks_with(Ability.INT))
-    c.note(f"{c.ref}: training in one skill, and +2 to Intelligence-based checks")
+    _good_at(c, Ability.INT)
+    c.note(f"{c.ref}: training in one skill")
 
 
 @power(

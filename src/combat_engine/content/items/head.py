@@ -99,7 +99,7 @@ from combat_engine.engine import (
 from combat_engine.engine.basic import RANGED as RANGED_BASIC
 from combat_engine.engine.components import Gear, Mods, Powers
 from combat_engine.engine.durations import Effect, keywords_of
-from combat_engine.engine.query import saving_from_row
+from combat_engine.engine.query import rolled_with, saving_from_row
 
 ITEM = "item"
 
@@ -138,18 +138,9 @@ def _save_keywords(*words: Keyword) -> Callable[[dict[str, Any]], bool]:
     return gate
 
 
-def _ability_gate(ability: Ability) -> Callable[[dict[str, Any]], bool]:
-    """"A Charisma attack": the attacking ability is on the row, not the ctx."""
-
-    def gate(ctx: dict[str, Any]) -> bool:
-        row = get(ctx.get("power") or "")
-        return (
-            row is not None
-            and row.attack is not None
-            and row.attack.ability is ability
-        )
-
-    return gate
+def _ability_gate(c: Cast, ability: Ability) -> Callable[[dict[str, Any]], bool]:
+    """"A Charisma attack": what the wearer rolls it with. #2727."""
+    return lambda ctx: rolled_with(c.world, c.me, ctx, ability)
 
 
 def _reach_gate(*kinds: str) -> Callable[[dict[str, Any]], bool]:
@@ -1414,7 +1405,7 @@ def i1519x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i1519p1(c: Cast) -> None:
     c.bonus("attack", 2, on=c.me, until=When.EOT, kind="power", once=True,
-            when=_ability_gate(INT))
+            when=_ability_gate(c, INT))
 
 
 @power("i1541x1", level=10, cls=ITEM, action=ActionType.NONE,
@@ -1505,7 +1496,7 @@ def i1709x1(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def i1709p1(c: Cast) -> None:
     c.bonus("attack", 2, on=c.me, until=When.EOT, kind="power", once=True,
-            when=_ability_gate(CHA))
+            when=_ability_gate(c, CHA))
 
 
 @power("i2450p1", level=10, cls=ITEM, usage=DAILY, action=FREE,
@@ -1572,6 +1563,6 @@ def i985p1(c: Cast) -> None:
     """Two item bonuses, and the same-type rule keeps the larger -- which
     is exactly what "this bonus increases to +3" means."""
     c.bonus("attack", 2, on=c.me, until=When.EOT, kind="item",
-            when=_ability_gate(CHA))
+            when=_ability_gate(c, CHA))
     c.bonus("attack", 3, on=c.me, until=When.EOT, kind="item",
-            when=_all_ctx(_ability_gate(CHA), _keyword_gate(Keyword.CHARM)))
+            when=_all_ctx(_ability_gate(c, CHA), _keyword_gate(Keyword.CHARM)))

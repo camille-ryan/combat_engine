@@ -1498,10 +1498,20 @@ def i2188x1(c: Cast) -> None:
     gear, mine = c.world.get(c.me, Gear), c.my_weapon()
     if gear is None or mine is None or gear.off is not mine:
         return
+    # The raised bonus whole, and of its own kind: the larger of two shield bonuses counts.
     mods = c.world.need(c.me, Mods)
     for defence in (AC, REF):
-        c.bonus(defence, 1, on=c.me, until=When.ENCOUNTER, when=lambda ctx, d=defence.value: any(
-            m.what == d and m.kind == "shield" and m.applies(ctx) for m in mods.items))
+        mine_, standing = f"{c.ref} raised", [0]
+
+        def raised(ctx: dict[str, Any], d: str = defence.value,
+                   it: str = mine_, best: list[int] = standing) -> bool:
+            best[0] = max((m.amount() for m in mods.items if m.what == d and m.kind == "shield"
+                           and m.by != it and m.applies(ctx)), default=0)
+            return best[0] > 0
+
+        held = c.bonus(defence, 1, kind="shield", on=c.me, until=When.ENCOUNTER, when=raised)
+        for _, mod in held.mods if held is not None else ():
+            mod.by, mod.roll = mine_, lambda best=standing: best[0]
 
 
 @power(

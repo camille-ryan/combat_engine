@@ -264,10 +264,8 @@ def p13925(c: Cast) -> None:
     Both watches belong to the cleric for the same reason. One laid on the
     target would be the first thing bereave took off.
 
-    The parenthetical is the minion rule and it is the whole reason the
-    body comes back at a maximum of one: `dying_at` is half the maximum, so
-    anything that lands kills it outright, and `c.no_miss_damage` is the
-    half no reading of hit points could give.
+    The parenthetical is the minion rule: at 1 hit point, with no healing,
+    anything that lands kills it, and `c.no_miss_damage` is the other half.
     """
     victim = c.target
     if victim is None:

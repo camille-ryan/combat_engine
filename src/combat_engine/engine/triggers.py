@@ -1033,6 +1033,20 @@ def about_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "actor", None) == me
 
 
+def felled_by_enemy(world: World, me: int, ev: Event) -> bool:
+    """"An enemy reduces you to 0 hit points": not a friend, and not your own fire. #2732."""
+    from .query import team
+
+    who = getattr(ev, "source", None)
+    return about_me(world, me, ev) and who is not None and team(world, who) is not team(
+        world, me)
+
+
+def felled_by_enemy_attack(world: World, me: int, ev: Event) -> bool:
+    """"An enemy reduces you to 0 hit points **with an attack**": ongoing damage is none."""
+    return felled_by_enemy(world, me, ev) and bool(getattr(ev, "attacked", False))
+
+
 def not_me(world: World, me: int, ev: Event) -> bool:
     return getattr(ev, "actor", getattr(ev, "attacker", None)) != me
 

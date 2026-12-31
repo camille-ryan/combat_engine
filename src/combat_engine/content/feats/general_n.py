@@ -40,6 +40,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.feats.exploits import _shift_beside
 from combat_engine.content.feats.general_v import triggering_attacker
 from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.content.features.builds import (
@@ -848,13 +849,10 @@ _granted("f2103", "f2103b", swap=Swap(3, Usage.ENCOUNTER))
 
 @power("f2103b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(REF, vs=WILL), narrative=("skill:thievery",))
+       attack=Attack((Ability.DEX, Ability.CHA), vs=WILL),
+       narrative=("skill:thievery",))
 def f2103b(c: Cast) -> None:
-    """"Dexterity or Charisma" with one ability in the header: the roll
-    carries the difference as `plus=` and the damage line reads the
-    larger modifier directly.
-
-    "Grants combat advantage to **all** attackers" is `to="team"` --
+    """"Grants combat advantage to **all** attackers" is `to="team"` --
     the relation names one beneficiary at a time, and my side is who it
     matters to.
 
@@ -864,8 +862,7 @@ def f2103b(c: Cast) -> None:
     whole definition, and the old `dropped=("c.pick_pocket()",)` named a
     verb that should not exist and reported the row as work owed.
     """
-    edge = max(0, c.cha_mod - c.dex_mod)
-    if c.strike(plus=edge):
+    if c.strike():
         c.damage(c.w(), max(c.dex_mod, c.cha_mod))
         c.grants_advantage(to="team", until=When.EONT)
     if c.first:
@@ -893,7 +890,7 @@ _granted("f2105", "f2105b", swap=Swap(9, Usage.DAILY))
 
 @power("f2105b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(REF, vs=AC),
+       attack=Attack((Ability.DEX, Ability.CHA), vs=AC),
        narrative=("skill:thievery",))
 def f2105b(c: Cast) -> None:
     """The Effect runs first, as printed: the shift is what brings you
@@ -926,18 +923,17 @@ def f2105b(c: Cast) -> None:
     foe = c.target
     if foe is None:
         return
-    edge = max(0, c.cha_mod - c.dex_mod)
     crossing = c.may_enter(when=lambda ctx: ctx.get("occupant") == foe)
     try:
-        c.shift(4)
+        _shift_beside(c, 4, foe)
     finally:
         if crossing is not None:
             c.world.effects.end(crossing, "the shift is over")
-    if c.strike(plus=edge):
+    if c.strike():
         c.damage(c.w(2))
     else:
-        c.shift(1)
-    if c.attack(c.dex_ + edge, AC, on=foe):
+        _shift_beside(c, 4, foe)    # "to any square adjacent to the target"
+    if c.attack(max(c.dex_, c.cha_), AC, on=foe):
         c.damage(c.w(), on=foe)
     c.shift(c.speed_of())
 
@@ -949,7 +945,7 @@ _granted("f2106", "f2106b", swap=Swap(3, Usage.ENCOUNTER))
        reach=Melee(1),
        target=Target(side="enemy", count=1,
                      label="granting you combat advantage", grants_ca=True),
-       keywords=WEAPON, attack=Attack(FORT, vs=FORT))
+       keywords=WEAPON, attack=Attack((Ability.STR, Ability.CHA), vs=FORT))
 def f2106b(c: Cast) -> None:
     """`grants_ca=True` rather than a `relation`: the stored grant is only
     part of the answer, since flanking is computed and never stored. The
@@ -961,8 +957,7 @@ def f2106b(c: Cast) -> None:
     a watch tied to the hold this row laid, so a daze from anywhere else
     does not set it off.
     """
-    edge = max(0, c.cha_mod - c.str_mod)
-    if not c.strike(plus=edge):
+    if not c.strike():
         return
     c.damage(c.w(), max(c.str_mod, c.cha_mod))
     held = c.dazed(until=When.EONT)
@@ -1024,7 +1019,7 @@ _granted("f2108", "f2108b", swap=Swap(9, Usage.DAILY))
        reach=Melee(1),
        target=Target(side="enemy", count=1,
                      label="granting you combat advantage", grants_ca=True),
-       keywords=WEAPON, attack=Attack(FORT, vs=FORT))
+       keywords=WEAPON, attack=Attack((Ability.STR, Ability.CHA), vs=FORT))
 def f2108b(c: Cast) -> None:
     """The Effect lands whether the attack does, which is what "Effect"
     means, so both watches are armed outside the hit branch.
@@ -1034,8 +1029,7 @@ def f2108b(c: Cast) -> None:
     attacker.
     """
     foe = c.target
-    edge = max(0, c.cha_mod - c.str_mod)
-    if c.strike(plus=edge):
+    if c.strike():
         c.damage(c.w(), max(c.str_mod, c.cha_mod))
     else:
         c.half_damage(c.w(), max(c.str_mod, c.cha_mod))

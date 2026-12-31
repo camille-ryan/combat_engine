@@ -52,8 +52,8 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.grid import distance as grid_distance
 from combat_engine.engine.grid import spread
+from combat_engine.engine.query import distance_between, enemies, team
 from combat_engine.engine.query import squares as squares_of
-from combat_engine.engine.query import team
 from combat_engine.engine.types import ActionType
 
 from .oath import oath_target, swear, sworn
@@ -178,6 +178,10 @@ def _crit_on_me(world: World, me: int, ev: Event) -> bool:
         and bool(getattr(ev, "critical", False))
         and who is not None
         and team(world, who) is not team(world, me)
+        # Its target is the one sworn against: with nobody in the burst it was spent on
+        # nothing. #2733.
+        and any(sworn(world, me, foe) and distance_between(world, me, foe) <= 10
+                for foe in enemies(world, me))
     )
 
 

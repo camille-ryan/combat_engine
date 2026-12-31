@@ -162,6 +162,7 @@ from combat_engine.engine.triggers import (
     both,
     by_melee,
     enemy_within,
+    felled_by_enemy,
     targets_me,
 )
 from combat_engine.engine.zones import Zone
@@ -3649,7 +3650,7 @@ def m5787a8(c: Cast) -> None:
             pool.append(eid)
     chosen = c.choose(pool, f"{c.ref}: who returns to life") if pool else None
     if chosen is not None and c.reanimate(on=chosen, hp=1):
-        c.spend_surge(on=chosen)
+        c.surge(on=chosen)
 
 
 @power(
@@ -5248,7 +5249,8 @@ def m6692a1(c: Cast) -> None:
     target=NO_TARGET,
     trigger="an enemy within 20 squares of it reduces it to 0 hit points or fewer",
     on=Trigger(
-        Dropped, about_me, "an enemy within 20 squares of it reduces it to 0 hit points or fewer"
+        Dropped, felled_by_enemy,
+        "an enemy within 20 squares of it reduces it to 0 hit points or fewer",
     ),
 )
 def m6692a2(c: Cast) -> None:

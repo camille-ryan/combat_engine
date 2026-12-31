@@ -327,9 +327,8 @@ class Health:
         original ceiling therefore makes `alive` answer True for a
         creature whose `Died` has already been emitted, because
         `Effects.bereave` runs *inside* `resolve._die`, after the
-        announcement. `Cast.reanimate` is the only thing doing that today
-        and guards itself with `if alive(...)`; anything else that edits
-        `max_hp` under a duration has to do the same.
+        announcement. Anything that edits `max_hp` under a duration has to
+        ask `alive` first.
 
         Not solved with a sticky `dead` flag on purpose: `alive` is read
         in dozens of places and every revival path would have to clear
