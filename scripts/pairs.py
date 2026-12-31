@@ -40,6 +40,7 @@ from combat_engine.engine.cast import Cast
 from combat_engine.engine.components import Budget, Gear, Health, Position, Powers, Side
 from combat_engine.engine.dsl import REGISTRY, Power
 from combat_engine.engine.movement import place
+from combat_engine.engine.relations import Relation
 from combat_engine.engine.types import ActionType, Keyword, Usage
 from combat_engine.policy import doctrine as D
 
@@ -65,6 +66,8 @@ THINGS = ("p3041", "p10072", "p13819", "p13744", "p13328", "p16031", "p13300", "
 MAKES = re.compile(r"\.(?:conjure|summon|call_\w+|object|spawn\w*)\(")
 
 HOME, FOE, PAL = (10, 7), (11, 7), (11, 6)
+#: Where the hero waits while the foe strikes a friend: beside the friend, not the foe.
+BEHIND = (9, 6)
 #: Where the things stand. The first two are beside the hero and off the way to the flank.
 BESIDE = ((9, 7), (9, 6), (10, 5), (12, 5), (8, 8), (8, 6), (9, 4), (12, 9))
 #: Seconds one card may take. Most take two, so this one goes round and round.
@@ -151,6 +154,11 @@ class Board:
         others = [e for e in list(w.having(Health)) if e != self.me and w.get(e, Powers)]
         self.foes = [e for e in others if w.need(e, Side).team is not team]
         self.pals = [e for e in others if w.need(e, Side).team is team]
+        if not company:
+            # The audit's hero rides one friend and carries another, so they move as one.
+            for who in list(w.having(Health)):
+                for rider in w.relations.targets(Relation.RIDDEN_BY, who):
+                    w.relations.clear(Relation.RIDDEN_BY, who, rider, "on foot")
         self.stand()
         self.wield()
         self.known = list(w.need(self.me, Powers).known)
@@ -223,7 +231,8 @@ class Board:
             self.use(self.me, self.card, self.foes[0], HIT)
 
     def blow(self, ref: str, face: int) -> bool:
-        """The power, and what the foe does about it."""
+        """The power, and what the foe does about it: a blow at the hero, then one at the
+        friend beside them, since many a card answers for a friend."""
         self.ready()
         self.stand()
         foe = self.foes[0]
@@ -232,9 +241,22 @@ class Board:
                      if REGISTRY[r].attack is not None), "")
         if mine:
             self.world.turn = foe
-            self.use(foe, mine, self.me, face)
+            for hurt in (self.me, *self.pals[:1]):
+                if hurt != self.me:
+                    self.ready()
+                    self.stand()
+                    self.world.turn = foe
+                    self.near(hurt)
+                self.use(foe, mine, hurt, face)
             self.world.turn = self.me
         return did
+
+    def near(self, friend: int) -> None:
+        """The friend between the hero and the foe, so that trading places counts."""
+        for who in (friend, self.me):
+            self.world.grid.lift(who)
+        for who, sq in ((friend, HOME), (self.me, BEHIND)):
+            place(self.world, who, sq)
 
     def leave(self, thing: str, theirs: bool = False,
               at: tuple[int, int] = BESIDE[0]) -> list[int]:
