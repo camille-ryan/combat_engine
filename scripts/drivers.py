@@ -125279,6 +125279,75 @@ def hero_clause_was_missing(out: Result) -> None:
              str(boons))
 
 
+def a_barred_attack_is_not_offered(out: Result) -> None:
+    """Whoever can't attack somebody is not offered the attack, and keeps its turn. #2746."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import REGISTRY, candidates
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import AttackDeclared
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import take_turn
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def board() -> tuple[World, Encounter, int, int, int]:
+        """A foe between two heroes."""
+        world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(5))
+        one, two = (chargen.spawn(world, chargen.Character("fighter", 5, race="r7"), at)
+                    for at in ((6, 6), (8, 6)))
+        foe = loader.spawn(world, "m80", (7, 6), team=Team.ENEMY)
+        for eid in (one, two, foe):
+            world.need(eid, Health).max_hp = world.need(eid, Health).hp = 500
+        fight = world.encounter = Encounter(world)
+        fight.start()
+        while world.turn != foe:
+            fight.advance()
+        return world, fight, one, two, foe
+
+    def aimed(world: World, who: int) -> set[int]:
+        """Everybody some attack on the menu names."""
+        return {t for a in legal(world, must(world.encounter, "a fight"), who) for t in a.targets
+                if (row := REGISTRY.get(a.ref)) is not None and row.attack is not None}
+
+    world, _fight, one, two, foe = board()
+    c = Cast(world=world, me=one, ref="drivers")
+    blow = must(REGISTRY.get(world.need(foe, Powers).basic), "its basic attack")
+    before = aimed(world, foe)
+    held = must(c.cannot_attack(on=foe, against=one, until=When.ENCOUNTER), "a hold")
+    during = aimed(world, foe), set(candidates(world, foe, blow))
+    helped = set(candidates(world, two, must(REGISTRY.get("p10280"), "a boon")))
+    world.effects.end(held, "over")
+    out.that({one, two} <= before and one not in during[0] and two in during[0]
+             and during[1] == {two} and {one, two} <= aimed(world, foe),
+             "**told it can't attack one hero, it is offered the other alone, until that ends**",
+             f"{before} {during}")
+
+    c.cannot_attack(on=two, until=When.ENCOUNTER)
+    out.that(not aimed(world, two) and {one, two} <= helped
+             and set(candidates(world, two, REGISTRY["p10280"])) == helped,
+             "**told it can't attack at all, it is offered no attack, and may still help**",
+             f"{aimed(world, two)} {helped}")
+
+    struck = []
+    for barred in (True, False):
+        world, fight, one, two, foe = board()
+        if barred:
+            Cast(world=world, me=one, ref="drivers").cannot_attack(
+                on=foe, against=one, until=When.ENCOUNTER)
+        start = len(world.bus.log)
+        take_turn(world, fight, foe, DoctrinePolicy())
+        blows = [ev for ev in world.bus.log[start:]
+                 if isinstance(ev, AttackDeclared) and ev.attacker == foe]
+        struck.append((bool(blows), any(ev.cancelled for ev in blows),
+                       {ev.target for ev in blows} <= {two}))
+    out.that(struck[0] == (True, False, True) and struck[1][0],
+             "**and played by the game it strikes the one it may, with no blow called off**",
+             str(struck))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -254322,6 +254391,10 @@ DRIVERS = {
     "hero_clause": (
         hero_clause_was_missing,
         "a hero's card plays the clause it missed (#2744)",
+    ),
+    "barred_not_offered": (
+        a_barred_attack_is_not_offered,
+        "somebody told they can't attack you is not offered the attack (#2746)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
