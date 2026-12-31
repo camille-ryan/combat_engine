@@ -47425,7 +47425,12 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
         world, who, eid = board("t:48", die=1)          # that one missed
         rolls = world.rng.die
         world.rng.loaded = 20
-        world.rng.die = lambda n, face=face, rolls=rolls: face if n == 6 else rolls(n)
+
+        def die(n: int, face: int = face, rolls: Callable[[int], int] = rolls) -> int:
+            return face if n == 6 else rolls(n)
+
+        dice: Any = world.rng
+        dice.die = die
         x, y = world.need(who, Position).square
         traps.fire(world, eid, who, why="drivers")
         now = world.need(who, Position).square
@@ -51509,7 +51514,8 @@ def a_printed_choice_between_a_slide_and_a_longer_shove(out: Result) -> None:
             1 for e in board.bus.log[from_here:]
             if type(e).__name__ == "DamageApplied"
             and getattr(e, "target", 0) == mark
-            and e.detail == "p9405"     # p9400 pays a blow too, where they are invoked
+            # p9400 pays a blow too, where they are invoked
+            and getattr(e, "detail", "") == "p9405"
         )
         return had, asker.shrouds(mark), health.max_hp - health.hp, blows
 
@@ -80965,8 +80971,10 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
                          window=Window.BEFORE)
         if whisked:
             # The answer to the damage carries the hero off. #2729.
-            world.bus.on(EffectApplied, lambda ev: teleport(world, me, (15, 10))
-                         if ev.label.startswith(whisked) else None)
+            def whisk(ev: EffectApplied) -> None:
+                if ev.label.startswith(whisked):
+                    teleport(world, me, (15, 10))
+            world.bus.on(EffectApplied, whisk)
         if by_hand:
             Cast(world=world, me=it, ref=strike, target=me, targets=[me]).strike()
         else:
@@ -123182,7 +123190,7 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
     from combat_engine.engine.types import Team
 
     def play(ref: str, *, foes: int = 1, own: D = D.UNTYPED, turned: D | None = None,
-             immune: D | None = None, flips: bool = False,
+             named: str = "", rolled: bool = False, immune: D | None = None, flips: bool = False,
              priced: bool = False) -> tuple[list[tuple[str, int, tuple[D, ...]]], float]:
         """Each amount dealt, by whom and of what type, when 7 more is added to every hit."""
         w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
@@ -123197,10 +123205,13 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
         fight.start()
         w.turn = me
         c = Cast(world=w, me=me, ref="more", target=them[0])
-        c.watch(Hit, lambda ev: ev.attacker == me and c.flat(
-            7, dtype=own, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+
+        def more(ev: Hit) -> None:
+            if ev.attacker == me:
+                (c.damage if rolled else c.flat)(7, dtype=own, on=ev.target, hit=ev)
+        c.watch(Hit, more, until=When.ENCOUNTER, on=me)
         if turned:
-            c.deals(turned, on=me, until=When.ENCOUNTER)
+            c.deals(turned, on=me, until=When.ENCOUNTER, ref=named)
         if flips:
             def miss(ev: Hit) -> None:
                 must(ev.result, "a result").hit = False
@@ -123233,6 +123244,11 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
     out.that(kinds(got) == [(7, {D.COLD})], "extra damage that names a type keeps it", str(got))
     got, _ = play("mba", turned=D.FIRE)
     out.that(kinds(got) == [(7, {D.FIRE})], "a blade that deals fire makes it fire", str(got))
+    for rolled in (False, True):
+        got, _ = play("p1459", turned=D.NECROTIC, named="more", rolled=rolled)
+        out.that(kinds(got) == [(7, {D.NECROTIC})]
+                 and all(t == (D.FIRE,) for who, _, t in got if who != "more"),
+                 "**a card that gives this very damage a type outdoes the hit's**", str(got))
     got, _ = play("p1459", immune=D.FIRE)
     out.that(not any(n for n, _ in kinds(got)), "immune to fire is immune to it", str(got))
     got, _ = play("p11077", foes=3)
@@ -123298,11 +123314,17 @@ def no_damage_no_extra_damage(out: Result) -> None:
         w.turn = me
         c = Cast(world=w, me=me, ref="typed", target=foe)
         c.gains_advantage(lambda ctx: True, on=me, until=When.ENCOUNTER)
-        c.watch(Hit, lambda ev: ev.attacker == me and c.flat(
-            3, dtype=DamageType.COLD, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
         dice = Cast(world=w, me=me, ref="dice", target=foe)
-        dice.watch(Hit, lambda ev: ev.attacker == me and dice.damage(
-            "1d6", on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+
+        def cold(ev: Hit) -> None:
+            if ev.attacker == me:
+                c.flat(3, dtype=DamageType.COLD, on=ev.target, hit=ev)
+
+        def die(ev: Hit) -> None:
+            if ev.attacker == me:
+                dice.damage("1d6", on=ev.target, hit=ev)
+        c.watch(Hit, cold, until=When.ENCOUNTER, on=me)
+        dice.watch(Hit, die, until=When.ENCOUNTER, on=me)
         paid: list[str] = []
         hits: list[str] = []
         w.bus.on(DamageApplied, lambda ev: paid.append(ev.detail))
@@ -123350,7 +123372,10 @@ def no_damage_no_extra_damage(out: Result) -> None:
     def price(ref: str, more: int) -> float:
         w, me, foe = board()
         c = Cast(world=w, me=me, ref="typed", target=foe)
-        c.watch(Hit, lambda ev: c.flat(more, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+
+        def adds(ev: Hit) -> None:
+            c.flat(more, on=ev.target, hit=ev)
+        c.watch(Hit, adds, until=When.ENCOUNTER, on=me)
         defences = w.need(foe, Defenses)
         defences.values = dict.fromkeys(defences.values, 1)
         return float(expected(w, me, ref, foe))
@@ -123913,7 +123938,8 @@ def the_ability_an_attack_rolled(out: Result) -> None:
     for shot, cls in (("p7241", "paladin"), ("p12888", "warlock")):
         row = REGISTRY[shot]
         fits = {leg.name: chargen._fits(row, leg) for leg in chargen.BUILDS[cls]}
-        want = {leg.name: leg.primary in must(row.attack, shot).ability
+        offers: Any = must(row.attack, shot).ability
+        want = {leg.name: leg.primary in offers
                 for leg in chargen.BUILDS[cls]}
         out.that(any(fits.values()) and all(
             fits[n] or not want[n] for n in fits), f"the dealer has {shot} down for its {cls}",
@@ -124508,7 +124534,7 @@ def one_line_kept_them_off_the_board(out: Result) -> None:
               seed: int = 5, words: tuple[str, ...] = ()) -> tuple[
                   World, Encounter, list[int], list[int]]:
         world = World(bus=Bus(), grid=Grid(24, 16), rng=Rng(seed))
-        world.terrain = frozenset(words)
+        world.terrain = set(words)
         ours = [chargen.spawn(world, chargen.Character(cls, 8), at)
                 for cls, at in zip(("wizard", "fighter", "cleric"), heroes, strict=False)]
         them = [loader.spawn(world, b, at, team=Team.ENEMY) for b, at in blocks]
@@ -124809,7 +124835,7 @@ def one_clause_was_missing(out: Result) -> None:
     from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.components import Budget, Health, Position, Trap
-    from combat_engine.engine.dsl import aim_points, candidates, get, use
+    from combat_engine.engine.dsl import REGISTRY, aim_points, candidates, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import (
         AttackDeclared,
@@ -124873,7 +124899,7 @@ def one_clause_was_missing(out: Result) -> None:
 
     # No nearer than ten squares.
     world, fight, (hero,), (gun,) = board(("m4145", (20, 6)))
-    near = [max(abs(x - 20), abs(y - 6)) for x, y in aim_points(world, gun, get("m4145a0"))]
+    near = [max(abs(x - 20), abs(y - 6)) for x, y in aim_points(world, gun, REGISTRY["m4145a0"])]
     out.that(min(near) == 10 and max(near) > 15, "**m4145a0 lands no nearer than 10 squares**",
              f"{min(near)} {max(near)}")
 
@@ -124998,9 +125024,9 @@ def one_clause_was_missing(out: Result) -> None:
     world, fight, (hero,), (guard,) = board(("m4463", (7, 6)))
     world.rng.loaded = 19
     comes_to(world, fight, hero)
-    free = {a.dest for a in legal(world, fight, hero) if a.kind == "shift"}
+    free = {must(a.dest, "a square") for a in legal(world, fight, hero) if a.kind == "shift"}
     use(world, guard, "m4463a1", targets=[hero], spend=False)
-    kept = {a.dest for a in legal(world, fight, hero) if a.kind == "shift"}
+    kept = {must(a.dest, "a square") for a in legal(world, fight, hero) if a.kind == "shift"}
     out.that(kept == {sq for sq in free if max(abs(sq[0] - 7), abs(sq[1] - 6)) == 1}
              and kept < free, "**m4463a1: it shifts only to a square next to its foe**",
              f"{sorted(free)} {sorted(kept)}")
@@ -125037,7 +125063,7 @@ def one_clause_was_missing(out: Result) -> None:
              f"{burnt(False)} {burnt(True)}")
 
     # Two that stand close, and a chain.
-    pair = get("m6452a2").target
+    pair = REGISTRY["m6452a2"].target
     world, fight, trio, _ = board(
         ("m6452", (20, 6)), heroes=((8, 6), (16, 6), (19, 8)))
     from combat_engine.engine.dsl import pick_targets
@@ -125061,7 +125087,7 @@ def one_clause_was_missing(out: Result) -> None:
         "SELECT ref FROM monster WHERE minion = 0 AND elite = 0 AND kind LIKE '%plant%'"))
     world, fight, (hero,), (tree, sprig, _trunk, twig) = board(
         ("m6343", (12, 6)), (plants[0], (12, 8)), (big, (14, 6)), (plants[0], (10, 7)))
-    out.that(set(candidates(world, tree, get("m6343a3"))) == {sprig, twig},
+    out.that(set(candidates(world, tree, REGISTRY["m6343a3"])) == {sprig, twig},
              "**m6343a3 stirs a minion and nothing bigger**")
 
     def stirred(which: int) -> list[int]:
@@ -125111,7 +125137,7 @@ def one_clause_was_missing(out: Result) -> None:
         return sum(ev.amount + ev.absorbed for ev in world.bus.log[start:]
                    if isinstance(ev, DamageApplied) and ev.target == hero) if rolled else -1
 
-    out.that(get("m5956a3").requires is not None, "m5956a3 asks for its shape")
+    out.that(REGISTRY["m5956a3"].requires is not None, "m5956a3 asks for its shape")
     whole, half = runs(19), runs(1)
     out.that(0 < half < whole and half >= 6, "**m5956a3: a miss deals half, the 8 in it**",
              f"{whole} {half}")
@@ -125290,7 +125316,7 @@ def hero_clause_was_missing(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Cast, Encounter, Grid, Rng, World
     from combat_engine.engine.components import Afflictions, Build, Health, Movement, Powers
-    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import (
         AttackDeclared,
         DamageApplied,
@@ -125318,7 +125344,7 @@ def hero_clause_was_missing(out: Result) -> None:
     def has(world: World, who: int, *refs: str) -> None:
         for ref in refs:
             world.need(who, Powers).known.append(ref)
-            if get(ref).action is ActionType.NONE and not get(ref).triggers:
+            if REGISTRY[ref].action is ActionType.NONE and not REGISTRY[ref].triggers:
                 must(use(world, who, ref, spend=False), ref)
 
     def friend(world: World, at: Spot) -> int:
@@ -126953,7 +126979,8 @@ def every_feat_that_chooses_asks(out: Result) -> None:
              "f754": "ranger", "f1016": "wizard"}
 
     def hero(feat: str, cls: str = "fighter", *records: str) -> Any:
-        keeper = {"build": "companion", "chassis": "original"} if feat == "f754" else {}
+        keeper: dict[str, Any] = (
+            {"build": "companion", "chassis": "original"} if feat == "f754" else {})
         return chargen.Character(cls=cls, level=4, race="r1", feats=[feat],
                                  choices_pinned=tuple(records), **keeper)
 

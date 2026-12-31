@@ -246,6 +246,11 @@ def _holds(world: World, eid: int) -> list[tuple[int, Any]]:
                                       or Condition.REMOVED in eff.conditions)]
 
 
+def _reaching(also: tuple[tuple[Any, ...], ...], far: int) -> tuple[tuple[Any, ...], ...]:
+    """These attacks of a trap, each reaching this far."""
+    return tuple((word, far, *how[1:]) for word, *how in also)
+
+
 @contextmanager
 def _as(trap: Trap, over: dict[str, Any]) -> Iterator[None]:
     """The trap with another of its attacks for the length of the block."""
@@ -661,7 +666,7 @@ def also(world: World, eid: int) -> None:
     def comes(what: str, who: int, where: Iterable[Square]) -> None:
         if trap.woke is not None and trap.size != (wide := 1 + world.round - trap.woke):
             trap.size = wide
-            trap.also = tuple((word, wide, *how[1:]) for word, *how in trap.also)
+            trap.also = _reaching(trap.also, wide)
         if who == eid or world.get(who, Trap) is not None or not sets_off(world, eid, who):
             return
         turn, where = (world.round, world.turn or -1), frozenset(where)

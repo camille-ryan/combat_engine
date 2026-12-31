@@ -2140,9 +2140,10 @@ def deals_damage(ref: str, *, over_time: bool = True) -> bool:
     #
     # A helper the body hands its `Cast` to is read as well: 27 rows deal all their
     # damage in one. #2713.
-    todo, seen = [fn], set()
+    todo: list[Any] = [fn]
+    seen: set[Any] = set()
     while todo:
-        fn = todo.pop()
+        fn: Any = todo.pop()
         code = getattr(fn, "__code__", None)
         if code is None or code in seen:
             continue
