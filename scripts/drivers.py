@@ -136426,6 +136426,77 @@ def a_price_knows_what_stands_on_its_user(out: Result) -> None:
                      f"{fury:.2f} and {swing:.2f}")
 
 
+def it_slips_to_where_the_blow_misses(out: Result) -> None:
+    """Away from a blow, but still within its reach, saves nothing. #2703."""
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health, Position, Powers, Stats
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.engine.lost import still_reached
+    from combat_engine.engine.types import Ability, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install
+    from combat_engine.policy import threat as T
+
+    at: list[tuple[int, int]] = []
+
+    def struck(ref: str, blow: str = "mba", *, mind: bool = True) -> tuple[bool, int, int, int]:
+        """Used, squares offered, of those still in reach, and hit points lost."""
+        D.forget()
+        T.clear()
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        if ref.startswith("m"):
+            me = loader.spawn(world, ref.partition("a")[0], (4, 6), team=Team.PC)
+        else:
+            me = dummy.spawn(world, 5, (4, 6), team=Team.PC)
+            world.need(me, Stats).scores = dict.fromkeys(Ability, 16)
+            world.need(me, Powers).known = [ref, "mba"]
+        it = dummy.spawn(world, 5, (5, 6), team=Team.ENEMY)
+        world.need(it, Stats).scores = dict.fromkeys(Ability, 16)
+        world.need(it, Powers).known = [blow, "mba"]
+        for who in (me, it):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 400
+        if not mind:
+            world.need(me, Stats).scores[Ability.INT] = 1
+        world.encounter = fight = Encounter(world)
+        fight.start()
+        install(world, fight, {})
+        asked, seen = world.decider, []
+
+        def decide(who: int, kind: str, options: list[Any], prompt: str) -> Any:
+            got = asked(who, kind, options, prompt)
+            if who == me and options and isinstance(options[0], tuple) and not seen:
+                now = world.running[-1]
+                seen.extend((len(options), len(still_reached(
+                    world, now.trigger, me, options))))
+            return got
+
+        world.decider = decide
+        world.turn = it
+        world.bus.log.clear()
+        world.rng.loaded = 17
+        use(world, it, blow, targets=None if blow != "mba" else [me], spend=False)
+        log = world.bus.log
+        at.append(world.need(me, Position).square)
+        return (any(isinstance(e, PowerUsed) and e.power == ref for e in log),
+                *(seen or (0, 0)), 400 - world.need(me, Health).hp)
+
+    for ref, blow in (("i788p1", "mba"), ("i550p1", "mba"), ("p16457", "p16485"),
+                      ("m708a1", "mba")):
+        used, offered, near, lost = struck(ref, blow)
+        out.that(used and 0 < near < offered and lost == 0,
+                 f"**{ref} against {blow}: of the squares it may take, one out of reach**",
+                 f"used {used}, {near} of {offered} in reach, lost {lost}")
+    used, offered, near, lost = struck("i788p1", mind=False)
+    out.that(used and near > 0 and lost > 0, "one with no mind goes where it went before",
+             f"used {used}, {near} of {offered}, lost {lost}")
+    # A reaction comes after the blow, and there is nothing left to get away from.
+    used, offered, near, lost = struck("p9429")
+    out.that(used and near > 0 and lost > 0 and at[-1] == (4, 5),
+             "**a reaction steps where it did before, beside the foe**", f"{at[-1]}, lost {lost}")
+
+
 def it_burns_a_body_that_would_get_up(out: Result) -> None:
     """A fallen foe that rises on its next turn is burned, walked to for that, and is
     otherwise no reason to stand beside it. #2690."""
@@ -247708,6 +247779,10 @@ DRIVERS = {
     "price_in_the_fury": (
         a_price_knows_what_stands_on_its_user,
         "an attack that asks if a fury stands is priced with it, and without it after (#2700)",
+    ),
+    "slips_out_of_reach": (
+        it_slips_to_where_the_blow_misses,
+        "whoever slips away from a blow goes where it can't land (#2703)",
     ),
     "burns_the_body": (
         it_burns_a_body_that_would_get_up,
