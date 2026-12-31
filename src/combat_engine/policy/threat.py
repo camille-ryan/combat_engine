@@ -332,7 +332,49 @@ def _condition(world: Any, eid: int) -> tuple:
         frozenset(_listeners(world, eid).values()),
         # Some turn into another creature's stat block, and back. #2388.
         who.ref if (who := world.get(eid, Ident)) is not None else "",
+        _told_by(world, eid, attacks),
     )
+
+
+@cache
+def _labels_read(ref: str) -> frozenset[str]:
+    """Every word this row's code holds, or a helper's in the content that it calls. An
+    effect goes by a label, and this is how a row asks for one. #2700."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    words: set[str] = set()
+    todo, seen = [p.body] if p is not None and p.body is not None else [], set()
+    while todo:
+        fn = todo.pop()
+        if fn in seen:
+            continue
+        seen.add(fn)
+        codes = [fn.__code__]
+        while codes:
+            code = codes.pop()
+            words |= {w for w in code.co_consts if isinstance(w, str)}
+            codes += [c for c in code.co_consts if isinstance(c, CodeType)]
+            for name in code.co_names:
+                held = fn.__globals__.get(name)
+                if isinstance(held, str):
+                    words.add(held)
+                elif isinstance(held, FunctionType) and held.__module__.startswith(
+                        "combat_engine.content."):
+                    todo.append(held)
+    return frozenset(words)
+
+
+@cache
+def _asked_for(attacks: tuple[str, ...]) -> frozenset[str]:
+    return frozenset().union(*map(_labels_read, attacks))
+
+
+def _told_by(world: Any, eid: int, attacks: tuple[str, ...]) -> frozenset[str]:
+    """The labels on a creature that one of its attacks asks for: a fury, a beast's shape.
+    What the effect does is on the measuring board anyway, but not that it stands. #2700."""
+    on = {e.label for e in world.effects.of(eid) if e.label}
+    return frozenset(on) & _asked_for(attacks) if on else frozenset()
 
 
 def _put_by(world: Any, eid: int, was: tuple, now: tuple) -> None:
@@ -487,6 +529,8 @@ class _Unspent:
     #: What was done once for the whole board already. A try lays the shrouds' payoff, and
     #: when it was swept off, the next one believed it was there. #2665.
     latches: frozenset[Any] = frozenset()
+    #: The labels on it that its attacks ask for. See `_told_by`.
+    labels: frozenset[str] = frozenset()
 
 
 def _notes(eff: Any) -> list[tuple[Any, Any]]:
@@ -698,6 +742,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     when it was the board that was wrong.
     """
     from combat_engine.content import dummy
+    from combat_engine.engine.dsl import get
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import Bus
     from combat_engine.engine.grid import Grid
@@ -750,7 +795,9 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
                 tuple(copy.deepcopy(c) for kind in (Budget, Gear)
                       if (c := w.get(me, kind)) is not None),
                 features=frozenset(_listeners(world if begun else w, eid).values()),
-                latches=frozenset(w.latches)))
+                latches=frozenset(w.latches),
+                labels=_told_by(world, eid, tuple(
+                    r for r in had.all if (p := get(r)) is not None and p.attack))))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         # A row naming no weapon is priced with the one it would use anyway.
         ask = partial(DoctrinePolicy(weighs_steps=False).decide, w)
@@ -936,6 +983,9 @@ def scrub(w: Any, me: int, foe: int) -> None:
     if kept is not None:
         w.latches.intersection_update(kept.latches)
     _switch_on(w, me, foe)
+    if kept is not None:
+        for label in sorted(kept.labels - {e.label for e in w.effects.of(me)}):
+            w.effects.apply(me, me, When.ENCOUNTER, label=label, by="measured")
     for who in (me, foe):
         health = w.get(who, Health)
         if health is not None:
