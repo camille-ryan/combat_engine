@@ -201465,6 +201465,94 @@ def every_choice_a_feat_offers_has_a_name(out: Result) -> None:
     out.that(not wire.show_names or told == [f"For your feat: {wire.power(picks.NEW_KIND)}."],
              "the question says which feat asks it", str(told))
 
+    # -- eight more feats ask. In whole words, and with a suggestion that fits the hero.
+    def asks(feat: str, cls: str, **more: str) -> list[Any]:
+        """What the page asks a hero of this class who takes the feat."""
+        said = {"class:0": cls, "race:0": "r1", **{f"{k}:0": v for k, v in more.items()}}
+        page = hero.draft(4, 3, "", said, Party())
+        at = next((s.id for x in page.steps for g in x.groups for s in g.slots
+                   if s.id.startswith("feat:")
+                   and any(o.ref == feat and not o.closed for o in s.options)), "")
+        page = hero.draft(4, 3, "", {**said, at: feat}, Party())
+        return [s for x in page.steps for g in x.groups for s in g.slots
+                if s.id.startswith(f"opens:{feat}:")]
+
+    swings, breath = asks("f1016", "wizard"), asks("f2206", "paladin", trait="p1448")
+    for feat, got in (("f1016", swings), ("f2206", breath)):
+        words = {o.ref: o.label for s in got for o in s.options}
+        out.that(len(got) == 1 and words == {r: hero.ABILITIES[r] for r in words}
+                 and all(re.fullmatch(r"Yours is \d+\.", o.facts) for o in got[0].options),
+                 f"**{feat} writes each ability in full, with the hero's own score**",
+                 str([(o.label, o.facts) for s in got for o in s.options]))
+    out.that([s.suggested for s in swings] == ["int"], "and suggests a wizard their best",
+             str([s.suggested for s in swings]))
+    kinds = {cls: asks("f334", cls) for cls in ("ranger", "barbarian")}
+    out.that([[s.suggested for s in got] for got in kinds.values()]
+             == [["one-handed"], ["two-handed"]]
+             and {o.label for s in kinds["ranger"] for o in s.options}
+             == {"One-handed weapons", "Two-handed weapons"},
+             "**f334 suggests the kind of weapon the hero holds**",
+             str({k: [(s.suggested, [o.label for o in s.options]) for s in got]
+                  for k, got in kinds.items()}))
+    better, beast = asks("f2082", "warlock"), asks("f754", "ranger", build="companion")
+    out.that([s.suggested for s in better] == ["bluff", "intimidate"],
+             "**f2082 suggests skills a warlock is good at, and not the first by letter**",
+             str([s.suggested for s in better]))
+    out.that([s.suggested for s in beast] == ["perception"],
+             "**f754 suggests the one skill of a beast that is ever read**",
+             str([s.suggested for s in beast]))
+
+
+def a_feat_for_the_other_gift_is_grey(out: Result) -> None:
+    """An ancestry says "choose one", and a feat for the one not picked is on the list,
+    shut, with a button that changes the pick. #2719, #1950."""
+    from combat_engine import chargen
+    from combat_engine.api import hero
+    from combat_engine.api.wire import Wire, names_enabled
+    from combat_engine.story import Party
+
+    wire = Wire(show_names=names_enabled())
+
+    def feats(said: dict[str, str]) -> dict[str, Any]:
+        page = hero.draft(4, 3, "", said, Party())
+        return {o.ref: o for x in page.steps for g in x.groups for s in g.slots
+                if s.id == "feat:0" for o in s.options}
+
+    def each(race: str) -> dict[str, dict[str, Any]]:
+        return {leg: feats({"class:0": "paladin", "race:0": race, "trait:0": leg})
+                for leg in chargen.RACES[race].fork[:3]}
+
+    lists = each("r1")
+    for race, got in (("r1", lists), ("r7", each("r7"))):
+        out.that(len(got) > 1 and len({frozenset(one) for one in got.values()}) == 1,
+                 f"**{race}: whichever is picked, the list holds the same feats**",
+                 str({leg: len(one) for leg, one in got.items()}))
+    [other] = [leg for leg in lists if leg != "p1448"]
+    mine, shut = lists["p1448"].get("f2206"), lists[other].get("f2206")
+    if mine is None or shut is None:
+        out.that(False, "**f2206 is on both lists**", f"{mine} {shut}")
+        return
+    out.that(not mine.closed and shut.closed and wire.power("p1448") in shut.why,
+             "**f2206 is open to who breathes, and shut to who doesn't, with why**",
+             f"{mine.closed} {shut.closed} {shut.why}")
+    [fix] = shut.fixes or [None]
+    after = feats({"class:0": "paladin", "race:0": "r1", "trait:0": other,
+                   **(fix.answers if fix else {})})
+    out.that(not after["f2206"].closed, "**and the button beside it opens it**", str(fix))
+    # Until there is an ancestry the page has one in mind, and must not speak of it.
+    looked, early = [], []
+    for cls in sorted(chargen.CLASSES):
+        page = hero.draft(1, 3, "", {"class:0": cls}, Party())
+        slots = [s for x in page.steps for g in x.groups for s in g.slots]
+        race = next(s.picked for s in slots if s.id == "race:0")
+        if len(chargen.RACES[race].fork) > 1:
+            looked.append(cls)
+            early += [o.ref for s in slots for o in s.options
+                      if o.why.endswith("from your ancestry.")]
+    out.that(bool(looked) and not early,
+             "**nothing is said of a gift before there is an ancestry**",
+             f"{looked} {early[:4]}")
+
 
 def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
     """A power that answers something goes off, asks or stays quiet, as its hero was told,
@@ -254277,6 +254365,10 @@ DRIVERS = {
     "feat_choices_named": (
         every_choice_a_feat_offers_has_a_name,
         "each choice a feat asks for can be read and told from the others (#2448)",
+    ),
+    "other_gift": (
+        a_feat_for_the_other_gift_is_grey,
+        "a feat for the ancestry power not picked is shut, and one press opens it (#2719)",
     ),
     "when_to_ask": (
         a_power_asks_when_the_player_wants_it_to,

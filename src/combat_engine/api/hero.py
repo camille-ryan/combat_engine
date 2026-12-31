@@ -78,6 +78,7 @@ ABILITIES = {
     "str": "Strength", "con": "Constitution", "dex": "Dexterity",
     "int": "Intelligence", "wis": "Wisdom", "cha": "Charisma",
 }
+HANDS = {"one-handed": "One-handed weapons", "two-handed": "Two-handed weapons"}
 
 OFTEN = {
     "at-will": ("every turn", "You can use these again and again."),
@@ -148,6 +149,8 @@ def _group(name: str) -> tuple[Party, list[saves.Persona]]:
 
 #: Swings with another ability than Strength, so it does nothing for the strong.
 ANY_ABILITY = "f1016"
+#: Teaches the beast a skill.
+BEAST_LEARNS = "f754"
 
 
 def _arms(feat: str) -> bool:
@@ -245,8 +248,19 @@ class _Asked:
         if q.key == "knack":
             return max((i for i, ref in enumerate(refs) if ref in SKILLS),
                        key=lambda i: self._skilled(refs[i]))
+        if q.key == "opens" and themes.asks(q.kind):
+            return q.default
+        if q.key == "opens" and set(refs) <= SKILLS.keys():
+            # The beast's own numbers are not the hero's. Only what it notices is ever read.
+            if q.kind == BEAST_LEARNS:
+                return refs.index("perception") if "perception" in refs else 0
+            return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
+        if q.key == "opens" and set(refs) == HANDS.keys():
+            near = next((w for w in reversed(self._holding())
+                         if w.ranged is None and w.group != "implement"), None)
+            return refs.index("two-handed" if near and near.two_handed else "one-handed")
         if q.key == "opens":
-            return q.default if themes.asks(q.kind) else 0
+            return 0
         if q.key == "fork" and PLAIN in refs:
             return refs.index(PLAIN)
         if q.key not in ("skill", "power", "known", "fork", "feat", "item"):
@@ -654,6 +668,12 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         label, text = wire.power(ref), _printed(ref)
     elif q.key == "opens" and ref in GUARDS:
         label = GUARDS[ref]
+    elif q.key == "opens" and ref in HANDS:
+        label = HANDS[ref]
+    elif q.key == "opens" and ref in ABILITIES:
+        who = sheet.character
+        has = chargen.scores_at(who, who.line, chargen.build_of(cls, sheet.build, sheet.chassis))
+        label, facts = ABILITIES[ref], f"Yours is {has[Ability(ref)]}."
     elif q.key == "opens" and ref.startswith(("i", "x10_")) and ref[1:2].isdigit():
         label, text = _fork(ref, wire)
     elif q.key == "opens" and ref not in chargen.PRINTED:
@@ -927,6 +947,36 @@ def _needs_god(ref: str, gods: tuple[str, ...], wire: Wire) -> str:
 
 def _needs_beast(fit: tuple[str, ...], wire: Wire) -> str:
     return f"Only for a hero whose beast is {_either([beasts.called(b, wire) for b in fit])}."
+
+
+def _names_one(node: object, refs: Iterable[str]) -> bool:
+    """Does a feat's gate name one of these, in its own words or in a printed term's?"""
+    return any(value in refs or (key == "term" and _names_one(
+        chargen.TERM_MEANS.get(str(value)), refs)) for key, value in hero_gear._atoms(node))
+
+
+def _shut_gifts(sheet: Sheet) -> dict[str, tuple[str, ...]]:
+    """The feats only this hero's pick of its ancestry's "choose one" closes, and which of
+    the others would open each. #2719."""
+    who, line = sheet.character, chargen.RACES.get(sheet.race)
+    if line is None or len(line.fork) < 2:
+        return {}
+    held, key = [*who.powers, *who.feats], f"manifest:{sheet.race}:"
+    rest = [c for c in sheet.choices if not c.startswith(key)]
+    each = {leg: chargen.replace(sheet, choices=[*rest, key + leg]).character
+            for leg in line.fork}
+    out = {}
+    for ref, node in hero_gear.feat_gates().items():
+        if (ref in held or not _names_one(node, each)
+                or not choices._written(ref) or chargen.meets(node, who, held)):
+            continue
+        if fit := tuple(leg for leg, other in each.items() if chargen.meets(node, other, held)):
+            out[ref] = fit
+    return out
+
+
+def _needs_gift(fit: tuple[str, ...], wire: Wire) -> str:
+    return f"Needs {_either([wire.power(leg) for leg in fit])} from your ancestry."
 
 
 def _wants(ref: str) -> str:
@@ -1342,6 +1392,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     hero.god = wire.power(sheet.worships) if "god:0" in settled and sheet.worships else ""
     hero.beast = beasts.of(sheet, wire) if beasts.SLOT in settled else ""
     others = beasts.shut(sheet)
+    gifts = _shut_gifts(sheet) if chosen else {}
     trained = {s.lower() for s in sheet.skills}
 
     questions = {slot: q for slot, q, _, _ in asked.slots}
@@ -1379,6 +1430,12 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
                             "fixes": [dto.HeroFixDTO(label=f"Take {beasts.called(b, wire)}",
                                                      answers={beasts.SLOT: b}) for b in fit]})
                 for ref, fit in others.items() if q.key == "feat"] + [
+                _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
+                        fixer, locked).model_copy(update={
+                            "closed": True, "why": _needs_gift(fit, wire),
+                            "fixes": [dto.HeroFixDTO(label=f"Take {wire.power(leg)}",
+                                                     answers={"trait:0": leg}) for leg in fit]})
+                for ref, fit in gifts.items() if q.key == "feat"] + [
                 _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet,
                         fixer, locked).model_copy(update=_barred(ref, lacks, wire))
                 for ref, lacks in q.barred.items()],
@@ -1460,6 +1517,8 @@ def grown(sheet: Sheet, seed: int, answers: dict[str, str]) -> tuple[Sheet, _Ask
     import combat_engine.content  # noqa: F401 -- registers the rows
 
     asked = _Asked(answers, sheet.cls)
+    # Nothing asks these again, and what is best hangs on them.
+    asked.chassis, asked.build, asked.race = sheet.chassis, sheet.build, sheet.race
     after = replace(sheet)
     after.grow(maker.level_up(sheet, asked, seed=seed))
     return after, asked
@@ -1486,7 +1545,7 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
     hero.title = f"{name}, level {after.level}"
     hero.god = wire.power(sheet.worships) if sheet.worships else ""
     hero.beast = beasts.of(after, wire)
-    others = beasts.shut(sheet)
+    others, gifts = beasts.shut(sheet), _shut_gifts(sheet)
     standing = asked.standing
     questions = {slot: q for slot, q, _, _ in asked.slots}
     picked = {slot: q.options[took].ref for slot, q, took, _ in asked.slots}
@@ -1516,6 +1575,10 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str],
                     locked).model_copy(update={"closed": True,
                                                "why": _needs_god(ref, gods, wire)})
             for ref, gods in q.godless.items()]
+        options += [
+            _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet, fixer,
+                    locked).model_copy(update={"closed": True, "why": _needs_gift(fit, wire)})
+            for ref, fit in gifts.items() if q.key == "feat"]
         # The beast one has is the beast one keeps, so there is no fix.
         options += [
             _option(q, maker.Option(ref=ref), sheet.cls, wire, trained, sheet, fixer,
