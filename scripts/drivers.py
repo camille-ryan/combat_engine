@@ -123903,6 +123903,88 @@ def down_is_down_until_you_stand(out: Result) -> None:
              str(world.effects.of(one)))
 
 
+def a_burst_leaves_rough_ground(out: Result) -> None:
+    """*"Effect: the burst area becomes difficult terrain."* The floor stayed smooth. #2734."""
+    import json
+    import re
+
+    from combat_engine.content import dummy, terrain
+    from combat_engine.db import game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, traps
+    from combat_engine.engine.components import Health, Trap
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.types import Team
+
+    cards = {ref: re.sub(r"\s+", " ", text or "")
+             for ref, text in game().execute("SELECT ref, spec FROM trap")}
+    odd = [r for r in terrain.ROUGHENS if not re.search(
+        r"(area|burst|blast|squares)[^.]{0,60}difficult terrain", cards[r])]
+    out.that(not odd, "each card says so", str(odd))
+
+    def board(ref: str, at: tuple[int, int], die: int) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(40, 40), rng=Rng(3))
+        one = dummy.spawn(world, 3, at, team=Team.PC)
+        dummy.spawn(world, 3, (39, 0), team=Team.ENEMY)
+        world.need(one, Health).max_hp = world.need(one, Health).hp = 5000
+        world.grid.blocking.add((20, 21))
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(world, (20, 20), level=int(row["level"] or 1), printed=row)
+        world.encounter = Encounter(world)
+        world.rng.loaded = die
+        return world, one, eid
+
+    bad = {}
+    for ref, how in terrain.ROUGHENS.items():
+        for die in (1, 20):
+            world, one, eid = board(ref, (21, 20), die)
+            trap = world.need(eid, Trap)
+            if how == "wakes":
+                traps.wake(world, eid)
+            else:
+                traps.go_off(world, eid, one)
+            rough, size = set(world.grid.difficult), trap.size
+            far = {sq for sq in rough if distance((20, 20), sq) > size}
+            if len(rough) < 2 * size + 1 or (20, 21) in rough \
+                    or (trap.shape == "burst" and (far or (20 + size, 20) not in rough)) \
+                    or (trap.shape == "blast" and len(rough) > size * size):
+                bad[ref, die] = (len(rough), size, len(far))
+    out.that(not bad, f"**all {len(terrain.ROUGHENS)} leave it, hit or miss, as far as they "
+             "reach and no further**", str(bad))
+
+    world, one, eid = board("t:901", (39, 39), 20)
+    traps.go_off(world, eid)
+    out.that(len(world.grid.difficult) == 48, "with nobody in it as well",
+             str(len(world.grid.difficult)))
+    world, one, eid = board("t:20", (21, 20), 20)
+    traps.go_off(world, eid, one)
+    out.that(not world.grid.difficult, "one whose card doesn't say so leaves none")
+
+    # -- to the end of its next turn
+    world, one, eid = board("t:944", (21, 20), 1)
+    world.grid.difficult[19, 19] = "mud"
+    world.grid.difficult[30, 30] = "mud"
+    enc = world.encounter
+    enc.start()
+    trap, seen = world.need(eid, Trap), []
+    trap.also = ()
+    if world.turn is not None:
+        traps.wake(world, eid)
+    for _ in range(12):
+        if world.turn == eid and trap.last_went != (99, 99):
+            trap.last_went = 99, 99
+            trap.roughens, now = "turn", len(world.grid.difficult)
+            seen.append(now)
+            trap.aims = "nobody"
+        elif seen:
+            seen.append(len(world.grid.difficult))
+        enc.advance()
+    turns = len(enc.order)
+    out.that(seen[:turns + 1] == [25] * (turns + 1) and seen[turns + 1] == 2
+             and world.grid.difficult == {(19, 19): "mud", (30, 30): "mud"},
+             "**`t:944`'s is gone at the end of its next turn, and what was rough before "
+             "stays**", f"{seen} {json.dumps(len(world.grid.difficult))}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252708,6 +252790,8 @@ DRIVERS = {
                    "a daily that needs a sworn target isn't spent without one (#2733)"),
     "down_is_down": (down_is_down_until_you_stand,
                      "you stay down when whoever knocked you down dies (#2735)"),
+    "rough_burst": (a_burst_leaves_rough_ground,
+                    "a trap's burst leaves the rough ground its card prints (#2734)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",

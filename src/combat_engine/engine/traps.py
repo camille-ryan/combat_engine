@@ -276,9 +276,8 @@ def _breaks(world: World, eid: int) -> None:
             go_off(world, eid, why="broken")
     disable(world, eid)
     if "rubble" in does:
-        for sq in spread(frozenset(world.need(eid, Position).squares), does["rubble"][0]):
-            if world.grid.inside(sq) and sq not in world.grid.blocking:
-                world.grid.difficult.setdefault(sq, "rubble")
+        _roughen(world, eid, spread(frozenset(world.need(eid, Position).squares),
+                                    does["rubble"][0]))
     for who, eff in _holds(world, eid):
         world.effects.end(eff, "it is broken")
         _play(world, eid, who, trap, tuple(does.get("free", ())))
@@ -445,6 +444,8 @@ def wake(world: World, eid: int) -> bool:
     if trap is None or trap.initiative is None or world.get(eid, Initiative) is not None:
         return False
     world.add(eid, Initiative(bonus=trap.initiative))
+    if trap.roughens == "wakes":
+        _roughen(world, eid, covers(world, eid))
     enc = getattr(world, "encounter", None)
     if enc is not None and getattr(enc, "started", False):
         enc.join(eid)
@@ -688,7 +689,13 @@ def spare_foes(world: World, eid: int) -> None:
 
 
 def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
-    """Who this trap attacks when it goes off now. #2075.
+    """Who this trap attacks when it goes off now. #2075."""
+    return _aim(world, eid, victim)[0]
+
+
+def _aim(world: World, eid: int, victim: int | None = None,
+         ) -> tuple[list[int], frozenset[Square]]:
+    """Who it attacks, and the squares its burst, blast or area covers.
 
     `victim` is whoever set it off. A card with no shape read, and a melee that was set
     off, attack that one. A burst is around the trap. A shot, an area and a melee on the
@@ -699,9 +706,9 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
 
     trap, at = world.get(eid, Trap), world.get(eid, Position)
     if trap is None or at is None or trap.aims == "nobody":
-        return []
+        return [], frozenset()
     if victim is not None and (trap.shape in ("", "melee") or trap.aims == "trigger"):
-        return [victim]
+        return [victim], frozenset()
     spared = trap.aims == "enemies" or trap.spares_foes
     left_out = frozenset(trap.spares or ())
 
@@ -717,7 +724,7 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
         near = [e for e in near if bloodied(world, e)]
     one = trap.shape in ("melee", "ranged") or trap.aims == "trigger"
     if not near or (trap.shape in ("", "burst") and not one):
-        return near
+        return near, covers(world, eid) if trap.shape == "burst" else frozenset()
     if victim in near:
         mark = victim
     else:
@@ -726,11 +733,11 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
             and min(distance(at.square, s) for s in squares(world, e)) <= trap.range]
         up = [e for e in seen if world.need(e, Health).hp > 0] or seen
         if not up:
-            return []
+            return [], frozenset()
         # Dice of its own, so a trap that looks about moves nobody else's roll.
         mark = Random(f"{world.rng.seed}/{eid}/{world.round}").choice(up)
     if one:
-        return [mark]
+        return [mark], frozenset()
     body = squares(world, mark)
     if trap.shape == "area":
         middle = min(body, key=lambda s: (distance(s, at.square), s))
@@ -742,10 +749,34 @@ def prey(world: World, eid: int, victim: int | None = None) -> list[int]:
                       if not area.isdisjoint(body)), default=None,
                      key=lambda c: (min(distance(c, s) for s in body), c))
         if middle is None:
-            return [mark]       # it stands on the trap itself
+            return [mark], frozenset()      # it stands on the trap itself
         blast = blast_placements(own, trap.size)[middle]
     origin = middle if trap.shape == "area" else at.square
-    return among(frozenset(s for s in blast if world.grid.line_of_effect(origin, s)))
+    area = frozenset(s for s in blast if world.grid.line_of_effect(origin, s))
+    return among(area), area
+
+
+def _roughen(world: World, eid: int, area: Iterable[Square]) -> None:
+    """*"The burst area becomes difficult terrain."* #2734."""
+    trap, rough = world.need(eid, Trap), world.grid.difficult
+    new = [sq for sq in sorted(area) if world.grid.inside(sq)
+           and sq not in world.grid.blocking and sq not in rough]
+    rough.update(dict.fromkeys(new, "rubble"))
+    if trap.roughens != "turn" or not new:
+        return
+    left = 1 + (world.turn == eid)      # the turn it is on now isn't its next
+
+    def over(ev: TurnEnd) -> None:
+        nonlocal left
+        if ev.actor != eid:
+            return
+        left -= 1
+        if not left:
+            world.bus.off(sub)
+            for sq in new:
+                rough.pop(sq, None)
+
+    sub = world.bus.on(TurnEnd, over, owner=eid)
 
 
 def go_off(
@@ -764,11 +795,13 @@ def go_off(
         trap.damage_types = (world.rng.choice(list(trap.any_type)),)
     hits = 0
     dice = damage or trap.damage
-    marks = prey(world, eid, victim)
+    marks, area = _aim(world, eid, victim)
     rolled = world.rng.roll(dice_or_flat(dice)).total if dice and len(marks) > 1 else None
     for who in marks:
         hits += fire(world, eid, who, by=by, why=why, attack_bonus=attack_bonus,
                      damage=damage, rolled=rolled)
+    if trap.roughens in ("fight", "turn"):
+        _roughen(world, eid, area)
     keeps_on(world, eid, victim or by)
     return hits
 
