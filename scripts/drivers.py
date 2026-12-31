@@ -123985,6 +123985,58 @@ def a_burst_leaves_rough_ground(out: Result) -> None:
              "stays**", f"{seen} {json.dumps(len(world.grid.difficult))}")
 
 
+def a_thrall_falls_with_its_master(out: Result) -> None:
+    """*"The target stands up, regains hit points equal to its bloodied value, and is dominated
+    until the m5960 dies. At that point, the target drops to 0 hit points."* It took 9999
+    damage and was dead for good, and any later blow made a thrall too. #2736."""
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import is_, team
+    from combat_engine.engine.resolve import deal_damage, heal
+    from combat_engine.engine.types import Condition, DamageType, Relation, Team
+
+    def board() -> tuple[World, int, int, Health]:
+        world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("fighter", 8, feats=["f166"]), (5, 5))
+        chargen.spawn(world, chargen.Character("cleric", 8, feats=["f166"]), (15, 5))
+        foe = loader.spawn(world, "m5960", (6, 5), team=Team.ENEMY)
+        loader.spawn(world, "m80", (18, 12), team=Team.ENEMY)
+        world.encounter = Encounter(world)
+        world.encounter.start()
+        while world.turn != foe:
+            world.encounter.advance()
+        world.effects.apply(me, foe, When.ENCOUNTER, label="drivers grab",
+                            relations=[(Relation.GRABBED_BY, foe, me)])
+        world.rng.loaded = 19
+        return world, me, foe, world.need(me, Health)
+
+    world, me, foe, health = board()
+    health.hp = 5
+    use(world, foe, "m5960a1", targets=[me], spend=False)
+    out.that(health.hp == health.max_hp // 2 and is_(world, me, Condition.DOMINATED)
+             and not is_(world, me, Condition.PRONE) and team(world, me) is Team.PC,
+             "whoever it drops stands up at half, dominated",
+             f"{health.hp} of {health.max_hp}, {team(world, me)}")
+    deal_damage(world, me, foe, 9999, DamageType.UNTYPED)
+    out.that(health.hp == 0 and not is_(world, me, Condition.DEAD)
+             and is_(world, me, Condition.DYING) and not is_(world, me, Condition.DOMINATED),
+             "**and is at 0, dying and not dead, when it dies**", str(health.hp))
+    heal(world, me, me, 12)
+    out.that(health.hp == 12, "**so a friend can still heal them**", str(health.hp))
+
+    world, me, foe, health = board()
+    use(world, foe, "m5960a1", targets=[me], spend=False)
+    stood = health.hp > 0
+    health.hp = 1
+    deal_damage(world, foe, me, 5, DamageType.UNTYPED, "mba")
+    out.that(stood and health.hp < 0 and not is_(world, me, Condition.DOMINATED),
+             "one that a later blow drops stays down", str(health.hp))
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -252792,6 +252844,8 @@ DRIVERS = {
                      "you stay down when whoever knocked you down dies (#2735)"),
     "rough_burst": (a_burst_leaves_rough_ground,
                     "a trap's burst leaves the rough ground its card prints (#2734)"),
+    "thrall": (a_thrall_falls_with_its_master,
+               "a thrall is at 0, not dead, when its master dies (#2736)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",
