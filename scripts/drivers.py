@@ -47046,7 +47046,7 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
              for ref, text in game().execute("SELECT ref, spec FROM trap")}
     lasting = {"save": r"save ends|until save", "turn": r"end of (its|(the )?target.?s) next turn",
                "start": r"(start|beginning) of (its|the target.s) next turn",
-               "trap": r"end of the \S+ next turn", "next": r"start of the \S+ next turn"}
+               "trap": r"end of the \S+ next turn", "next": r"start of (the \S+|its) next turn"}
 
     def words(step: tuple[Any, ...]) -> list[str]:
         what, *how = step
@@ -47109,6 +47109,26 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
     out.that(not idle, "**and every one can be laid, and does something when it hits**",
              str(idle))
     out.that(not made_up, "and none does damage its card doesn't print", str(made_up))
+
+    # -- three whose length or damage is somewhere else on the card. #2575.
+    for ref, flat in (("t:42", False), ("t:268", True)):
+        world, who, _ = board(ref, at=(10, 6))
+        out.that(world.need(who, Position).square[0] == 6 and is_(world, who, Condition.SLOWED)
+                 and is_(world, who, Condition.PRONE) == flat
+                 and world.need(who, Health).hp == 500,
+                 f"**{ref} drags whoever it hits up to it, and hurts nobody**",
+                 f"{world.need(who, Position).square} {held(world, who)}")
+        out.that([x[1] for x in held(world, who)] [:1] == [When.SONT.value],
+                 f"{ref}: slowed until the trap's next turn", str(held(world, who)))
+    world, who, _ = board("t:118")
+    before = world.need(who, Health).hp
+    first = held(world, who)
+    then = throw(world, who, 20)
+    out.that(before == 500 and first == [("dominated", When.SAVE_ENDS.value, 0)]
+             and world.need(who, Health).hp < 500
+             and then == [("immobilized", When.SAVE_ENDS.value, 0)],
+             "**t:118 hurts when its hold ends, and not when it begins**",
+             f"{before} {first} {then}")
     out.that(terrain.named_trap("t:131") is None,
              "a card we can't play yet still stays off the board", "")
 

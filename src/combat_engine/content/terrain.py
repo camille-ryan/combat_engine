@@ -931,6 +931,8 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:36": (("slide", 1), ("prone",),),
     "t:39": (("prone",),),
     "t:40": (_held("blinded", last="turn"),),
+    # Neither says how long it slows. As long as the zone the same burst makes.
+    "t:42": (("pull", 4), _held("slowed", last="next"),),
     "t:45": (("push", 1),),
     "t:56": (("push", 1),),
     "t:57": (_held("restrained", after=("prone",)),),
@@ -964,6 +966,9 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:114": (("push", 3, "random"), ("prone",),),
     "t:116": (("heal", 10), _held("unconscious", after=_held("weakened slowed")),),
     "t:117": (_held("", burn=(5, "psychic")), _held("dazed", last="trap"),),
+    # Its damage comes with the aftereffect, and the hit has none.
+    "t:118": (_held("dominated", after=("both", ("damage", "2d10+5", "cold"),
+                                        _held("immobilized"))),),
     "t:121": (_held("dazed"), ("push", 3), ("prone",),),
     "t:125": (_held("", burn=(15, "acid"), after=_held("dazed", last="turn")),),
     "t:127": (_held("stunned"),),
@@ -1005,6 +1010,7 @@ ON_A_HIT: dict[str, tuple[tuple[Any, ...], ...]] = {
     "t:264": (("prone",),),
     "t:265": (_held("blinded", last="turn"),),
     "t:266": (_held("blinded", last="turn"),),
+    "t:268": (("pull", 4), _held("slowed", last="next"), ("prone",),),
     "t:272": (_held("immobilized", after=_held("slowed")),),
     "t:273": (_held("dazed", last="turn"),),
     "t:274": (("damage", "4d8+3", ""),
@@ -1500,7 +1506,7 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # row; storing that here would hand `policy/` a number the book
             # never printed and no way to tell. Empty says "unpriced", which
             # is a reading the hazard term can act on. #981.
-            damage=(printed["damage"] or "") if printed else "",
+            damage=(printed["damage"] or "") if printed and printed["ref"] != "t:118" else "",
             damage_types=tuple(json.loads(printed["damage_types"] or "[]"))
             if printed else (),
             # **The attack line, stored rather than closed over.** These
