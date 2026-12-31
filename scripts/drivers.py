@@ -161650,8 +161650,11 @@ def whoever_is_asked_rolls(out: Result) -> None:
              "a skill the page does not list is theirs to try as well", f"{first}")
 
     # A check the whole party makes has no one die, and was told as if nobody had rolled.
-    for dc, went in ((1, "It works, and everybody gets past it."),
-                     (60, "It fails, and it goes badly for everybody.")):
+    # And it's told what the try was for: "it works" alone left out what it won. #2635.
+    for dc, went in ((1, "It works, and everybody gets past it, and this is what they get "
+                         "done: try athletics."),
+                     (60, "It fails, and it goes badly for everybody. They do not manage to "
+                          "try athletics, and what happens shows it.")):
         whole = mod.parse({
             "id": "pG", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
                 {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
@@ -161667,6 +161670,22 @@ def whoever_is_asked_rolls(out: Result) -> None:
                  f"{first} | {tried}")
         out.that("all together" in str(step.played.beats[0].rulings[0]),
                  "and it is written down as everybody's", str(step.played.beats[0].rulings))
+
+    # "One of the companions: hums. It changes nothing" was told as the player's. #2635.
+    sent.clear()
+    one_way = mod.parse({
+        "id": "pO", "party_level": 1, "party_size": 5, "start": "c", "scenes": [
+            {"id": "c", "kind": "skill_challenge", "name": "C", "sets": "A wall.",
+             "complexity": 1, "exits": [], "primary": [
+                 {"skill": "athletics", "what": "try athletics", "dc": 2}]}]},
+        Path("<driver>"))
+    step, _, _ = play(one_way, "climb the wall")
+    idle = [i for i in step.played.beats[0].intents if i.played]
+    note = sent[0].partition("WHAT WAS TRIED:\n")[2].split("\n\n")[0] if sent else ""
+    out.that(bool(idle) and note.startswith("Sten: climb the wall. It works")
+             and "\n" not in note and "changes nothing" not in note,
+             "a friend who rolled for nothing isn't in what the DM is told was tried",
+             f"{len(idle)} friends spoke | {note}")
 
     # #2380: two of them in one line. The second was dropped without a word.
     sent.clear()
@@ -177279,6 +177298,13 @@ def a_name_nobody_has_heard_of_still_reaches_the_dm(out: Result) -> None:
         "sentence does not produce a standing about a common word",
         f"{beat_mod.unresolved('I ask the friar about the cellar.', [])}",
     )
+    # `"Look, we can pay"` was told as somebody nobody there has heard of. #2718.
+    for line, names in (('"Look, we can pay."', []), ('I say, "Something smells here."', []),
+                        ('"Look, Orveth sent us."', ["Orveth"]),
+                        ('She calls it "Orveth".', ["Orveth"])):
+        out.that(beat_mod.unresolved(line, []) == names,
+                 f"the first word of what is said is no name for its capital: {line}",
+                 f"{beat_mod.unresolved(line, [])}")
     out.that(
         beat_mod.unresolved("The guard nods. Yes, I will.", []) == [],
         "and a capitalised word that only starts a sentence is not taken "

@@ -2024,6 +2024,10 @@ def unresolved(text: str, known: Iterable[str]) -> list[str]:
         # `finditer` rather than `findall` because the only way to know is
         # the offset: the first word of the line, or the first after `.!?`.
         before = said[:hit.start()].rstrip()
+        # `"Look, we can pay"` opens a sentence too, and so does `I say, "Look"`. #2718.
+        spoken = before.rstrip("\"\u201c")
+        if spoken != before and spoken.rstrip()[-1:] in ("", ",", ":", *_ENDS):
+            continue
         if not before or before[-1] in _ENDS:
             continue
         low = word.lower()
@@ -3924,6 +3928,11 @@ class Director:
                 continue
             # The player's own words: the way's are the list's, and one line of it covers
             # a wall, a roof and a river. Only a companion who was asked has a name.
+            if (i.played and way is None and playing.way is not None
+                    and any(not x.played for x in intents)):
+                # A friend with no roll. "It changes nothing" was told of the player, and
+                # their deed was written in place of the typed one. #2635.
+                continue
             who, own = i.name, heard.deed(i.doing or i.speech)
             if i.slot in playing.asked_to:
                 who = f"{i.name}, a companion, does this because the player asked"
@@ -3940,9 +3949,15 @@ class Director:
                        else "It fails, and it goes badly for everybody")
             if r is not None and way is not None and r.rolled and r.roll is not None and r.dc:
                 how += NARROWLY.get((r.won, margin(r.roll.total, r.dc)), "")
+            own_words = bool(own.strip(" ."))
             own = own.rstrip(".") or f"tries to {way.what or way.id}" if way else own
             if not i.played or i.slot in playing.asked_to:
                 floor = f"{how}."
+            if (own_words and way is not None and way.what and r is not None and r.rolled
+                    and playing.way is not None):
+                # What the try was for. "It works" alone left out what it won. #2635.
+                how += (f", and this is what they get done: {way.what}" if r.won else
+                        f". They do not manage to {way.what}, and what happens shows it")
             tried.append(f"{who}: {own}. {how}.")
         told.append("WHAT WAS TRIED:\n" + "\n".join(tried) if tried else
                     "NOBODY IN THE PARTY SAID OR DID ANYTHING. Time passes there.")

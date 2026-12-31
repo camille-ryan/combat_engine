@@ -3819,3 +3819,21 @@ the map, "you can't go there yet" says where the thing is hidden.
 
 **What is met on the way is over before they arrive** (`Campaign.bound`), and they aren't
 asked again. Run from, it lets them go on, and may find them later.
+
+## A won check told as something else (#2635)
+
+A typed try was won, and the reply had the player do another deed, or fail.
+
+**The companion's idle line was the cause.** When the player takes up the way a companion
+had picked, the companion's line stayed in the DM's note with "It changes nothing", and
+that was written as the player's own deed. Two causes guessed first, a read-aloud line
+that gives the ending away and the bare words "It works", were tried and weren't it.
+
+**Taking the line out was half of it.** Faults fell and unclear replies rose, until the
+note also said what the try was for.
+
+**A loss needs its own words.** "This is what they don't get done" was told as done.
+
+On 25 obstacles written by somebody who hadn't seen the code, two blind readers, 94
+replies a side: right 63 and 60 before, 77 and 77 after; faults 26 and 28, then 10 and 11.
+Measured in challenges only, so only a challenge's note says it.
