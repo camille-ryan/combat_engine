@@ -41166,7 +41166,7 @@ def one_waiting_fight_leaves_the_others_alone(out: Result) -> None:
     party = ["ranger", "rogue", "cleric", "fighter"]
     fights: list[Session] = []
     try:
-        fights = [Session.create(seed=4, level=3, pcs=party) for _ in range(3)]
+        fights = [on_my_turn(Session.create(seed=4, level=3, pcs=party)) for _ in range(3)]
         at = next((i for i, o in enumerate(fights[0].options()) if o.kind == "charge"), None)
         out.that(at is not None, "the first hero to act can charge", "")
         if at is None:
@@ -108028,6 +108028,7 @@ def the_page_names_the_one_a_question_is_about(out: Result) -> None:
     """A question in the middle of a power has the creature's name where the row says "it",
     and where they stand to light. #2264."""
     from combat_engine.api import render
+    from combat_engine.api.hands import Question
     from combat_engine.api.session import Session
     from combat_engine.engine import Side, Team
     from combat_engine.engine.cast import Cast
@@ -108043,11 +108044,21 @@ def the_page_names_the_one_a_question_is_about(out: Result) -> None:
         defence=15, advantage=False))
 
     def asked(words: str, on: int | None) -> tuple[str, list]:
-        cast = Cast(world=fight.world, me=me, ref="mba", target=one)
-        fight.gate.run(lambda: untyped(cast.may(words, who=me, on=on)))
-        q = must(render.pending(fight), words)
-        fight.gate.answer(0)
-        return q.prompt, q.about
+        cast, was = Cast(world=fight.world, me=me, ref="mba", target=one), fight.world.decider
+        said: list = []
+
+        def read(who: int, kind: str, options: list, prompt: str) -> Any:
+            fight.gate.question = Question(kind, who, prompt, options)
+            said.append(must(render.pending(fight), words))
+            fight.gate.question = None
+            return options[0]
+
+        fight.world.decider = read
+        try:
+            cast.may(words, who=me, on=on)
+        finally:
+            fight.world.decider = was
+        return said[0].prompt, said[0].about
 
     name, whose = render._name(fight, foe), fight.wire.possessive(foe)
     stands = render.squares_of(fight, foe)
@@ -127051,9 +127062,7 @@ def two_weapons_are_told_apart(out: Result) -> None:
     ref = ""
     session = None
     for seed in range(1, 5):
-        session = Session.create(seed=seed, level=5, pcs=["rogue"] * 4)
-        while session.gate.busy:
-            session.answer(0)
+        session = on_my_turn(Session.create(seed=seed, level=5, pcs=["rogue"] * 4))
         actor, world = session.current, session.world
         assert actor is not None
         shown = render.state(session).options
@@ -127071,7 +127080,8 @@ def two_weapons_are_told_apart(out: Result) -> None:
             odds = [p.hit_chance(world, actor, t, action.branch, weapon=action.weapon) or 0
                     for t in action.targets]
             deals = sum(expected_vs(world, actor, ref, t, arm=arm) for t in action.targets)
-            if (f" the {word} -> " not in said.label or said.weapon != word
+            where = "" if action.origin is None else f"at {tuple(action.origin)} "
+            if (f" the {word} {where}-> " not in said.label or said.weapon != word
                     or said.forecast.hit_chance != round(sum(odds) / len(odds), 3)
                     or said.forecast.expected_damage != round(deals, 1)):
                 wrong.append((said.label, said.forecast.summary, odds, deals))
@@ -127392,11 +127402,166 @@ def the_fight_page_has_a_way_to_run(out: Result) -> None:
                  f"{wire.state(story)['ended']} {lines(story)[-3:]}")
 
 
+def on_my_turn(fight: Any) -> Any:
+    """This fight, once a hero has their turn. A single fight asks on a foe's turn too, and
+    here everybody takes an opening and uses nothing else. #2704."""
+    while (q := fight.gate.question) is not None:
+        fight.answer(0 if q.kind == "opening" else len(q.options) - 1)
+    return fight
+
+
+def every_fight_asks_the_same(out: Result) -> None:
+    """A single fight asks its player on a foe's turn, as a story's fight does. The computer
+    used to answer there: whether to use a power, how many points to spend, whether to strike
+    at an opening. #2704."""
+    import gc
+    import json
+    import tempfile
+    import threading
+    import weakref
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import asks, render
+    from combat_engine.api import story as wire
+    from combat_engine.api.seat import StoryFight
+    from combat_engine.api.session import SESSIONS, Session
+    from combat_engine.engine import Side, Team
+    from combat_engine.engine.components import Health, Position, PowerPoints, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.movement import place, walk
+
+    ITEM = "i550p1"
+    foes = [{"count": 2, "name": "zz band", "role": "soldier", "level": 3}]
+
+    def single() -> Any:
+        return on_my_turn(Session.create(
+            seed=3, level=3, pcs=["fighter", "cleric"], enemies=["m2068", "m2068"]))
+
+    def told(tmp: str) -> Any:
+        path = Path(tmp) / "module.json"
+        path.write_text(json.dumps({
+            "id": "l", "party_level": 3, "party_size": 5, "start": "f", "scenes": [{
+                "id": "f", "kind": "combat", "name": "F", "exits": [], "sets": "A hall.",
+                "foes": foes}]}))
+        before = set(SESSIONS)
+        story = wire.start(str(path), seed=5, scripted=True)
+        story.fights = "own"
+        wire.advance(story)
+        return on_my_turn(next(s for k, s in SESSIONS.items()
+                               if k not in before and isinstance(s, StoryFight)))
+
+    def struck(fight: Any, does: str = "hits", leave: bool = False) -> dict:
+        """A foe does this to the hero as its turn begins: what is the hero asked?"""
+        world, me = fight.world, must(fight.current, "a hero's turn")
+        got: dict = {"asked": [], "raised": [], "foe": 0, "now": False}
+        for eid, side in world.each(Side):
+            world.need(eid, Health).hp = world.need(eid, Health).max_hp = (
+                400 if side.team is Team.PC else 900)
+        # Whatever else they hold would be asked about as well.
+        for eid, side in world.each(Side):
+            if side.team is Team.PC:
+                world.need(eid, Powers).known = [ITEM] if eid == me and does == "hits" else []
+        world.add(me, PowerPoints(points=3, maximum=3))
+        if leave:
+            asks.choose(fight, me, ITEM, "me.well", "leave")
+
+        def turn(ev: TurnStart) -> None:
+            if got["foe"] or world.need(ev.actor, Side).team is not Team.ENEMY:
+                return
+            got["foe"] = it = ev.actor
+            world.need(it, Powers).known.append("mba")
+            if does == "breaks":
+                raise RuntimeError("as planned")
+            # Beside the hero, with a free square behind it.
+            x, y = world.need(me, Position).square
+            taken = {sq for e, p in world.each(Position) if e != it for sq in p.squares}
+            beside, behind = next(
+                (one, two) for i in (-1, 0, 1) for j in (-1, 0, 1) if (i, j) != (0, 0)
+                for one, two in [((x + i, y + j), (x + 2 * i, y + 2 * j))]
+                if all(world.grid.inside(sq) and world.grid.passable(sq) and sq not in taken
+                       for sq in (one, two)))
+            place(world, it, beside)
+            got["now"] = True
+            if does == "hits":
+                world.rng.loaded = 19
+                use(world, it, "mba", targets=[me], spend=False)
+                world.rng.loaded = None
+            else:
+                walk(world, it, [behind])
+            got["now"] = False
+
+        world.bus.on(TurnStart, turn, late=True)
+        for _ in range(12):
+            q = fight.gate.question
+            if fight.over or (q is None and got["foe"]):
+                break
+            if q is not None and q.chooser == me and got["now"] and world.turn == got["foe"]:
+                page = render.state(fight)
+                got["asked"].append((q.kind, [str(o) for o in q.options][:2]
+                                     if q.kind != "teleport" else [],
+                                     page.pending is not None and bool(page.awaiting_input)))
+            try:
+                fight.end_turn() if q is None else fight.answer(got.get("says", 0))
+            except RuntimeError as exc:
+                got["raised"].append(str(exc))
+        got["points"] = world.need(me, PowerPoints).points
+        return got
+
+    want = [("trigger", [ITEM, ""], True), ("amount", ["1", "0"], True), ("teleport", [], True)]
+    with (tempfile.TemporaryDirectory() as tmp, patch.dict(wire.STORIES), patch.dict(SESSIONS),
+          patch.object(wire, "keep", lambda _story: None),
+          patch.object(wire, "note_habits", lambda *_a: None)):
+        for word, fight in (("a single fight", single()), ("a story's", told(tmp))):
+            got = struck(fight)
+            out.that(got["asked"] == want and got["points"] == 2,
+                     f"**{word}: hit on a foe's turn, the player says whether, how much and "
+                     "where**", f"{got['asked']} {got['points']}")
+        for word, fight in (("a single fight", single()), ("a story's", told(tmp))):
+            got = struck(fight, "walks off")
+            out.that(got["asked"][:1] == [("opening", ["True", "False"], True)],
+                     f"**{word}: a foe who walks off is an opening, and the player says**",
+                     str(got["asked"]))
+
+    fight = single()
+    got = struck(fight, leave=True)
+    out.that(got["foe"] and not got["asked"] and got["points"] == 3,
+             "**what they said for good counts on a foe's turn too**", str(got["asked"]))
+    fight = single()
+    got = struck(fight, "breaks")
+    out.that(got["raised"] == ["as planned"] and not fight.over and fight.awaiting
+             and bool(fight.options()),
+             "**what goes wrong on a foe's turn is said once, and the fight goes on**",
+             f"{got['raised']} {fight.over}")
+
+    # -- where nobody can be asked: this is not the fight's own thread
+    world, me = fight.world, must(fight.current, "a turn")
+    foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY)
+    with patch.object(type(fight.policy), "decide", lambda *_a, **_k: "the computer"):
+        said = [world.decide(who, kind, options, "") for who, kind, options in (
+            (me, "amount", [2, 1, 0]), (me, "amount", [2, 1]), (me, "target", [2, 0]),
+            (foe, "amount", [2, 1, 0]))]
+    out.that(said == [0, "the computer", "the computer", "the computer"],
+             "**where they can't be asked, nothing of theirs is spent**", str(said))
+
+    # -- and nobody holds on to a fight that is over with
+    waits, left = threading.active_count(), weakref.ref(fight)
+    del fight, got
+    gc.collect()
+    for one in threading.enumerate():
+        if one is not threading.current_thread() and left() is None:
+            one.join(0.5)
+    out.that(left() is None and threading.active_count() < waits,
+             "a fight everybody has let go of ends its thread",
+             f"{left()} {waits} then {threading.active_count()}")
+
+
 def wire_session() -> Any:
     """A fight that belongs to no story."""
     from combat_engine.api.session import Session
 
-    return Session.create(seed=3, level=1, pcs=["fighter", "cleric"])
+    return on_my_turn(Session.create(seed=3, level=1, pcs=["fighter", "cleric"]))
 
 
 def the_page_knows_a_surprise_round(out: Result) -> None:
@@ -128202,7 +128367,7 @@ def a_charge_is_shown_at_its_own_odds(out: Result) -> None:
     world.rng.loaded = 10
     session.act(n)
     while session.gate.question is not None:
-        session.gate.answer(len(session.gate.question.options) - 1)
+        session.answer(len(session.gate.question.options) - 1)
     blow = next(e for e in list(world.bus.log)[was:] if isinstance(e, AttackRolled)
                 and e.attacker == hero)
     real = (21 - blow.defence + blow.total - blow.natural) / 20
@@ -128998,6 +129163,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
     from unittest.mock import patch
 
     from combat_engine.api import app as app_mod
+    from combat_engine.api import hands as hands_mod
     from combat_engine.api import render
     from combat_engine.api import seat as seat_mod
     from combat_engine.api import session as session_mod
@@ -129188,7 +129354,7 @@ def a_player_plays_their_own_hero_in_a_story(out: Result) -> None:
                 health.hp = -1 if hurt == "dying" else health.dying_at - 5
                 return True
 
-            with patch.object(seat_mod, "perform", falls):
+            with patch.object(hands_mod, "perform", falls):
                 fight.act(next(i for i, o in enumerate(fight.options()) if o.kind != "end"))
             for _ in range(90):
                 if fight.over:
@@ -156777,6 +156943,7 @@ def whoever_dominates_plays_the_turn(out: Result) -> None:
     from unittest.mock import patch
 
     from combat_engine.api import render
+    from combat_engine.api.hands import Hands
     from combat_engine.api.session import Session
     from combat_engine.engine import Side, Team
     from combat_engine.engine.cast import Cast
@@ -156806,13 +156973,14 @@ def whoever_dominates_plays_the_turn(out: Result) -> None:
     fight, me, foe, heroes = board()
     world, name = fight.world, fight.wire.label
     Cast(world=world, me=me, ref="p12196").dominate(on=foe, until=When.ENCOUNTER)
-    with patch("combat_engine.api.session.recharge") as rolls:
+    with patch("combat_engine.engine.actions.recharge") as rolls:
         for _ in heroes:
             if fight.current != foe:
                 fight.end_turn()
-    out.that([c.args[1] for c in rolls.call_args_list] == [foe],
+    out.that([c.args[1] for c in rolls.call_args_list if c.args[1] not in heroes] == [foe],
              "it still rolls for its spent powers as its turn begins", f"{rolls.call_args_list}")
-    with patch.object(fight.gate, "decide", return_value="the player"):
+    with (patch.object(Hands, "_ask", return_value="the player"),
+          patch.object(Hands, "_listens", return_value=True)):
         asked = [world.decide(foe, kind, ["one", "two"], "") for kind in ("target", "trigger")]
     out.that([a == "the player" for a in asked] == [True, False],
              "a choice inside that action is the player's, and an answer of its own is not",
@@ -199541,8 +199709,6 @@ def a_mini_shows_the_form_somebody_is_in(out: Result) -> None:
     session = wire_session()
     world, wire, me = session.world, session.wire, session.current
     assert me is not None
-    # Nobody is here to answer, so nothing may be asked.
-    session._theirs = True
     foe = next(e for e, side in world.each(Side) if side.team is Team.ENEMY)
 
     def drawn(eid: int) -> Any:
@@ -200380,7 +200546,7 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
 
     def opened(seed: int) -> tuple[Any, int | None]:
         """A fight, and a charge its first hero can make if they have the power for a hit."""
-        fight = Session.create(seed=seed, level=3, pcs=pcs)
+        fight = on_my_turn(Session.create(seed=seed, level=3, pcs=pcs))
         known = ref in fight.world.need(must(fight.current, "whose turn"), Powers).known
         return fight, next((n for n, a in enumerate(fight.options())
                             if known and a.kind == "charge"), None)
@@ -200395,12 +200561,12 @@ def a_power_asks_when_the_player_wants_it_to(out: Result) -> None:
         fight.world.rng.loaded = 18  # a hit, and no critical one
         fight.act(must(blow, "a charge"))
         while fight.gate.question is not None and fight.gate.question.kind == "may":
-            fight.gate.answer(len(fight.gate.question.options) - 1)  # a feat's, before the roll
+            fight.answer(len(fight.gate.question.options) - 1)  # a feat's, before the roll
         q = fight.gate.question
         used = sum(isinstance(e, PowerUsed) and e.power == ref for e in fight.world.bus.log)
         now = render.state(fight)
         while fight.gate.question is not None:  # one left waiting holds up the next: #2470
-            fight.gate.answer(len(fight.gate.question.options) - 1)
+            fight.answer(len(fight.gate.question.options) - 1)
         return now, q is not None and q.kind == "trigger", used, fight
 
     def lines(fight: Any) -> list[str]:
@@ -247565,6 +247731,9 @@ DRIVERS = {
         a_grey_power_says_what_it_needs,
         "a power that cannot be used says what it needs (#1938)",
     ),
+    "one_door": (
+        every_fight_asks_the_same,
+        "a single fight asks its player on a foe's turn, as a story's does (#2704)"),
     "true_bar": (
         the_bar_is_true_about_what_can_be_used,
         "the bar lights a plain blow only when it reaches, and says what barred a power"

@@ -1,19 +1,12 @@
 """One encounter, held open across HTTP requests.
 
-The interesting problem here is that a power can ask a question halfway
-through resolving. "One ally within 5 squares gains a bonus" -- which ally?
-The engine asks through `world.decide`, which is an ordinary synchronous
-call, and the answer has to come from a browser several seconds later.
+A power can ask a question halfway through resolving. "One ally within 5 squares gains a
+bonus" -- which ally? The engine asks through `world.decide`, an ordinary call, and the
+answer comes from a browser several seconds later. So a fight plays on a thread of its own,
+and stops there until the player has answered: `hands.py`. A story's fight is the same
+thing with a story round it, `seat.py`.
 
-`Turnstile` is the answer. The action runs on a worker thread; when it needs
-a choice it parks on a queue and the request thread returns with `pending`
-set. The player's answer goes back down the queue and the action carries on
-from exactly where it stopped -- no replaying, no rollback, no partial state
-to undo.
-
-Only one action is ever in flight per session, so nothing races, and the
-worker is the only thread that touches the world or the dice. Replay stays
-exact.
+`Turnstile` is the story's own thread, which stops for typed words as well as for choices.
 """
 
 from __future__ import annotations
@@ -21,6 +14,7 @@ from __future__ import annotations
 import queue
 import threading
 import uuid
+import weakref
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,18 +27,17 @@ from combat_engine.engine import (
     Team,
     World,
     legal,
-    perform,
 )
-from combat_engine.engine.actions import recharge
-from combat_engine.engine.events import OpportunityWindow, TurnStart
+from combat_engine.engine.events import TurnStart
 from combat_engine.engine.grid import Square
-from combat_engine.engine.query import alive, mind
-from combat_engine.policy import take_turn
+from combat_engine.engine.query import mind
+from combat_engine.policy import install, take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
 from combat_engine.story.battlemap import Plan
 from combat_engine.transcript import Transcript
 
 from . import asks, picking
+from .hands import Asked, Baton, Hands, Left, Question
 from .mini import Watch
 from .wire import Wire
 
@@ -58,24 +51,10 @@ from .wire import Wire
 PARTY = story.PARTY
 
 
-@dataclass
-class Question:
-    kind: str
-    chooser: int
-    prompt: str
-    options: list[Any]
-
-
 class Turnstile:
     """Runs one action on a worker thread, stopping when it needs an answer."""
 
     def __init__(self) -> None:
-        # **`Any`, not `int`, so a caller can park on something that is not
-        # a choice from a list.** The engine's `decide` picks an option by
-        # index and always will; the story loop's `ask_human` wants a line
-        # of typed text. One queue serves both because only one question is
-        # ever in flight. `answer` keeps its exact signature so the fight
-        # path is unchanged. #930's UI needs the second shape.
         self._answers: queue.Queue[Any] = queue.Queue(maxsize=1)
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
         self._thread: threading.Thread | None = None
@@ -110,14 +89,6 @@ class Turnstile:
         self._thread.start()
         self._pump()
 
-    def answer(self, index: int) -> None:
-        """Hand back a choice and let the action carry on."""
-        if self.question is None:
-            return
-        self.question = None
-        self._answers.put(index)
-        self._pump()
-
     def _pump(self) -> None:
         kind, payload = self._events.get()
         self.question = payload if kind == "ask" else None
@@ -125,18 +96,6 @@ class Turnstile:
         if self.error is not None:
             err, self.error = self.error, None
             raise err
-
-    # -- what the engine calls ----------------------------------------------
-
-    def decide(self, actor: int, kind: str, options: list[Any], prompt: str) -> Any:
-        """Called on the worker thread, from inside a power body."""
-        if len(options) == 1:
-            return options[0]
-        self._events.put(("ask", Question(kind, actor, prompt, list(options))))
-        index = self._answers.get()
-        return options[max(0, min(index, len(options) - 1))]
-
-    # -- the same machinery, for an answer that is not an index -------------
 
     def ask_free(self, actor: int, kind: str, prompt: str,
                  options: list[Any] | None = None) -> Any:
@@ -190,7 +149,13 @@ class Session:
     seed: int
     level: int
     scaling: str
-    gate: Turnstile = field(default_factory=Turnstile)
+    gate: Asked = field(default_factory=Asked)
+    #: Whose move it is, the fight's or the player's.
+    baton: Baton = field(default_factory=Baton)
+    #: The board is only being looked at, so nobody may be asked anything.
+    reading: bool = False
+    #: How the party runs once this turn is over. Only a story's fight has it.
+    runs: str = ""
     #: Every event of this fight, written to `logs/<id>.jsonl` as it happens.
     transcript: Transcript | None = None
     #: The ways through a wall across the room, for the page to draw. #2149.
@@ -222,19 +187,6 @@ class Session:
     #: And the small model that stands there, with which of a zone's squares it is on.
     props: dict[str, tuple[str, Callable[[Collection[Square], Collection[Square]],
                                          list[Square]]]] = field(default_factory=dict)
-    #: True while  is running somebody else's turn, so a
-    #: character's triggered row asks the policy rather than parking a
-    #: question the player has no way to answer.
-    _theirs: bool = False
-    #: True while the encounter is being set up, for the same reason and
-    #: with a worse deadlock: `encounter.start()` arms every trait, and a
-    #: trait that asks its owner something is asking before the session
-    #: exists to be asked. The worker blocks on an answer that cannot be
-    #: sent until `create` returns, and `create` cannot return until the
-    #: worker unblocks, so the whole request hangs rather than erroring.
-    #: A build choice made at arming time is a setup fact, and the policy
-    #: is the right answerer for it.
-    _setting_up: bool = False
     #: The saved group that is fighting, and its sheets by hero, in the file's order.
     group: str = ""
     saved: dict[int, story.Sheet] = field(default_factory=dict)
@@ -243,20 +195,27 @@ class Session:
         #: When anybody's mini changed, for the page to redraw it then. #2330.
         self.minis = Watch(self.world)
         #: Whose turn began under somebody else's will: who that is, by the event's number.
-        self.ruled: dict[int, int] = {}
-        self.world.bus.on(TurnStart, self._who_decides, late=True)
+        ruled: dict[int, int] = {}
+        self.ruled, world = ruled, self.world
 
-    def _who_decides(self, ev: TurnStart) -> None:
-        if (master := mind(self.world, ev.actor)) != ev.actor:
-            self.ruled[ev.seq] = master
+        # The world may not hold on to the fight: see `_begin`.
+        def who_decides(ev: TurnStart) -> None:
+            if (master := mind(world, ev.actor)) != ev.actor:
+                ruled[ev.seq] = master
+
+        world.bus.on(TurnStart, who_decides, late=True)
+
+    def holds(self, eid: int) -> bool:
+        """Is this one the player's to play? In a single fight, everybody on their side."""
+        from combat_engine.engine import Side
+
+        side = self.world.get(eid, Side)
+        return side is not None and side.team is Team.PC
 
     def plays(self, actor: int) -> bool:
         """Does the player choose what this creature does now? Whoever dominates it chooses
         on its turn, whichever side either of them is on. #2587."""
-        from combat_engine.engine import Side
-
-        side = self.world.get(mind(self.world, actor), Side)
-        return side is not None and side.team is Team.PC
+        return self.holds(mind(self.world, actor))
 
     # -- building -----------------------------------------------------------
 
@@ -346,7 +305,6 @@ class Session:
         if group and party is not None:
             session.group = group
             session.saved = dict(zip(heroes, party.sheets, strict=True))
-        session._install()
         # **The one moment the party as it walked in exists.** `create` ends
         # by running the monsters' turns, so by the time it returns the
         # enemies may already have had a round -- a caller that snapshots the
@@ -375,57 +333,40 @@ class Session:
             },
         )
         session.transcript.attach(world)
-        session._setting_up = True
-        try:
-            encounter.start()
-        finally:
-            session._setting_up = False
-        session.look()
-        session._run_monsters()
+        session._begin()
         return session
 
-    def _install(self) -> None:
-        """Characters ask the player; monsters ask the policy."""
-        from combat_engine.engine import Side
+    def _begin(self) -> None:
+        """Start the fight on its own thread, up to the first thing the player is asked.
 
-        def ready(ev: TurnStart) -> None:
-            # `take_turn` rolls this for whoever the computer plays.
-            side = self.world.get(ev.actor, Side)
-            if side and side.team is not Team.PC and self.plays(ev.actor):
-                recharge(self.world, ev.actor)
+        The thread waits there for as long as anybody holds this fight. It holds the world
+        and not the session, so a fight that everybody has let go of ends it.
+        """
+        world, encounter, baton, mine = self.world, self.encounter, self.baton, weakref.ref(self)
+        weakref.finalize(self, baton.leave)
 
-        self.world.bus.on(TurnStart, ready, late=True)
+        def body(hands: Hands) -> None:
+            hands.thread = threading.current_thread()
+            try:
+                encounter.start()
+                if (fight := mine()) is not None:
+                    fight.look()
+                del fight
+                _play(world, encounter, hands, baton)
+            except Left:
+                pass
+            except BaseException as exc:
+                baton.error = exc
+            finally:
+                baton.close()
 
-        def decide(actor: int, kind: str, options: list[Any], prompt: str) -> Any:
-            # What answers something that happened is still the creature's own to use.
-            side = self.world.get(actor, Side)
-            asked = side and side.team is Team.PC if kind == "trigger" else self.plays(actor)
-            # `theirs` is the same rule `on_window` below already states:
-            # a question parked inside somebody else's action cannot be
-            # answered, because the answer arrives on a request that cannot
-            # be made until this one returns. `_run_monsters` runs the
-            # monsters' turns inside the player's `act`, so a character's
-            # triggered row offered during a monster's move deadlocked the
-            # whole session -- the worker blocked on `_answers.get()` and
-            # the HTTP call never came back. The first row in the tree to
-            # be offered that way hung the app at round 3.
-            if asked and not (self._theirs or self._setting_up):
-                said = asks.settled(self, actor, options) if kind == "trigger" else None
-                return self.gate.decide(actor, kind, options, prompt) if said is None else said
-            return self.policy.decide(self.world, actor, kind, options, prompt)
-
-        self.world.decider = decide
-
-        def on_window(ev: OpportunityWindow) -> None:
-            # An opportunity attack is taken by whoever is provoked, on either
-            # side, and it interrupts a move already in progress. Asking a
-            # human here would mean parking a question inside somebody else's
-            # action, so for now the policy answers for both sides.
-            choice = self.policy.react(self.world, self.encounter, ev.actor, ev)
-            if choice is not None:
-                perform(self.world, self.encounter, ev.actor, choice)
-
-        self.world.bus.on(OpportunityWindow, on_window)
+        baton.playing, hands = True, Hands(self)
+        install(world, encounter, {}, default=hands)
+        threading.Thread(target=body, args=(hands,), daemon=True).start()
+        try:
+            self.settled()
+        finally:
+            self._write_log()
 
     # -- playing ------------------------------------------------------------
 
@@ -434,18 +375,26 @@ class Session:
         return self.world.turn
 
     @property
+    def over(self) -> bool:
+        return self.baton.over
+
+    @over.setter
+    def over(self, over: bool) -> None:
+        self.baton.over = over
+
+    @property
+    def playing(self) -> bool:
+        """The fight plays, and the player waits."""
+        return self.baton.playing
+
+    @property
     def awaiting(self) -> bool:
-        """Is it a character's turn, with the player owed a decision?"""
-        if self.gate.busy:
-            return True
-        actor = self.current
-        if actor is None or self.encounter.finished:
-            return False
-        return self.plays(actor)
+        """Is the player owed a decision?"""
+        return not (self.over or self.playing)
 
     def options(self) -> list[Action]:
         actor = self.current
-        if actor is None or self.encounter.finished or self.gate.busy:
+        if not self.awaiting or actor is None or self.encounter.finished or self.gate.busy:
             return []
         return legal(self.world, self.encounter, actor)
 
@@ -453,27 +402,24 @@ class Session:
         """Take the option at `index`, pausing if the power asks something.
 
         `whom` is the player's own pick, for a power on "up to N creatures"."""
-        actor = self.current
-        if actor is None or self.gate.busy:
-            return
         options = self.options()
         if not 0 <= index < len(options):
             raise IndexError(f"no option {index}")
-        self._take(actor, picking.aimed(self.world, actor, options[index], whom)
-                   if whom else options[index])
+        actor = self.current
+        self._hand(picking.aimed(self.world, actor, options[index], whom)
+                   if whom and actor is not None else options[index])
 
-    def _take(self, actor: int, choice: Action) -> None:
-        def body() -> None:
-            perform(self.world, self.encounter, actor, choice)
-
-        self.gate.run(body)
-        if not self.gate.busy:
-            self._after_action(choice)
+    def _hand(self, said: Any) -> None:
+        """Say what the player chose, and wait until it is their move again."""
+        try:
+            self.baton.hand(said, self.gate)
+        finally:
+            self._write_log()
 
     def answer(self, index: int) -> None:
-        self.gate.answer(index)
-        if not self.gate.busy:
-            self._after_action(None)
+        question = self.gate.question
+        if question is not None:
+            self._hand(question.options[max(0, min(index, len(question.options) - 1))])
 
     # -- playing by pointing at squares --------------------------------------
 
@@ -537,7 +483,7 @@ class Session:
             # The list leaves most empty squares out. The rules don't. #2315.
             laid = picking.laid(self.world, actor, [o for _, o in aimed], square)
             if laid is not None:
-                self._take(actor, laid)
+                self._hand(laid)
                 return
         else:
             for i, option in mine:
@@ -575,35 +521,6 @@ class Session:
             if (p := get(ref)) is not None and p.action is not ActionType.NONE
         ]
 
-    def _after_action(self, choice: Action | None) -> None:
-        """Advance past anything the player does not control."""
-        try:
-            if choice is not None and choice.kind == "end":
-                self._advance()
-            self._run_monsters()
-        finally:
-            self._write_log()
-
-    def _advance(self) -> None:
-        """Step the turn with the same guard `_run_monsters` uses.
-
-        **The advance is not the player's move either.** Ending a turn
-        emits `TurnEnd` and then `TurnStart`, and a character's triggered
-        row offered from there reaches `gate.decide` on *this* thread --
-        which blocks on an answer that can only arrive on a request this
-        one is holding open. `_run_monsters` states that rule and wraps
-        its loop; these two call sites ran the advance just outside it.
-
-        Nothing offered it until races were dealt, because no raceless
-        character in the fixtures carried a row that answers a turn
-        boundary. The hole was there the whole time.
-        """
-        self._theirs = True
-        try:
-            self.encounter.advance()
-        finally:
-            self._theirs = False
-
     #: The board as the fight began, before anybody's turn, for the page to play from. Only
     #: until the player has moved or a page has had it: a reload goes to where it stands. #2384.
     opening: Any = None
@@ -612,31 +529,12 @@ class Session:
         """Keep the board as it stands now, unless the player has the first turn."""
         from .render import state
 
-        self.opening = None if self.awaiting else state(self)
-
-    def _run_monsters(self) -> None:
-        """Play every turn that is not the player's until one is."""
-        # The flag covers the whole loop, not just `take_turn`. Advancing
-        # the turn emits `TurnEnd`, a character's watch answers it, and the
-        # first row in the tree to ask a question from there deadlocked the
-        # session exactly as a mid-turn interrupt did -- the guard had to
-        # be around everything that runs while it is not the player's move,
-        # which is the entire body of this method.
-        self._theirs = True
+        turn = self.current
+        self.reading = True
         try:
-            for _ in range(200):
-                if self.encounter.finished:
-                    return
-                actor = self.current
-                if actor is None:
-                    self.encounter.advance()
-                    continue
-                if self.plays(actor) and alive(self.world, actor):
-                    return
-                take_turn(self.world, self.encounter, actor, self.policy)
-                self.encounter.advance()
+            self.opening = None if turn is not None and self.plays(turn) else state(self)
         finally:
-            self._theirs = False
+            self.reading = False
 
     #: What a story said during the fight: after how many events, and the words. A
     #: single fight has none.
@@ -654,14 +552,14 @@ class Session:
         """A single fight has nowhere to keep them longer than it lasts."""
 
     def settled(self) -> None:
-        """A single fight only moves inside a request. A story's does not. #2161."""
+        """Wait until the board stands still, so that nobody reads it half moved. #2161."""
+        self.baton.settled()
 
     def end_turn(self) -> None:
-        try:
-            self._advance()
-            self._run_monsters()
-        finally:
-            self._write_log()
+        for option in self.options():
+            if option.kind == "end":
+                self._hand(option)
+                return
 
     def _write_log(self) -> None:
         """Put the transcript on disk, whatever just happened.
@@ -670,11 +568,7 @@ class Session:
         it is worth having: whatever looked wrong is in the file before they
         can ask about it.
 
-        In a `finally`, and on this path too. `end_turn` did not flush at
-        all, so a monster turn that raised left every event of that turn --
-        the ones that would say what went wrong -- unwritten in memory. A
-        fight wedged mid-monster-turn and the log stopped at the player's
-        last action, which is exactly the shape that is hardest to diagnose.
+        In a `finally`: what went wrong is in the last events before it.
         """
         if self.transcript is not None:
             self.transcript.flush()
@@ -691,8 +585,30 @@ class Session:
         return self.world.bus.log[cursor:]
 
 
+#: So many turns with nobody asked anything, and the fight isn't getting anywhere.
+IDLE = 200
 
 
+def _play(world: World, encounter: Encounter, hands: Hands, baton: Baton) -> None:
+    """A single fight from its first turn to its last."""
+    idle, asked = 0, 0
+    while not encounter.finished and idle < IDLE:
+        idle, asked = idle + 1 if asked == baton.asked else 0, baton.asked
+        actor = world.turn
+        if actor is None:
+            encounter.advance()
+            continue
+        # What goes wrong is said to whoever asked, and the fight goes on.
+        try:
+            take_turn(world, encounter, actor, hands)
+        except Exception as exc:
+            baton.error = exc
+            if hands.moves(actor):
+                continue  # it is still their turn
+        try:
+            encounter.advance()
+        except Exception as exc:
+            baton.error = exc
 
 
 SESSIONS: dict[str, Session] = {}

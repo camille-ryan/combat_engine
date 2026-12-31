@@ -551,6 +551,7 @@ class Day:
 
     def state(self, session: Session | None = None) -> dto.DayStateDTO:
         if session is not None:
+            session.settled()
             with self.lock:
                 self._settle(session)
         return dto.DayStateDTO(
