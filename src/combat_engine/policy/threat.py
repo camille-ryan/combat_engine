@@ -1983,22 +1983,24 @@ def guard(world: Any, eid: int, ref: str) -> tuple[dict[Any, int], dict[Any, int
     if made is not None:
         w, me, foe = made
         _afresh(w, me, foe)
-        stood, (defences, resists) = set(w.effects.live), _guards_of(w, me)
-        told = len(w.bus.log)
-        try:
-            _expect(w, me, ref, foe)
-            now, less = _guards_of(w, me)
-            up = {d: n - defences[d] for d, n in now.items() if n > defences[d]}
-            off = {t: n - resists[t] for t, n in less.items() if n > resists[t]}
-            holds = [e for i, e in w.effects.live.items() if i not in stood and any(
-                who == me and m.what.startswith(("resist", *(d.value for d in up)))
-                for who, m in e.mods)]
-            stays = bool(holds) and all(e.when in (When.ENCOUNTER, When.STANCE) for e in holds)
-            if any(isinstance(ev, SurgeSpent) for ev in w.bus.log[told:]):
+        with _as_new(world, w, me, ref):
+            stood, (defences, resists) = set(w.effects.live), _guards_of(w, me)
+            told = len(w.bus.log)
+            try:
+                _expect(w, me, ref, foe)
+                now, less = _guards_of(w, me)
+                up = {d: n - defences[d] for d, n in now.items() if n > defences[d]}
+                off = {t: n - resists[t] for t, n in less.items() if n > resists[t]}
+                holds = [e for i, e in w.effects.live.items() if i not in stood and any(
+                    who == me and m.what.startswith(("resist", *(d.value for d in up)))
+                    for who, m in e.mods)]
+                stays = bool(holds) and all(
+                    e.when in (When.ENCOUNTER, When.STANCE) for e in holds)
+                if any(isinstance(ev, SurgeSpent) for ev in w.bus.log[told:]):
+                    up, off = {}, {}
+            except Exception:
                 up, off = {}, {}
-        except Exception:
-            up, off = {}, {}
-        _afresh(w, me, foe)
+            _afresh(w, me, foe)
     store[key] = up, off, stays
     return store[key]
 
@@ -2042,6 +2044,69 @@ def regains(world: Any, eid: int, ref: str) -> tuple[int, int]:
     return got
 
 
+@contextlib.contextmanager
+def _as_new(world: Any, w: Any, me: int, ref: str) -> Iterator[None]:
+    """On the practice board `w`, `ref` unspent and nothing of it on its user: what lies
+    there already is weighed as if it were to be used now. #2749.
+
+    A plain resistance doesn't say where it came from. So while `ref` lies there all of them
+    are gone, and one that is the user's own is counted for `ref` as well.
+    """
+    from combat_engine.engine.components import Defences
+
+    known, held, body = w.get(me, Powers), w.get(me, Mods), w.get(me, Defences)
+    if known is not None:
+        known.used.pop(ref, None)
+    kept = held.items if held is not None else []
+    own = dict(body.resist) if body is not None else {}
+    if held is not None:
+        held.items = [m for m in kept if m.label.split(":")[0] != ref]
+    if body is not None and any(e.by == ref for e in world.effects.of(me)):
+        body.resist.clear()
+    try:
+        yield
+    finally:
+        if held is not None:
+            held.items = kept
+        if body is not None:
+            body.resist.clear()
+            body.resist.update(own)
+
+
+def bleeds(world: Any, eid: int, ref: str) -> int:
+    """The hit points `ref` costs its own user at the start of each turn. #2749."""
+    from combat_engine.engine.dsl import use
+
+    store = memo(world, STANCES)
+    key = (eid, ref, "bleeds")
+    if key in store:
+        return store[key]
+    made = _bench(world, eid) if _runnable(ref) else None
+    lost = 0
+    if made is not None:
+        w, me, foe = made
+        health = w.need(me, Health)
+
+        def tick() -> int:
+            health.hp = health.max_hp
+            w.bus.emit(TurnStart(actor=me, round=1))
+            return health.max_hp - health.hp
+
+        try:
+            _afresh(w, me, foe)
+            # What bleeds it already does so without this row too.
+            with _as_new(world, w, me, ref):
+                was = tick()
+                use(w, me, ref, targets=[me], spend=False)
+                lost = max(0, tick() - was)
+                _afresh(w, me, foe)
+        except Exception:
+            lost = 0
+        _afresh(w, me, foe)
+    store[key] = lost
+    return lost
+
+
 def struck_back(world: Any, eid: int, ref: str) -> tuple[float, bool]:
     """What an enemy beside the user of `ref` takes for one plain blow at it, and whether
     that lasts the fight. #2564."""
@@ -2062,12 +2127,14 @@ def struck_back(world: Any, eid: int, ref: str) -> tuple[float, bool]:
             for seed in range(BLOWS):
                 _afresh(w, me, foe)
                 w.rng, stood = Rng(seed), set(w.effects.live)
-                use(w, me, ref, spend=False)
-                stays = any(e.when in (When.ENCOUNTER, When.STANCE)
-                            for i, e in w.effects.live.items() if i not in stood)
-                left = health.hp
-                use(w, foe, "dummy:mba", targets=[me], spend=False)
-                took += left - health.hp
+                with _as_new(world, w, me, ref):
+                    use(w, me, ref, spend=False)
+                    stays = any(e.when in (When.ENCOUNTER, When.STANCE)
+                                for i, e in w.effects.live.items() if i not in stood)
+                    left = health.hp
+                    use(w, foe, "dummy:mba", targets=[me], spend=False)
+                    took += left - health.hp
+                    _afresh(w, me, foe)
         except Exception:
             took = 0
         w.rng = rng
