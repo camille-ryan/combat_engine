@@ -123182,7 +123182,7 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
     from combat_engine.engine.types import Team
 
     def play(ref: str, *, foes: int = 1, own: D = D.UNTYPED, turned: D | None = None,
-             immune: D | None = None, flips: bool = False,
+             named: str = "", rolled: bool = False, immune: D | None = None, flips: bool = False,
              priced: bool = False) -> tuple[list[tuple[str, int, tuple[D, ...]]], float]:
         """Each amount dealt, by whom and of what type, when 7 more is added to every hit."""
         w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
@@ -123197,10 +123197,10 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
         fight.start()
         w.turn = me
         c = Cast(world=w, me=me, ref="more", target=them[0])
-        c.watch(Hit, lambda ev: ev.attacker == me and c.flat(
+        c.watch(Hit, lambda ev: ev.attacker == me and (c.damage if rolled else c.flat)(
             7, dtype=own, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
         if turned:
-            c.deals(turned, on=me, until=When.ENCOUNTER)
+            c.deals(turned, on=me, until=When.ENCOUNTER, ref=named)
         if flips:
             def miss(ev: Hit) -> None:
                 must(ev.result, "a result").hit = False
@@ -123233,6 +123233,11 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
     out.that(kinds(got) == [(7, {D.COLD})], "extra damage that names a type keeps it", str(got))
     got, _ = play("mba", turned=D.FIRE)
     out.that(kinds(got) == [(7, {D.FIRE})], "a blade that deals fire makes it fire", str(got))
+    for rolled in (False, True):
+        got, _ = play("p1459", turned=D.NECROTIC, named="more", rolled=rolled)
+        out.that(kinds(got) == [(7, {D.NECROTIC})]
+                 and all(t == (D.FIRE,) for who, _, t in got if who != "more"),
+                 "**a card that gives this very damage a type outdoes the hit's**", str(got))
     got, _ = play("p1459", immune=D.FIRE)
     out.that(not any(n for n, _ in kinds(got)), "immune to fire is immune to it", str(got))
     got, _ = play("p11077", foes=3)

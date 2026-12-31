@@ -7866,6 +7866,8 @@ class Cast:
         if not dtypes:
             dtype, *rest = self._typed(dtype)
             dtypes = (dtype, *rest) if rest else ()
+            # A card that gives this very damage a type outdoes the hit's.
+            plain = plain and dtype is DamageType.UNTYPED
         # **Half the blow re-typed, read beside the override and OUTSIDE
         # the block above.** A `c.deals(half=True)` hold is a SPLIT, so it
         # must not reach `_typed` -- that would recolour the whole blow --
@@ -8069,6 +8071,8 @@ class Cast:
         if not dtypes:
             dtype, *rest = self._typed(dtype)
             dtypes = (dtype, *rest) if rest else ()
+            # A card that gives this very damage a type outdoes the hit's.
+            plain = plain and dtype is DamageType.UNTYPED
         landed = hit if isinstance(hit, AttackResult) else getattr(hit, "result", None)
         if hit is None and from_attack and self.result is not None \
                 and self.result.target == who:
