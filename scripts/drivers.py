@@ -38440,6 +38440,8 @@ def raises_the_fallen(out: Result) -> None:
     world3, me3, _ = _board()
     c3 = Cast(world=world3, me=me3, ref="drivers:fallen3")
     corpse = c3.summon("m499")
+    # Room for the 15: a minion's maximum is 1, and nothing regains more than it has. #2731.
+    must(world3.get(corpse, Health), "health").max_hp = 40
     c3.kill(on=corpse)
     healer = loader.spawn(world3, "m3499", (12, 12))
     REGISTRY["m3499a3"].body(Cast(world=world3, me=healer, ref="m3499a3"))
@@ -81406,8 +81408,10 @@ def a_heal_does_nothing_for_the_dead(out: Result) -> None:
     out.that(c.reanimate(on=mate, hp=7) and alive(world, mate) and hp.hp == 7
              and not c.is_(Condition.DEAD, on=mate), "**a card that raises them does**",
              str(hp.hp))
-    c.heal(1, on=mate)
-    out.that(alive(world, mate), "and then they can be healed again")
+    c.heal(5, on=mate)
+    out.that(alive(world, mate) and hp.hp == 12,
+             "**and then they can be healed again, and more than they rose with (#2731)**",
+             str(hp.hp))
 
     # Healed in answer to the blow, before the death is settled.
     world, enc, me, mate, c = pair()

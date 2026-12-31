@@ -2912,12 +2912,9 @@ def m3645a3(c: Cast) -> None:
             health = c.world.need(who, Health)
             if health.hp > 0:
                 return      # up again before its turn came
-            # On its own side and with its own maximum: "any healing used on a dominated
-            # target works normally", and then it is nobody's but its own. #2723.
-            full = health.max_hp
+            # On its own side: once healed it is nobody's but its own. #2723.
             if not c.reanimate(on=who, hp=1, team=side_of(c.world, who)):
                 return
-            health.max_hp = full
             hold = c.dominate(on=who, by=me, until=When.ENCOUNTER)
             if hold is None:
                 return

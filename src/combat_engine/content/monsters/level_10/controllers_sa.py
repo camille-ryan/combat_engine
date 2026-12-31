@@ -3649,7 +3649,7 @@ def m5787a8(c: Cast) -> None:
             pool.append(eid)
     chosen = c.choose(pool, f"{c.ref}: who returns to life") if pool else None
     if chosen is not None and c.reanimate(on=chosen, hp=1):
-        c.spend_surge(on=chosen)
+        c.surge(on=chosen)
 
 
 @power(
