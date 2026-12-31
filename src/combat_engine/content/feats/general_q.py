@@ -1751,7 +1751,7 @@ def f3227(c: Cast) -> None:
     def psychic(ev: DamageApplied) -> None:
         if ev.source != c.me or ev.detail != "cf:warlock-f4":
             return
-        c.damage("1d6", dtype=DamageType.PSYCHIC, on=ev.target, detail=c.ref)
+        c.damage("1d6", dtype=DamageType.PSYCHIC, on=ev.target, detail=c.ref, hit=ev)
 
     c.watch(DamageApplied, psychic, on=c.me, until=When.ENCOUNTER,
             label=f"{c.ref} psychic")
@@ -3207,7 +3207,7 @@ def f3417(c: Cast) -> None:
         if p is None or not p.is_attack or not c.can_see(ev.source):
             return
         if c.cursed(on=ev.target):
-            c.flat(3 + c.int_mod, on=ev.target)
+            c.flat(3 + c.int_mod, on=ev.target, hit=ev)
         else:
             c.curse(on=ev.target)
 

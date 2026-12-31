@@ -546,7 +546,8 @@ def p15899(c: Cast) -> None:
     foe = getattr(c.trigger, "target", c.target)
     if foe is None:
         return
-    c.damage("1d10", 0, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=foe)
+    c.damage("1d10", 0, dtypes=(DamageType.COLD, DamageType.NECROTIC), on=foe,
+             hit=c.trigger)
     c.slowed(until=When.EONT, on=foe)
 
 

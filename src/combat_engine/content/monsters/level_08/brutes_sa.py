@@ -3038,7 +3038,7 @@ _M6548_DEALS = "the m6548's attack deals damage"
 def m6548a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.flat(c.roll("2d8"), on=victim)
+        c.damage("2d8", on=victim, hit=c.trigger)
 
 
 # ==========================================================================

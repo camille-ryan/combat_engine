@@ -41,6 +41,8 @@ from .events import (
     AttackRolled,
     Boosted,
     CompanionDestroyed,
+    DamageApplied,
+    DamageRolled,
     Event,
     Hit,
     ItemDestroyed,
@@ -7613,7 +7615,7 @@ class Cast:
         dtypes: Sequence[DamageType] = (),
         on: int | None = None,
         detail: str = "",
-        hit: Hit | AttackResult | None = None,
+        hit: Hit | DamageRolled | DamageApplied | AttackResult | None = None,
     ) -> int:
         """Roll and apply damage. A critical hit maxes the dice, as printed.
 
@@ -7629,7 +7631,8 @@ class Cast:
         deal 2 extra fire damage" -- is `c.bonus("damage", ..., dtype=)`
         and not this.
 
-        `hit` is **extra damage added to that hit** by a row watching for it.
+        `hit` is **extra damage added to that hit** by a row watching for it, or for the
+        damage it deals.
         A power adding to its own hit passes `c.result`. #2702.
         Its dice are maxed with the critical, and the bonuses, the resistance
         and the vulnerability the blow itself meets are not met twice. #2515.
@@ -7760,6 +7763,8 @@ class Cast:
                 on=on,
             )
         plain = hit is not None and not dtypes and dtype is DamageType.UNTYPED
+        if plain and isinstance(hit, DamageApplied):
+            dtypes = hit.types()        # it may be a burn's, which is of no attack
         # A card naming two types has said what it deals, so the weapon's
         # own type gets no vote -- the rule `_typed` already applies to one
         # named type. A *standing* retype of two types answers here, and
@@ -7883,7 +7888,7 @@ class Cast:
             self.world, self.me, who, amount, dtype, f"{self.ref} (half)",
             dtypes=dtypes,
             roll=roll, reprice=_reprice if roll is not None else None,
-            by_attack=bool(self.result and self.result.hit),
+            by_attack=bool(self.result and self.result.hit), result=self.result,
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
             miss=True, branch=self.branch,
@@ -7912,7 +7917,7 @@ class Cast:
              unpreventable: bool = False,
              from_attack: bool | None = None,
              on: int | None = None,
-             hit: Hit | AttackResult | None = None) -> int:
+             hit: Hit | DamageRolled | DamageApplied | AttackResult | None = None) -> int:
         """Damage that is not rolled. `dtypes` is one blow of several types.
 
         "The attacker takes 10 lightning and thunder damage" is ten points
@@ -7965,6 +7970,8 @@ class Cast:
         # settled when the ongoing is *laid*, which is a design call and
         # stays on #795.
         plain = hit is not None and not dtypes and dtype is DamageType.UNTYPED
+        if plain and isinstance(hit, DamageApplied):
+            dtypes = hit.types()        # it may be a burn's, which is of no attack
         if not dtypes:
             dtype, *rest = self._typed(dtype)
             dtypes = (dtype, *rest) if rest else ()
@@ -8013,7 +8020,7 @@ class Cast:
             from_attack=from_attack or hit is not None,
             by_attack=hit is not None, rider=hit is not None, as_hit=plain,
             own=landed is not None and landed is self.result,
-            result=landed, crit=bool(hit and hit.critical),
+            result=landed, crit=bool(hit and landed and landed.critical),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
         )

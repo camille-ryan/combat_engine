@@ -820,7 +820,7 @@ def m2997a4(c: Cast) -> None:
     """
     who = getattr(c.trigger, "target", None)
     if who is not None:
-        c.damage("1d10", on=who)
+        c.damage("1d10", on=who, hit=c.trigger)
 
 
 # -- m3093 ------------------------------------------------------------------

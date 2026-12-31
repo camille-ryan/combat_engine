@@ -3458,7 +3458,7 @@ def f3682(c: Cast) -> None:
     `actor` and no source and so cannot say whose attack did it. The
     extra five cannot loop: the second packet is dealt to a creature
     already under half, so the crossing is not made twice."""
-    c.flat(5, on=c.trigger.target)
+    c.flat(5, on=c.trigger.target, hit=c.trigger)
 
 
 @power("f3683", level=1, cls="", usage=ENCOUNTER, action=NONE,

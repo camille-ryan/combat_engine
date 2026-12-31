@@ -2454,7 +2454,7 @@ def i834x1(c: Cast) -> None:
             return
         # Read in the handler rather than closed over at arming: the
         # enhancement is the held weapon's, and what is held can change.
-        c.flat(2 * c.enhancement, on=ev.target)
+        c.flat(2 * c.enhancement, on=ev.target, hit=ev)
 
     c.watch(DamageRolled, rolled_high, until=When.ENCOUNTER, label=c.ref)
 

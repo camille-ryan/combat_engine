@@ -645,7 +645,7 @@ def p4095(c: Cast) -> None:
         if spent[0] or ev.target != victim or ev.amount <= 0:
             return
         spent[0] = True
-        c.flat(dose, dtype=DamageType.POISON, on=victim)
+        c.flat(dose, dtype=DamageType.POISON, on=victim, hit=ev)
 
     c.watch(DamageApplied, seep, until=When.EONT)
 

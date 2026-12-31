@@ -885,7 +885,7 @@ def i1852p1(c: Cast) -> None:
     foe = getattr(c.trigger, "target", None)
     if foe is None:
         return
-    c.damage("2d6", on=foe)
+    c.damage("2d6", on=foe, hit=c.trigger)
     c.end_effect(on=foe, against="curse", why="the bargain is called in")
 
 
@@ -1465,7 +1465,7 @@ def i2330x1(c: Cast) -> None:
             return
         if "undead" not in c.kinds_of(on=ev.target):
             return
-        c.damage("1d6", on=ev.target)
+        c.damage("1d6", on=ev.target, hit=ev)
 
     c.watch(DamageApplied, again, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -3333,7 +3333,7 @@ def i2806x1(c: Cast) -> None:
         detail = getattr(ev, "detail", "")
         if plus <= 0 or (detail != "p805" and detail not in SANCTIONS):
             return
-        c.flat(plus, dtype=DamageType.RADIANT, on=ev.target)
+        c.flat(plus, dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(DamageApplied, bitten, until=When.ENCOUNTER, on=me, label=c.ref)
 

@@ -3383,4 +3383,4 @@ _M6284_DAMAGES = "its attack damages an enemy"
 def m6284a3(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
     if victim is not None:
-        c.flat(c.roll("1d10"), on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)

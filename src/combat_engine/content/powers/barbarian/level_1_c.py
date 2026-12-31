@@ -114,7 +114,7 @@ def p12276(c: Cast) -> None:
         if spent or ev.target != victim or ev.amount <= 0:
             return
         spent.append(True)
-        c.flat(c.roll("1d6"), on=victim)
+        c.damage("1d6", on=victim, hit=ev)
         if steps > 0:
             c.slide(steps, on=victim)
 

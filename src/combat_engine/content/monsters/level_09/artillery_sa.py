@@ -516,9 +516,9 @@ def m2075a3(c: Cast) -> None:
         return
     row = get(getattr(c.trigger, "power", "") or "")
     if row is not None and Keyword.WEAPON in row.keywords:
-        c.flat(c.roll(c.w()), on=victim)
+        c.damage(c.w(), on=victim, hit=c.trigger)
     else:
-        c.flat(c.roll("1d8"), on=victim)
+        c.damage("1d8", on=victim, hit=c.trigger)
 
 
 _M2075_BLOODIED = "it is first bloodied"

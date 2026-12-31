@@ -459,7 +459,7 @@ def p11038(c: Cast) -> None:
         if declared is None or declared.attack is None:
             return
         spent.append(1)
-        c.flat(c.roll("1d6"), dtype=DamageType.THUNDER, on=victim)
+        c.damage("1d6", dtype=DamageType.THUNDER, on=victim, hit=ev)
 
     c.watch(DamageApplied, echo, until=When.SONT, on=c.me, label=f"{c.ref} echo")
 

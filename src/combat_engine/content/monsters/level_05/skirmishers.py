@@ -874,12 +874,11 @@ def m2995a4(c: Cast) -> None:
     and its reaction window still runs before the number comes off anybody's
     hit points.
 
-    The extra die is dealt as its own packet rather than added to the event,
-    so it shows in the log the way every other rider here does.
+    The extra die is told apart in the log, the way every other rider here is.
     """
     victim = getattr(c.trigger, "target", None)
     if victim is not None and getattr(c.trigger, "amount", 0) > 0:
-        c.damage("1d10", on=victim)
+        c.damage("1d10", on=victim, hit=c.trigger)
 
 
 # --------------------------------------------------------------------------

@@ -2424,7 +2424,7 @@ def deal_damage(
         # Empty for a one-type blow, so a listener that retypes by setting
         # `dtype` alone -- which is every one of them in the tree -- keeps
         # meaning what it has always meant.
-        dtypes=types if len(types) > 1 else (),
+        dtypes=types if len(types) > 1 else (), result=result,
     )
     announce.credit = credited  # ty: ignore[missing-attribute]
     # The context these mods were read with, for the same reason the attack
@@ -2763,7 +2763,7 @@ def deal_damage(
         detail=detail,
         dtypes=types if len(types) > 1 else (),
         resisted=resisted,
-        halved=before_half,
+        halved=before_half, result=result,
     )
     landed_ev.credit = credited  # ty: ignore[missing-attribute]
     # **The same provenance on the applied event**, because that is the one

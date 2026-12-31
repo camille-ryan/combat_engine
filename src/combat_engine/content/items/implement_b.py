@@ -4702,7 +4702,7 @@ def i3431x1(c: Cast) -> None:
             return
         if "elemental" not in c.kinds_of(on=ev.target):
             return
-        c.flat(2 * c.enhancement, dtype=DamageType.RADIANT, on=ev.target)
+        c.flat(2 * c.enhancement, dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(DamageApplied, on_blood, until=When.ENCOUNTER)
 
@@ -4762,7 +4762,7 @@ def i3432p1(c: Cast) -> None:
         if paid or ev.target != foe:
             return
         paid.append(1)
-        c.flat(3 + c.enhancement, dtype=DamageType.COLD, on=foe)
+        c.flat(3 + c.enhancement, dtype=DamageType.COLD, on=foe, hit=ev)
 
     c.watch(DamageApplied, release, until=When.ENCOUNTER)
     c.watch(DamageApplied, bite, until=When.EONT)

@@ -122349,11 +122349,15 @@ def extra_damage_of_items_and_monsters_is_on_the_blow(out: Result) -> None:
         ("m1609a3", nothing, 2, 4), ("m6149a2", keen, 3, 1), ("m2640a0", stuck, 3, 1),
         ("m2654a0", stuck, 3, 1), ("m5533a0", open_to_it, 2, 1), ("m4794a0", open_to_it, 2, 1),
         ("m3548a5", open_to_it, 2, 1), ("m4817a0", open_to_it, 2, 1),
-        ("m6184a0", startled, 2, 1))
+        ("m6184a0", startled, 2, 1), ("m2995a4", nothing, 3, 1), ("m2997a4", nothing, 2, 1),
+        ("m6284a3", nothing, 2, 1), ("m6548a3", nothing, 2, 1), ("m2075a3", nothing, 2, 1),
+        ("f3682", nearly, 2, 1))
     #: These answer a hit, so somebody has to land one: a basic attack, or one with the item.
     answers = {"i2803p1": "p13939", "i2759p1": "p13939",
                "i3446p1": "", "i2402p1": "", "m4487a1": "", "m4488a3": "",
-               "m5533a0": "", "m4794a0": "", "m3548a5": "", "m4817a0": "", "m6184a0": ""}
+               "m5533a0": "", "m4794a0": "", "m3548a5": "", "m4817a0": "", "m6184a0": "",
+               "m2995a4": "", "m2997a4": "", "m6284a3": "", "m6548a3": "", "m2075a3": "",
+               "f3682": ""}
 
     def played(ref: str, due: Callable[[Cast, int], None], far: int, *, plus: int = 0,
                resist: int = 0) -> list[int]:
@@ -122601,6 +122605,53 @@ def every_part_of_a_hit_says_which_hit(out: Result) -> None:
              "the four with a sentence of their own get no bonus to damage", str(sorted(got)[:4]))
     bad = sorted(x for x in got if x[0] not in apart)
     out.that(not bad, "**whatever answers a hit with extra damage says which hit**", str(bad[:8]))
+
+    # -- and what answers the damage, or is set off by the hit. #2714 ------
+    #: Damage the card gives in a sentence of its own, or by an attack of its own.
+    own = {"f1321", "f2383", "f1122", "f3693b", "f2026", "i1821x1", "m6272a3", "m4226a1",
+           "m233a1", "p14453", "p10848b", "p7158", "p16152", "p16052"}
+    hurts = {"DamageApplied", "DamageRolled"}
+
+    def follows(tree: ast.Module) -> set[tuple[str, str]]:
+        got: set[tuple[str, str]] = set()
+        for row in (x for x in tree.body if isinstance(x, ast.FunctionDef)):
+            watched = {ast.unparse(x.args[1]) for x in ast.walk(row)
+                       if isinstance(x, ast.Call) and ast.unparse(x.func).endswith(".watch")
+                       and len(x.args) > 1 and ast.unparse(x.args[0]) in hurts}
+            asks = [(fn, fn.args.args[0].arg) for fn in ast.walk(row)
+                    if isinstance(fn, ast.FunctionDef) and fn.name in watched and fn.args.args]
+            if any(k.arg == "on" and {n.id for n in ast.walk(k.value)
+                                      if isinstance(n, ast.Name)} & {"Hit", *hurts}
+                   for d in row.decorator_list if isinstance(d, ast.Call) for k in d.keywords):
+                asks.append((row, "c.trigger"))
+            for fn, ev in asks:
+                # The one struck, by whatever name: `foe = ev.target`, `if ev.target != foe`.
+                struck = {f"{ev}.target"}
+                for x in ast.walk(row):
+                    if isinstance(x, ast.Assign) and ast.unparse(x.value).startswith(
+                            (f"{ev}.target", f"getattr({ev}, 'target'")):
+                        struck |= {ast.unparse(t) for t in x.targets}
+                for x in ast.walk(fn):
+                    if isinstance(x, ast.Compare) and ast.unparse(x.left) == f"{ev}.target":
+                        struck |= {ast.unparse(y) for op, y in zip(
+                            x.ops, x.comparators, strict=True) if isinstance(op, ast.NotEq)}
+                for x in ast.walk(fn):
+                    if (isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
+                            and x.func.attr in {"damage", "flat"}
+                            and not ast.unparse(x.func.value).endswith("world")):
+                        said = {k.arg: ast.unparse(k.value) for k in x.keywords}
+                        if said.get("on") in struck and not {"hit", "from_attack"} & set(said):
+                            got.add((row.name, ast.unparse(x)))
+        return got
+
+    sample = ast.parse("def h(c):\n def r(ev):\n  if ev.target != foe:\n   return\n"
+                       "  c.damage('1d6', on=foe)\n c.watch(DamageApplied, r)")
+    out.that({r for r, _ in follows(sample)} == {"h"}, "the reader finds one that follows damage")
+    got = set().union(*(follows(ast.parse(f.read_text())) for f in files))
+    out.that({r for r, _ in got} >= own, "the ones with a sentence of their own are still there",
+             str(sorted(own - {r for r, _ in got})))
+    bad = sorted(x for x in got if x[0] not in own)
+    out.that(not bad, "**and what follows the damage says which hit it was**", str(bad[:8]))
 
 
 def a_damage_type_goes_where_a_type_belongs(out: Result) -> None:
@@ -122911,7 +122962,6 @@ def paid_back_in_the_same_types(out: Result) -> None:
     nothing on a miss, and stopped the half damage of a sword. #2709.
     """
     from combat_engine.content import dummy
-    from combat_engine.engine import turns
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.dsl import use
@@ -122933,9 +122983,8 @@ def paid_back_in_the_same_types(out: Result) -> None:
             w.need(who, Health).hp = w.need(who, Health).max_hp = 500
         w.need(me, Powers).known.append(ref)
         w.need(it, Powers).known.append("m992a6")
-        turns.arm_traits(w, it)
-        Cast(world=w, me=me, ref="drivers").bonus(
-            "damage", 4, on=me, until=When.ENCOUNTER)
+        Cast(world=w, me=it, ref="drivers").bonus(
+            "damage", 4, on=it, until=When.ENCOUNTER)
         w.encounter = fight = Encounter(w)
         fight.start()
         w.turn = me
