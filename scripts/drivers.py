@@ -193679,7 +193679,9 @@ def a_trap_is_hit_for_what_it_would_do(out: Result) -> None:
         D.forget()
         row = dict(con.execute("SELECT * FROM trap WHERE ref = ?", (ref,)).fetchone())
         w = World(Grid(20, 14), Rng(3), Bus())
-        me = chargen.spawn(w, chargen.Character("fighter", 5, []), (8, 7))
+        # Named, so a new deal can't leave the average blow under what t:25 resists. #2722.
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 5, feats=["f131", "f1970", "f3122"]), (8, 7))
         loader.spawn(w, "m1007", (8, 6) if foe else (18, 12), team=Team.ENEMY)
         eid = arm(w, (9, 7), level=row["level"], ref=ref, pick=Random(1), printed=row)
         w.need(eid, Trap).found = True
