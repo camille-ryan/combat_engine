@@ -80571,7 +80571,7 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
                area: bool = False, by_hand: bool = False, foe_at: tuple[int, int] = foe,
                second: bool = False, points: int = 0,
                to: tuple[int, int] = (-1, -1), stopped: bool = False,
-               whisked: str = "",
+               whisked: str = "", provoked: bool = False,
                told: dict[tuple[int, int], bool] | None = None) -> Any:
         """The foe strikes the hero, who holds `mine`, and whose friend holds `theirs`."""
         world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
@@ -80624,7 +80624,8 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
             Cast(world=world, me=it, ref=strike, target=me, targets=[me]).strike()
         else:
             # An area aims itself: named targets would leave it without its squares.
-            use(world, it, strike, targets=None if area else [me], spend=False)
+            use(world, it, strike, targets=None if area else [me], spend=False,
+                opportunity=provoked)
         log = world.bus.log
         return SimpleNamespace(
             lost={who: 400 - world.need(who, Health).hp for who in (me, pal)}, me=me, pal=pal,
@@ -80699,6 +80700,17 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
                  and it.laid[it.me] == 0 and it.laid[it.pal] >= more,
                  f"**{ref}: a friend takes the blow, and all that comes with it**",
                  f"{it.used} {it.lost} {it.laid}")
+    # Three that moved only the damage. #2730.
+    for card, provoked in (("p10126", False), ("p7261", False), ("p2538", True)):
+        it = played("m1003a3", theirs=(card,), die=19, provoked=provoked)
+        out.that(card in it.used and it.lost[it.me] == 0 and it.lost[it.pal] > 0
+                 and it.laid[it.me] == 0 and it.laid[it.pal] >= 1 and not it.said,
+                 f"**{card}: its user takes all of the hit, and not only the damage**",
+                 f"{it.used} {it.lost} {it.laid} {it.said}")
+        it = played("m1003a3", theirs=(card,), die=1, provoked=provoked)
+        out.that(card not in it.used, f"{card} isn't asked for a miss", str(it.used))
+    it = played("m1003a3", theirs=("p2538",), die=19)
+    out.that("p2538" not in it.used, "p2538 answers an opportunity attack only", str(it.used))
     it = played("m2326a0", theirs=("p10777",), die=19)
     out.that(it.lost[it.pal] > 0 and it.lost[it.me] > 0,
              "**but a second swing is at its own target again**", str(it.lost))

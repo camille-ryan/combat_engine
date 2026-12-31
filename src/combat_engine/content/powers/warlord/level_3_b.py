@@ -36,7 +36,6 @@ from combat_engine.engine import (
     STR,
     Attack,
     AttackDeclared,
-    AttackRolled,
     Cast,
     Event,
     Hit,
@@ -57,7 +56,7 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.events import DamageRolled, MoveEnd
+from combat_engine.engine.events import MoveEnd
 from combat_engine.engine.query import (
     adjacent,
     enemies,
@@ -542,33 +541,16 @@ def _oa_hits_ally(world: World, me: int, ev: Event) -> bool:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     trigger=_OA_HITS_ALLY,
-    on=Trigger(AttackRolled, when=_oa_hits_ally, text=_OA_HITS_ALLY),
+    on=Trigger(Hit, when=_oa_hits_ally, text=_OA_HITS_ALLY),
 )
 def p2538(c: Cast) -> None:
-    """"The opportunity attack hits you instead" is the damage moving, not
-    the attack being re-rolled: `c.redirect` only works before the die, and
-    the printed trigger is the blow having already landed. So the blow is
-    taken off the ally as it is dealt, which is what `c.absorb` is for.
-    """
+    """All of the hit moves, not only its damage. #2730."""
     ev = c.trigger
     friend = getattr(ev, "target", None)
     foe = getattr(ev, "attacker", None) or c.target
     if friend is None or foe is None:
         return
-
-    def take_it(hurt: DamageRolled) -> None:
-        if hurt.target == friend and hurt.source == foe:
-            c.absorb(hurt)
-
-    c.watch(
-        DamageRolled,
-        take_it,
-        until=When.EOT,
-        window=Window.BEFORE,
-        on=c.me,
-        once=True,
-        label=f"{c.ref} in the way",
-    )
+    c.redirect(to=c.me)
     if c.strike(on=foe):
         c.damage(c.w(2), c.str_mod, on=foe)
         c.shift(2, who=friend)
