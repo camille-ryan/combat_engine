@@ -1201,7 +1201,8 @@ def m3022a1(c: Cast) -> None:
 def m3022a2(c: Cast) -> None:
     """Out of sight behind its own kind: tried at the top of each of its turns."""
     me = c.me
-    c.bonus(HIDE_ALLY_COVER, 1, on=me, until=When.ENCOUNTER)
+    # A switch, on or off, and the card's word for what it is about.
+    c.bonus(HIDE_ALLY_COVER, 1, kind="cover", on=me, until=When.ENCOUNTER)
 
     def slip() -> None:
         c.hide(check=True, from_=[
