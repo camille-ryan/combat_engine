@@ -351,6 +351,7 @@ sizes where a win rate is still noise.
 | `twins.py` | for every blocked row, has somebody written the same card? Ranks pairs — **not a gate**. `--declared-twice` **is** one and is in `check.py` |
 | `fight.py` | play a whole fight and print the log |
 | `show.py` | one row, printed text beside emitted events |
+| `pairs.py` | two cards that crash only together |
 | `build.py` | rebuild `data/game.db` |
 | `moved.py` | which refs a rebuild actually moved, by digesting two `game.db` copies per ref. **Not a gate -- a selector**, and it fails open to WIDE on any doubt. An empty diff means an `etl/` change moved no number a row reads, so **no audit is owed**; otherwise it prints the `audit.py` line. Measured: a one-field parser change goes from the wide sweep to **2.5s over one row**. Needs the previous database, so it is not in `check.py` |
 | `both.py` | every check once, shared between this Mac and the desktop: `desktop`, `here`, then `read`. Use it before a push instead of `check.py --all` twice. Not a gate: it runs them |

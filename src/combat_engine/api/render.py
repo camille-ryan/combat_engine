@@ -1149,15 +1149,17 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         # Said where it could have been done another way, or is not what one would think.
         if doing and (action.weapon or way == "throw" or two_ways(session.world, actor, p)):
             name += f", {doing}"
+        elif action.weapon:
+            name += f", with the {_weapon_word(session, actor, action.weapon)}"
+        # Otherwise two options on one target read the same and cost differently.
+        if action.augment:
+            name += f" (+{action.augment} power point{'s' if action.augment > 1 else ''})"
         who = ", ".join(_name(session, t) for t in action.targets)
         if found := picking.choice(session.world, actor, action):
             who = f"up to {found.most} of {len(found.pool)}"
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
             return f"{name} {spot} -> {who}" if who else f"{name} {spot}"
-        # Otherwise two options on one target read the same and cost differently.
-        if action.augment:
-            name += f" (+{action.augment} power point{'s' if action.augment > 1 else ''})"
         return f"{name} -> {who}" if who else name
     if action.kind == "move":
         return f"move to {to}"
