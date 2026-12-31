@@ -63,6 +63,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content import loader
 from combat_engine.content.monsters.level_01.artillery_sa import _prone_save
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
@@ -126,6 +127,7 @@ from combat_engine.engine import (
     would_hit_me,
 )
 from combat_engine.engine.components import Health, Ident, Movement, Position, Powers
+from combat_engine.engine.dsl import get
 from combat_engine.engine.events import (
     AdjacencyGained,
     AttackDeclared,
@@ -141,6 +143,7 @@ from combat_engine.engine.events import (
     SavingThrow,
     TurnEnd,
     TurnStart,
+    Window,
     ZoneEntered,
     ZoneExited,
 )
@@ -1374,11 +1377,11 @@ def m2012a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.reappear(after=)",),
+    out_of_combat=True,
 )
 def m2012a4(c: Cast) -> None:
-    """Nothing schedules a return to the board thirty days after an
-    encounter ends -- a timescale this engine has no clock for."""
+    """For the story and not for a fight: it is back in thirty days, unless its cauldron is
+    found and destroyed. In the fight it falls like anything else."""
 
 
 # ==========================================================================
@@ -1863,6 +1866,13 @@ def m3253a3(c: Cast) -> None:
         c.hit(half=True)
 
 
+def _save_ends_from_a_hit(world: World, me: int, ev: EffectApplied) -> bool:
+    """Did an attack just lay something on me that a save can end?"""
+    p = get(ev.label.split()[0]) if ev.label else None
+    return (ev.target == me and ev.save_ends and ev.source != me
+            and p is not None and p.attack is not None)
+
+
 @power(
     "m3253a4",
     level=10,
@@ -1872,13 +1882,25 @@ def m3253a3(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[Keyword.IMPLEMENT],
     trigger="it is hit by an attack with at least one effect a save can end",
-    on=Trigger(Hit, targets_me, "it is hit by an attack with at least one effect a save can end"),
-    todo=("c.transfer(from_attack=)",),
+    on=Trigger(EffectApplied, _save_ends_from_a_hit,
+               "it is hit by an attack with at least one effect a save can end",
+               window=Window.AFTER),
 )
 def m3253a4(c: Cast) -> None:
-    """Nothing reads "the effects this attack is about to lay" at the
-    moment the interrupt fires -- they do not exist yet. `c.transfer`
-    moves a live one, which is a later question than this card asks."""
+    """Used at the first such effect, once the hit is over: every effect of that hit that a
+    save can end goes to the ally, as it stands. One that watches for something else as
+    well can't be moved, and stays."""
+    first = c.trigger
+    mate = c.choose([a for a in c.allies() if a != c.me and c.distance(a) <= 5],
+                    f"{c.ref}: which ally takes them")
+    if mate is None:
+        return
+    laid = {ev.label for ev in c.world.bus.log[first.seq:]
+            if isinstance(ev, EffectApplied) and ev.save_ends
+            and ev.source == first.source and ev.target == c.me}
+    for eff in list(c.world.effects.of(c.me)):
+        if eff.when is When.SAVE_ENDS and eff.source == first.source and eff.label in laid:
+            c.transfer(eff, to=mate, re_aim=True)
 
 
 @power(
@@ -4305,7 +4327,7 @@ def m6070a2(c: Cast) -> None:
     "m6070a3",
     level=10,
     usage=Usage.RECHARGE,
-    recharge=6,
+    recharge=0,
     action=STANDARD,
     reach=Ranged(10),
     target=ONE_CREATURE,
@@ -4316,27 +4338,31 @@ def m6070a2(c: Cast) -> None:
         lambda world, me, ev: ev.attacker == me and ev.power == "m6070a3",
         "it misses with this power",
     ),
-    todo=("query.deals_half(ctx=)",),
 )
 def m6070a3(c: Cast) -> None:
-    """**Refused, where it used to be offered a clause stronger than its
-    card.** The whole printed Hit is a weakened that applies to every attack
-    *except* one against the chosen ally, and the row laid a plain
-    `c.weakened` -- so the one creature the card exempts was halved along
-    with everybody else, which is the opposite of what the power is for. No
-    damage line sits beside it, so with that clause taken out there is
-    nothing left for the row to do and `todo=` is the honest state.
+    """Weakened against everybody but one: halved damage with a gate, as the condition
+    takes none. Ends if the ally it chose drops."""
+    if not c.strike() or c.target is None:
+        return
+    victim = c.target
+    mate = c.choose([a for a in c.allies() if a != c.me and c.distance(a) <= 10
+                     and loader.rank_of(c.world.need(a, Ident).ref) not in ("elite", "solo")],
+                    f"{c.ref}: which ally")
+    if mate is None:
+        return
 
-    `query.deals_half` is the read and it takes `(world, eid)` and no
-    context, so it cannot ask who is being hit; the symbol is the one
-    `themes/batch_h.py`'s `p14140` already waits on for the same sentence,
-    rather than a second name for one gap. `c.weakened` and `c.condition`
-    take no `when=` either -- weakened is a condition, and
-    `resolve.deal_damage` asks for it off the attacker alone.
+    def spared(ctx: dict[str, Any]) -> bool:
+        return ctx.get("target") != mate and ctx.get("target") in enemies(c.world, victim)
 
-    The printed "Recharge if the power misses" moves to `recharge_when`,
-    where it is data the wire and the policy can read rather than a watcher
-    the body arms -- the body of a `todo=` row never runs."""
+    hold = c.deals_half(on=victim, until=When.ENCOUNTER, when=spared)
+    if hold is None:
+        return
+
+    def freed(ev: Dropped) -> None:
+        if ev.actor == mate and not hold.ended:
+            c.world.effects.end(hold, "the chosen ally fell")
+
+    hold.subs.append(c.world.bus.on(Dropped, freed, owner=c.me))
 
 
 @power(

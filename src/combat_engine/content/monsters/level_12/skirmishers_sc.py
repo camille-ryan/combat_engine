@@ -129,6 +129,8 @@ from combat_engine.engine import (
     CloseBlast,
     CloseBurst,
     Condition,
+    ConditionApplied,
+    ConditionEnded,
     Damage,
     DamageApplied,
     DamageRolled,
@@ -142,6 +144,7 @@ from combat_engine.engine import (
     Melee,
     Miss,
     Moved,
+    Movement,
     MoveStart,
     Powers,
     Ranged,
@@ -4613,12 +4616,31 @@ def m6610a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.slowed(mode=)",),
 )
 def m6610a1(c: Cast) -> None:
-    """The whole row narrows a condition to one way of moving. Being slowed
-    caps a creature's speed outright and there is no per-mode form of it, so
-    there is nothing here that half-lands."""
+    """The same line as `m6609a1`: walking is not slowed, flying is. `c.waive` lifts the
+    cap off its speed, and the fly mode is capped here while it lasts."""
+    me = c.me
+    saved: dict[str, int] = {}
+    c.waive(Condition.SLOWED, "speed_cap", on=me, until=When.ENCOUNTER)
+
+    def slowed_on(ev: ConditionApplied) -> None:
+        if ev.target != me or ev.condition is not Condition.SLOWED or "fly" in saved:
+            return
+        moves = c.world.get(me, Movement)
+        if moves is not None and "fly" in moves.modes:
+            saved["fly"] = moves.modes["fly"]
+            moves.modes["fly"] = min(moves.modes["fly"], 2)
+
+    def slowed_off(ev: ConditionEnded) -> None:
+        if ev.target != me or ev.condition is not Condition.SLOWED or "fly" not in saved:
+            return
+        moves = c.world.get(me, Movement)
+        if moves is not None:
+            moves.modes["fly"] = saved.pop("fly")
+
+    c.watch(ConditionApplied, slowed_on, until=When.ENCOUNTER, on=me, label=f"{c.ref} on")
+    c.watch(ConditionEnded, slowed_off, until=When.ENCOUNTER, on=me, label=f"{c.ref} off")
 
 
 @power(

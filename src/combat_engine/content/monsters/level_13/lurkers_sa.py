@@ -102,10 +102,12 @@ from combat_engine.engine import (
     Condition,
     Damage,
     DamageType,
+    Effect,
     Hit,
     Keyword,
     Melee,
     MeleeOrRanged,
+    Moved,
     Ranged,
     Relation,
     Summon,
@@ -115,6 +117,7 @@ from combat_engine.engine import (
     When,
     Window,
     both,
+    get,
     power,
 )
 from combat_engine.engine.components import Movement, Powers
@@ -658,16 +661,32 @@ def m1577a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("query.phased_through(world, eid)",),
 )
 def m1942a0(c: Cast) -> None:
-    """Nothing records that a creature has passed *through* anything.
+    """Asked at every step it takes: is it inside something solid now? It can go through,
+    and has to come out before it stops."""
+    me = c.me
+    held: list[Effect] = []
 
-    `movement.phasing` answers whether a creature may, and `Moved` carries
-    where it came from and where it went and not what was in between -- so
-    the trigger this whole trait hangs on cannot be asked, and there is no
-    half of it to play without it.
-    """
+    def own_shot(ctx: dict[str, Any]) -> bool:
+        p = get(str(ctx.get("power") or ""))
+        return p is not None and p.reach.kind in ("melee", "ranged")
+
+    def through(ev: Moved) -> None:
+        if ev.actor != me or getattr(ev, "kind_", "") in ("teleport", "push", "pull", "slide"):
+            return
+        if not squares(c.world, me) & c.world.grid.blocking or any(
+                not eff.ended for eff in held):
+            return
+        held[:] = [eff for eff in (
+            c.bonus("attack", 2, on=me, until=When.SONT, kind="untyped"),
+            *(c.bonus(d, 2, on=me, until=When.SONT, kind="untyped")
+              for d in (AC, FORT, REF, WILL)),
+            c.bonus("damage", 0, dice="1d6", on=me, until=When.SONT, kind="untyped",
+                    when=own_shot),
+        ) if eff is not None]
+
+    c.watch(Moved, through, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

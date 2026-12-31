@@ -677,7 +677,7 @@ CATEGORIES: dict[str, dict] = {
                 # concealment together, these waive concealment alone.
                 # The row whose marker conflated the two is why. #1301.
                 "no_conceal", "no_conceal_in",
-                "no_cover", "no_invisibility",
+                "no_cover", "held_is_cover", "no_invisibility",
                 "no_invisibility_in", "unhide",
                 # **Not a sight waiver at all** -- it is here because it is
                 # the same shape: a printed attack-roll penalty a card
@@ -900,7 +900,7 @@ CATEGORIES: dict[str, dict] = {
                 # character counts as that build", and `build` is the other
                 # half of the answer.
                 "set_build",
-                "considered_bloodied", "appears_unbloodied", "element",
+                "considered_bloodied", "sees_bloodied", "appears_unbloodied", "element",
                 "feat", "feats", "granted_by",
                 "granted_via", "healed_by", "index", "instinctive", "is_",
                 "alignment", "is_evil",
@@ -970,7 +970,7 @@ CATEGORIES: dict[str, dict] = {
                 # pay** -- one printed row spends a failed death save the
                 # way others spend a surge -- and not a state anything
                 # reads about. #1222.
-                "death_save_failure",
+                "death_save", "death_save_failure",
                 # `dies_at_failures` moves the THRESHOLD, where
                 # `death_save_failure` above spends one failure against it.
                 "dies_at_failures",
@@ -1839,7 +1839,7 @@ READERS: dict[str, list[str]] = {
         "ready_to_throw", "rideable_by", "willing_mount",
     ],
     "what has already happened": [
-        "attacked_since", "bloodied", "damaged_since", "dropped_since",
+        "attacked_since", "bloodied", "sees_bloodied", "damaged_since", "dropped_since",
         "hit_me_this_turn", "in_form", "in_the_shape_of", "granted_amount", "lingers",
         "mimicking",
         "my_hits_this_turn", "my_misses_this_turn", "shaped",

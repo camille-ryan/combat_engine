@@ -114,6 +114,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - The target grants combat advantage -- to you, an ally, or your side.
 - `c.had_advantage(self, ev: 'Any' = None) -> 'bool'`
   - Did *that* attack have combat advantage? Reads the event.
+- `c.held_is_cover(self, *, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - "That creature's allies consider the grabbed creature to be an enemy for
 - `c.hidden_in_the_open(self, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - *"It remains hidden even if it loses cover or concealment."*
 - `c.hide(self, *, from_: 'int | Iterable[int] | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, check: 'bool' = False, skill: 'str' = 'stealth', checked: 'bool' = False, need: 'Cover | None' = None, cover: 'bool' = True, bonus: 'int' = 0, always: 'int' = 0, moved_free: 'bool' = False) -> 'Effect | None'`

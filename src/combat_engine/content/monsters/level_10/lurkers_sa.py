@@ -100,6 +100,7 @@ from combat_engine.engine.triggers import (
     Trigger,
     about_me,
     both,
+    by_area_or_close,
     by_me,
     by_melee,
     by_ranged,
@@ -785,13 +786,17 @@ def m3295a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.damage_disadvantage(against=)",),
 )
 def m3295a5(c: Cast) -> None:
-    """Forcing *another* creature's attack roll into disadvantage has no
-    counterpart -- `c.gains_advantage` and `c.damage_disadvantage` are both
-    the caster's own, and nothing hands the two-rolls-take-lower rule to an
-    attacker aiming at a defence of the caster's choosing."""
+    """"Any creature that attacks its Will must make two attack rolls and use the lower
+    result." Friend or foe, so nobody is asked which side they are on."""
+    me = c.me
+
+    def twice(ev: AttackRolled) -> None:
+        if ev.target == me and ev.vs is WILL:
+            c.reroll_attack(keep="worst", ev=ev)
+
+    c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # ==========================================================================
@@ -1774,12 +1779,19 @@ def m6373a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.damage_disadvantage(against=)",),
 )
 def m6373a1(c: Cast) -> None:
-    """Forcing an *attacker's* area or close roll to two-and-take-lower is
-    the same unsayable shape as `m3295a5` -- nothing hands disadvantage to
-    somebody else's roll from the target's side."""
+    """"Any enemy that makes an area or close attack against" it rolls twice and takes
+    the lower."""
+    me = c.me
+
+    def twice(ev: AttackRolled) -> None:
+        if ev.target != me or ev.attacker not in enemies(c.world, me):
+            return
+        if by_area_or_close(c.world, me, ev):
+            c.reroll_attack(keep="worst", ev=ev)
+
+    c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(

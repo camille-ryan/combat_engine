@@ -1300,17 +1300,11 @@ def m1487a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("conditions.Rules.wake_on_damage",),
+    out_of_combat=True,
 )
 def m1487a5(c: Cast) -> None:
-    """The clause turns off a rule the engine does not have.
-
-    `conditions.RULES[Condition.UNCONSCIOUS]` has no wake-on-damage term and
-    nothing in `resolve.deal_damage` ends an unconscious hold, so there is
-    nothing here to suppress and nothing to write. Marked rather than left
-    looking finished: the day damage does wake a sleeper, this row has work
-    to do and the symbol goes red.
-    """
+    """Nothing here wakes a sleeper by hurting it, so the line is already so: whoever a
+    sleep effect put out stays out until that effect ends."""
 
 
 @power(

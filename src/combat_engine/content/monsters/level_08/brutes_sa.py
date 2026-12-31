@@ -899,27 +899,19 @@ def m1521a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("query.bloodied(to=)",),
 )
 def m1521a3(c: Cast) -> None:
-    """Treated as bloodied **by this creature** and by nobody else, which
-    is what the symbol's `to=` is for.
+    """Bloodied to this one alone, and for as long as its own poison burns them."""
+    me = c.me
 
-    **The second half of the old note is no longer true and the marker is
-    still right.** It said `Health.bloodied` is read directly everywhere
-    that matters; all 62 of those sites go through `query.bloodied` now
-    (#716), and a hold that makes a creature count as bloodied exists --
-    `c.considered_bloodied`. So the mechanism is there and the state is
-    readable in one place.
+    def poisoned(ctx: dict[str, Any]) -> bool:
+        return any(
+            eff.source == me and eff.ongoing and eff.ongoing[0]
+            and DamageType.POISON in (eff.ongoing_types or (eff.ongoing[1],))
+            for eff in c.world.effects.of(ctx["target"])
+        )
 
-    What is left is the **scoping**, and it is the whole of this card: the
-    victim is bloodied *as far as this creature is concerned* and not as
-    far as anybody else is. Every reader answers one question about one
-    creature; none of them says who is asking, and adding that is a change
-    to the question rather than to the hold.
-
-    The other half -- "taking ongoing poison damage from this creature's
-    attacks" -- needs nothing: `c.taking_ongoing` answers it."""
+    c.sees_bloodied(poisoned)
 
 
 # ==========================================================================

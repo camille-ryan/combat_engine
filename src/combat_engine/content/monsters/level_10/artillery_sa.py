@@ -70,6 +70,7 @@ from combat_engine.engine import (
     Cover,
     Damage,
     DamageType,
+    Effect,
     Keyword,
     Melee,
     MeleeOrRanged,
@@ -2170,13 +2171,29 @@ def m5786a6(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.immune(vs=)",),
 )
 def m5789a0(c: Cast) -> None:
-    """"Takes damage as normal but ignores all other effects" of a Will
-    attack has no general hook -- a rider is applied by the attacking
-    row's own body right after `c.hit()`, not through anything this
-    creature could intercept or cancel after the fact."""
+    """The damage lands and the rest is undone. Held from the hit until that hit is over,
+    so the next blow of the same attacker, at its AC say, is whole again."""
+    me = c.me
+    held: list[Effect | None] = []
+
+    def at_its_will(ev: Hit) -> bool:
+        return ev.target == me and ev.vs is WILL
+
+    def shrug(ev: Hit) -> None:
+        if at_its_will(ev):
+            held.extend((c.undo_riders(ev, on=me, until=When.ENCOUNTER),
+                         c.resist_forced(99, on=me, until=When.ENCOUNTER)))
+
+    def over(_ev: Hit) -> None:
+        while held:
+            eff = held.pop()
+            if eff is not None and not eff.ended:
+                c.world.effects.end(eff, "that attack is over")
+
+    c.watch(Hit, shrug, until=When.ENCOUNTER, on=me, label=c.ref)
+    c.watch(Hit, over, until=When.ENCOUNTER, on=me, waits=at_its_will, label=f"{c.ref} over")
 
 
 @power(

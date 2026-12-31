@@ -963,6 +963,17 @@ COUNTS_AS_BLOODIED = "counts-as-bloodied"
 HIDES_BLOODIED = "hides-bloodied"
 
 
+#: "Treated as bloodied by" this creature alone. See `Cast.sees_bloodied`. #2737.
+SEES_BLOODIED = "sees bloodied"
+
+
+def sees_bloodied(world: World, asker: int, eid: int) -> bool:
+    """Is `eid` bloodied as far as `asker` is concerned, whatever its hit points?"""
+    mods = world.get(asker, Mods)
+    return (mods is not None and bool(mods.items)
+            and mods.total(SEES_BLOODIED, {"target": eid}) > 0)
+
+
 def bloodied(world: World, eid: int, *, asked_by: int = -1) -> bool:
     """Is this creature bloodied -- by its hit points, or by a card saying so.
 
@@ -998,6 +1009,8 @@ def bloodied(world: World, eid: int, *, asked_by: int = -1) -> bool:
         return False
     health = world.get(eid, Health)
     if health is not None and health.bloodied:
+        return True
+    if asked_by >= 0 and sees_bloodied(world, asked_by, eid):
         return True
     return any(
         eff.label == COUNTS_AS_BLOODIED for eff in world.effects.of(eid)
@@ -5592,6 +5605,10 @@ def kind_waived(
     return False
 
 
+#: The allies of whoever this creature grabs count it as an enemy for cover. #2737.
+HELD_IS_COVER = "held is cover"
+
+
 def cover_between(
     world: World, attacker: int, target: int, *, ranged: bool = False,
     ctx: dict | None = None, target_at: Square | None = None,
@@ -5654,6 +5671,14 @@ def cover_between(
             and alive(world, other)
             and team(world, other) is side
             for sq in squares(world, other)
+        }
+        bodies |= {
+            sq
+            for by, held in world.relations.pairs(Relation.GRABBED_BY)
+            if held not in (attacker, target)
+            and (grip := world.get(by, Mods)) is not None
+            and grip.total(HELD_IS_COVER, {}) > 0
+            for sq in squares(world, held)
         }
 
     best = Cover.SUPERIOR

@@ -193,21 +193,11 @@ def m4027a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.counts_as(feat=)",),
 )
 def m4027a4(c: Cast) -> None:
-    """Counting as having a feat one does not have, which nothing says.
-
-    `c.feat(ref)` asks whether a character took one and there is no way to
-    answer yes on a creature that did not -- `c.counts_as(...)` is the family
-    the tree already uses for "is considered to be X for the purpose of Y",
-    and there is no `feat=` on it.
-
-    The brief is also malformed: it names the feat by **this row's own ref**,
-    so even with the verb there would be nothing to point it at. Reported
-    rather than guessed at. The mount half needs nothing new -- `c.ride`,
-    `c.mount` and `c.rider` already exist.
-    """
+    """It has the feat for as long as it fights, and the feat asks for itself whether it is
+    riding. The mount's own trait asks its rider for nothing."""
+    c.grant_row("f30", on=c.me, until=When.ENCOUNTER)
 
 
 # ==========================================================================

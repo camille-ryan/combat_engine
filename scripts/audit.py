@@ -1620,6 +1620,11 @@ KNOWN_SILENT = {
     "m494a1": "acts at 10 above its initiative, which the board never comes to",
     "m6117a1": "acts at 10 above its initiative, which the board never comes to",
     "m6558a2": "acts at 10 above its initiative, which the board never comes to",
+    # Each played by `drivers.one_line_short`. #2737.
+    "m6070a3": "halves what its victim deals, and no victim swings on this board",
+    "m5833a3": "halves what its victim deals, and no victim swings on this board",
+    "m3471a4": "says how m3471a2 is used while bloodied, and does nothing itself",
+    "m3253a4": "waits for an attack with a save-ends effect, which no pose lands on it",
     # The initiative order is not one of the five observables.
     "m4448a4": "adds initiative slots; the order is not an observable",
     # Deliberately empty, and its docstring predicts this exact line:

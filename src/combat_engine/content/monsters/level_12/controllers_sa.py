@@ -127,6 +127,7 @@ from combat_engine.engine import (
     EnterSquare,
     Healed,
     Hit,
+    Ident,
     Initiative,
     Keyword,
     Melee,
@@ -572,52 +573,24 @@ def m1155a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    todo=("c.resume_regeneration(before_tick=)",),
 )
 def m1155a4(c: Cast) -> None:
-    """*"A creature of its own kind within 2 squares (excluding itself)
-    regenerates normally at the beginning of its turn even if it took fire
-    or acid damage any time since its last turn."*
+    """The hold a burn lays on its regeneration is lifted as its turn begins, before the
+    healing asks for it: hence `Window.BEFORE`."""
+    me = c.me
+    mine = c.world.need(me, Ident).ref
 
-    **Two premises corrected and the row still refused, so here is all of
-    it measured.**
+    def heals_all_the_same(ev: TurnStart) -> None:
+        who = c.world.get(ev.actor, Ident)
+        if (ev.actor == me or ev.ghost or who is None or who.ref != mine
+                or not alive(c.world, me)):
+            return
+        if distance_between(c.world, me, ev.actor) <= 2:
+            c.resume_regeneration(on=ev.actor)
 
-    The old note said *"this stat block prints six rows and none of them is
-    a regeneration line, so the clause modifies something the creature has
-    not got"*, and referred the card up. That is false. The regeneration is
-    not a row, it is a **column** -- which is how this project models every
-    printed stat-block number. `monster.regeneration` is 10 here with
-    `regen_unless_damaged_by` holding acid and fire, and
-    `loader._lay_regeneration` lays it on every spawn through the same
-    `c.regeneration` the 62 content call sites use. Measured on the audit
-    board: with no fire damage the creature heals **10** at its turn start,
-    and four regeneration effects stand (two creatures, two holds each).
-    Looking for a row rather than a column is what hid it.
+    c.watch(TurnStart, heals_all_the_same, until=When.ENCOUNTER, on=me,
+            window=Window.BEFORE, label=c.ref)
 
-    `c.undouse()` was the wrong symbol too. `c.resume_regeneration(on=)`
-    exists and is documented as *"the other side of `c.regeneration`'s
-    `unless_damaged_by=`"*: the exception lays a hold the next tick
-    consumes, and the verb ends it early. Measured: fire damage lays the
-    hold, the verb clears it and answers True.
-
-    **What actually blocks the row is ORDER, and it is worth stating
-    precisely.** Both the regeneration tick and any row that would clear
-    the suppression are `TurnStart` watchers, and the tick is laid at
-    **spawn** -- before any trait arms at `Encounter.start` -- so it is
-    earlier in the subscriber list and runs first. It sees the hold,
-    returns without healing, and a clear laid by this row arrives after the
-    tick it was meant to enable. Written that way and driven, the row heals
-    nobody: hp 101 -> 101 with the row armed and with it absent alike.
-
-    So the gap is a way to resume **before the tick reads it** -- an
-    ordering guarantee, not a new verb. Three shapes were considered and
-    none is right to guess at: a `before_tick=` on the verb, clearing the
-    hold when the damage lands (order-independent, but it measures the
-    2-square distance at damage time rather than at the turn start the card
-    names), or giving `loader`'s tick a later subscription so traits can
-    get in front of it -- which touches every one of the 69 creatures that
-    print a regeneration.
-    """
 
 @power(
     "m1155a5",

@@ -888,15 +888,10 @@ def m3460a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.treat_as_enemy_for_cover()",),
 )
 def m3460a5(c: Cast) -> None:
-    """Refused in play: nothing recomputes cover with a grabbed creature's
-    own allies treated as hostile to it. `c.cover_in` lays resistance in a
-    zone by side, not a per-pair reclassification of who blocks whose line.
-    Confirmed absent: `grep -n "def treat_as_enemy" cast.py` and
-    `uv run scripts/vocab.py --brief | grep treat_as_enemy` are both
-    empty."""
+    """Whoever it holds stands in the way of its own friends' shots."""
+    c.held_is_cover()
 
 
 # ==========================================================================

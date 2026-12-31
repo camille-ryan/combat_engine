@@ -338,7 +338,7 @@ _SPENT_ON_ATTACK = frozenset({
 #: both indoors and only one is what `p11544` means.
 TERRAIN_WORDS = frozenset({
     "aquatic", "ice", "snow", "forest",
-    "calm", "rough", "stormy",
+    "calm", "rough", "stormy", "rocky", "mountain",
     "bright", "dim light", "darkness",
     "sunlight", "moonlight", "starlight",
     "outdoors", "underground", "urban",
@@ -1411,9 +1411,11 @@ class Cast:
         See `c.considered_bloodied`.
         """
         from .query import bloodied as _bloodied
+        from .query import sees_bloodied as _sees_bloodied
 
         who = self._who(on)
-        return who is not None and _bloodied(self.world, who)
+        return who is not None and (
+            _bloodied(self.world, who) or _sees_bloodied(self.world, self.me, who))
 
     def appears_unbloodied(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
@@ -1446,6 +1448,15 @@ class Cast:
         return self.world.effects.apply(
             who, self.me, until, label=HIDES_BLOODIED, by=self.ref,
         )
+
+    def sees_bloodied(
+        self, when: Callable[[dict[str, Any]], bool], *, until: When = When.ENCOUNTER,
+    ) -> Effect | None:
+        """"A creature that is ... is treated as bloodied by it": by the caster and nobody
+        else. `when` is handed the creature as `target`. #2737."""
+        from .query import SEES_BLOODIED
+
+        return self.bonus(SEES_BLOODIED, 1, on=self.me, until=until, when=when)
 
     def considered_bloodied(
         self, *, on: int | None = None, until: When = When.ENCOUNTER,
@@ -22590,6 +22601,23 @@ class Cast:
         """
         who = self._who(on) if on is not None else self.me
         return who is not None and self._regen_suppressed(who) is not None
+
+    def death_save(self, *, on: int | None = None) -> bool | None:
+        """"The target makes a death saving throw." Did it save? `None` if nobody is dying."""
+        from .query import is_
+        from .turns import death_save
+
+        who = self._who(on)
+        if who is None or not is_(self.world, who, Condition.DYING):
+            return None
+        return death_save(self.world, who)
+
+    def held_is_cover(self, *, until: When = When.ENCOUNTER) -> Effect | None:
+        """"That creature's allies consider the grabbed creature to be an enemy for
+        determining cover": whoever the caster grabs is in the way of its friends' shots."""
+        from .query import HELD_IS_COVER
+
+        return self.bonus(HELD_IS_COVER, 1, on=self.me, until=until)
 
     def resume_regeneration(self, *, on: int | None = None) -> bool:
         """"Its regeneration immediately reactivates." Switch it back on.

@@ -2919,15 +2919,10 @@ def m5834a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.act_after_charge()",),
 )
 def m5854a0(c: Cast) -> None:
-    """The restriction this waives is in `actions.perform`, which zeroes the
-    standard, move and minor slots the moment the charge resolves. Nothing a
-    row can do reaches it: the zeroing happens after the charge's own attack
-    has run, so a watch that hands the slot back is overwritten a line later.
-    An action point is the engine's one printed exception and it already
-    works."""
+    """*"Not limited to taking only free actions immediately after a charge."*"""
+    c.bonus("charge_on", 1, on=c.me, until=When.ENCOUNTER)
 
 
 @power(

@@ -216,6 +216,62 @@ class _AtCount:
     round: int = 0
 
 
+def death_save(world: World, eid: int) -> bool:
+    """One death saving throw, and what comes of it: at the end of a dying creature's turn,
+    or when a card makes it. Did it save? #2737."""
+    health = world.need(eid, Health)
+    roll = world.rng.d20()
+    # **`bonus=0` was written straight in**, so `c.bonus("save", ...)`
+    # was unreadable here while `Effects.roll_saves` has always read
+    # it -- a death save was the one throw in the game no modifier
+    # could reach, and it is the one most rows print a bonus to. Four
+    # rows across three feat files were laying one into the void.
+    #
+    # `against="death"` goes into the context as the label, so
+    # "a +2 bonus to death saving throws" is a gate rather than a
+    # blanket save bonus.
+    from .components import Mods
+
+    mods = world.get(eid, Mods)
+    ctx = (
+        # **`when_` is `"end"` here because the EVENT already says so**,
+        # and the two disagreeing about one throw is the bug this
+        # closes. `SavingThrow.when_` defaults to `"end"`, so a watcher
+        # has always seen a death save as an end-of-turn throw -- which
+        # is right, print makes it one -- while this context omitted the
+        # key, so a *modifier* gated on "a saving throw made at the end
+        # of your turn" read False on the same throw a trigger read
+        # True. `granted_via`/`granted_by`/`effect` are the honest
+        # nothings: a death save is nobody's grant and against no
+        # effect. #1391.
+        {"actor": eid, "label": "death", "conditions": frozenset(),
+         "ongoing": False, "dtype": None, "dtypes": (),
+         "keywords": frozenset(), "effect": None, "when_": "end",
+         "granted_via": "", "granted_by": -1}
+    )
+    bonus = mods.total("save", ctx) if mods is not None and mods.items else 0
+    saved = roll.total + bonus >= 10
+    rolled = world.bus.emit(
+        asked(SavingThrow(
+            actor=eid, against="death", natural=roll.total,
+            bonus=bonus, saved=saved,
+        ), ctx)
+    )
+    saved = rolled.saved
+    if saved:
+        if roll.total == 20:
+            world.heal(eid, eid, surge_value(world, eid))
+        return True
+    health.failures += 1
+    # `Health.dies_at_failures`, not a literal 3: one card moves the
+    # threshold to 2 for an encounter, and this is the read that kills.
+    if health.failures >= health.dies_at_failures:
+        from .resolve import _die
+
+        _die(world, eid)
+    return False
+
+
 def _acts(world: World, eid: int) -> bool:
     """Is this slot a turn, or a dead creature's ghost?
 
@@ -1091,56 +1147,7 @@ class Encounter:
         # every other reader should go on treating them as dying. #1074.
         if is_(self.world, ev.actor, Condition.STABLE):
             return
-        health = self.world.need(ev.actor, Health)
-        roll = self.world.rng.d20()
-        # **`bonus=0` was written straight in**, so `c.bonus("save", ...)`
-        # was unreadable here while `Effects.roll_saves` has always read
-        # it -- a death save was the one throw in the game no modifier
-        # could reach, and it is the one most rows print a bonus to. Four
-        # rows across three feat files were laying one into the void.
-        #
-        # `against="death"` goes into the context as the label, so
-        # "a +2 bonus to death saving throws" is a gate rather than a
-        # blanket save bonus.
-        from .components import Mods
-
-        mods = self.world.get(ev.actor, Mods)
-        ctx = (
-            # **`when_` is `"end"` here because the EVENT already says so**,
-            # and the two disagreeing about one throw is the bug this
-            # closes. `SavingThrow.when_` defaults to `"end"`, so a watcher
-            # has always seen a death save as an end-of-turn throw -- which
-            # is right, print makes it one -- while this context omitted the
-            # key, so a *modifier* gated on "a saving throw made at the end
-            # of your turn" read False on the same throw a trigger read
-            # True. `granted_via`/`granted_by`/`effect` are the honest
-            # nothings: a death save is nobody's grant and against no
-            # effect. #1391.
-            {"actor": ev.actor, "label": "death", "conditions": frozenset(),
-             "ongoing": False, "dtype": None, "dtypes": (),
-             "keywords": frozenset(), "effect": None, "when_": "end",
-             "granted_via": "", "granted_by": -1}
-        )
-        bonus = mods.total("save", ctx) if mods is not None and mods.items else 0
-        saved = roll.total + bonus >= 10
-        rolled = self.world.bus.emit(
-            asked(SavingThrow(
-                actor=ev.actor, against="death", natural=roll.total,
-                bonus=bonus, saved=saved,
-            ), ctx)
-        )
-        saved = rolled.saved
-        if saved:
-            if roll.total == 20:
-                self.world.heal(ev.actor, ev.actor, surge_value(self.world, ev.actor))
-            return
-        health.failures += 1
-        # `Health.dies_at_failures`, not a literal 3: one card moves the
-        # threshold to 2 for an encounter, and this is the read that kills.
-        if health.failures >= health.dies_at_failures:
-            from .resolve import _die
-
-            _die(self.world, ev.actor)
+        death_save(self.world, ev.actor)
 
     def _on_death(self, ev: Died) -> None:
         if ev.actor in self.order and self.world.turn == ev.actor:

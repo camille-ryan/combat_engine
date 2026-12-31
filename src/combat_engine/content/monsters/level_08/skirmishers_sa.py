@@ -102,8 +102,11 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
+    PersonalPair,
+    PowerUsed,
     Ranged,
     Relation,
+    RoundStart,
     Stats,
     Target,
     UpTo,
@@ -133,6 +136,7 @@ from combat_engine.engine.events import (
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     allies,
+    bloodied,
     defence,
     distance_between,
     enemies,
@@ -147,6 +151,7 @@ from combat_engine.engine.triggers import (
     by_me,
     by_melee,
     enemy_within,
+    save_ends_on_me,
     targets_me,
 )
 
@@ -1680,21 +1685,37 @@ def m3471a1(c: Cast) -> None:
 _M3471_MELEE = "m3471 is hit or missed by a melee attack"
 
 
+def _m3471_answers(world: World, me: int) -> int:
+    """How often it has used m3471a2 this round."""
+    n = 0
+    for ev in reversed(world.bus.log):
+        if isinstance(ev, RoundStart):
+            break
+        n += isinstance(ev, PowerUsed) and ev.actor == me and ev.power == "m3471a2"
+    return n
+
+
 @power(
     "m3471a2",
     level=8,
     usage=AT_WILL,
     action=REACTION,
-    reach=PERSONAL,
+    action_alt=FREE,
+    reach=PersonalPair(),
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
+    requires=lambda world, eid: not bloodied(world, eid),
+    requires_alt=lambda world, eid: bloodied(world, eid) and _m3471_answers(world, eid) < 2,
     trigger=_M3471_MELEE,
     on=(
         Trigger(Hit, both(targets_me, by_melee), _M3471_MELEE),
         Trigger(Miss, both(targets_me, by_melee), _M3471_MELEE),
+        Trigger(Hit, both(targets_me, by_melee), _M3471_MELEE, branch=1),
+        Trigger(Miss, both(targets_me, by_melee), _M3471_MELEE, branch=1),
     ),
 )
 def m3471a2(c: Cast) -> None:
+    """m3471a4: "While bloodied, the use of m3471a2 becomes a free action 2/round.\""""
     attacker = c.trigger.attacker
     c.shift(1)
     c.basic(on=attacker)
@@ -1714,12 +1735,10 @@ def m3471a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     requires_text="while bloodied",
-    todo=("c.immediate_actions()",),
 )
 def m3471a4(c: Cast) -> None:
-    """Letting `m3471a2` answer twice a round while bloodied needs a way
-    to grant a second immediate action for one named row; nothing does
-    that."""
+    """Written on m3471a2: while bloodied it is that row's second way of being used, free
+    and twice a round, in place of the reaction."""
 
 
 _M3471_HITS = "m3471 hits with a melee attack"
@@ -1750,10 +1769,10 @@ _M3471_EFFECT = "m3471 becomes subject to an effect"
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M3471_EFFECT,
-    on=Trigger(EffectApplied, targets_me, _M3471_EFFECT),
+    on=Trigger(EffectApplied, save_ends_on_me, _M3471_EFFECT),
 )
 def m3471a6(c: Cast) -> None:
-    c.save()
+    c.save(on=c.me, against=c.trigger.label)
 
 
 # --------------------------------------------------------------------------
