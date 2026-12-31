@@ -653,7 +653,7 @@ class Cast:
     #: field and overwriting it would make the two arrangements
     #: indistinguishable.
     #:
-    #: Set by that helper and nowhere else. Declared here rather than left
+    #: Set by that helper and by `augment_with`. Declared here rather than left
     #: to `getattr`, which is how it was reached, so a reader can find it.
     #: #1298.
     augment_spend: int | None = None
@@ -29144,6 +29144,20 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
                 left=pool.points + pool.temporary, by=self.ref,
             ))
         return gone
+
+    def augment_with(self, *costs: int) -> int:
+        """"Augment 1:" on an item, "you can spend 1 power point": ask, spend, and say
+        how many went. Once for a use, however many it is aimed at. #2699.
+
+        Written before what it changes. A class power asks `powers.augment.augment`.
+        """
+        if self.augment_spend is not None:
+            return self.augment_spend
+        afford = [n for n in sorted(costs, reverse=True) if n <= self.points()]
+        want = self.world.decide(self.me, "amount", [*afford, 0],
+                                 "power points to augment") if afford else 0
+        self.augment_spend = self.spend_points(want) if want else 0
+        return self.augment_spend
 
     def gain_points(self, n: int, *, who: int | None = None,
                     expiring: When | None = None,

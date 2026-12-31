@@ -881,13 +881,12 @@ def i1397x1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1397p1(c: Cast) -> None:
-    """The augment is read back off how many points were spent on this row."""
     foe = c.target
     if foe is None:
         return
     more = c.bonus("damage", 0, dice=c.w(), on=c.me, until=When.EOT, once=True,
                    when=lambda ctx: ctx.get("target") == foe,
-                   ) if c.points_spent(c.ref) >= 2 else None
+                   ) if c.augment_with(2) else None
     c.basic(on=foe)
     if more is not None:
         c.end_effect(more)
@@ -1069,7 +1068,7 @@ def i1618p1(c: Cast) -> None:
     for e in c.within(1, side="enemy"):
         if e != shoved:
             c.push(1, on=e)
-    if shoved is not None and c.points_spent(c.ref) >= 2:
+    if shoved is not None and c.augment_with(2):
         c.damage("1d10", dtype=DamageType.FORCE, on=shoved)
 
 
@@ -2251,7 +2250,7 @@ def i478p1(c: Cast) -> None:
 def i510p1(c: Cast) -> None:
     """"Your next attack that hits an aberrant creature" is a gated
     one-shot: the gate picks the creature and `once=True` spends it."""
-    dice = c.w(2 if c.points_spent(c.ref) >= 2 else 1)
+    dice = c.w(2 if c.augment_with(2) else 1)
     c.bonus(
         "damage",
         0,
@@ -4952,7 +4951,7 @@ def i2867p1(c: Cast) -> None:
 )
 def i2871p1(c: Cast) -> None:
     amount = c.enhancement
-    if c.points_spent(c.ref) >= 2:
+    if c.augment_with(2):
         amount += c.roll("1d10")
     for e in c.enemies():
         if c.marked(on=e):
@@ -7092,7 +7091,7 @@ def i2416p1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i2435p1(c: Cast) -> None:
-    c.damage("2d6" if c.points_spent(c.ref) >= 1 else "1d6")
+    c.damage("2d6" if c.augment_with(1) else "1d6")
 
 
 @power(

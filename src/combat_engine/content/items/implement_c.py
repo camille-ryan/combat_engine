@@ -1586,7 +1586,7 @@ def i2598p1(c: Cast) -> None:
     foe = _struck(c)
     if foe is None:
         return
-    if c.spend_points(1):
+    if c.augment_with(1):
         here = _square(c, foe)
         for other in c.within(3, of=foe, side="enemy"):
             if other != foe and here is not None:

@@ -1526,9 +1526,8 @@ def i2100x1(c: Cast) -> None:
 def i2108p1(c: Cast) -> None:
     """Declared as a ranged attack rather than routed through
     `c.basic(ranged=True)`: the item exists precisely because the weapon
-    has no thrown property, so looking for a ranged weapon finds nothing.
-    The augment is read back off how many points were spent on this row."""
-    extra = 1 if c.points_spent(c.ref) >= 2 else 0
+    has no thrown property, so looking for a ranged weapon finds nothing."""
+    extra = 1 if c.augment_with(2) else 0
     if c.strike():
         c.damage(c.w(1 + extra), c.str_mod)
 

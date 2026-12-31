@@ -121436,6 +121436,87 @@ def the_last_notes_that_stood_for_a_rule(out: Result) -> None:
              "i2188x1: a shield bonus is one more, with the blade in the off hand", f"{got}")
 
 
+def an_items_augment_is_asked_for(out: Result) -> None:
+    """"Augment 1:" on an item is a choice. Half took the point, half never offered. #2699."""
+    import inspect
+    import re
+
+    from combat_engine.db import game
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, PowerPoints
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import allies, enemies
+    from combat_engine.engine.types import Condition, Defense
+
+    # -- every card that prints one: its row asks for that many -----------------
+    #: One says again what the card gives anyway, and one waits for an area with holes.
+    #: i550p1 is mended on another branch (#2697), and takes the point until they meet.
+    apart = {"i1096p1", "i1997p1", "i550p1"}
+    wrong = []
+    for ref, spec in game().execute("select ref, spec from item_block"):
+        printed = {int(n) for n in re.findall(r"^\s*Augment (\d)", spec or "", re.M)}
+        if not printed or ref in apart or ref not in REGISTRY:
+            continue
+        said = re.findall(r"augment_with\(([\d, ]+)\)", inspect.getsource(REGISTRY[ref].body))
+        if [{int(n) for n in one.split(",")} for one in said] != [printed]:
+            wrong.append((ref, printed, said))
+    out.that(not wrong, "each item with an Augment line asks once, for the points it prints",
+             f"{wrong}")
+
+    # -- played: asked, and only what was paid for comes ------------------------
+    def play(ref: str, want: int, pool: int = 9) -> tuple[Any, ...]:
+        world, me, _ = _board(ref, 1)
+        held = world.get(me, PowerPoints) or world.add(me, PowerPoints(points=0, maximum=9))
+        held.points, held.temporary = pool, 0
+        foe, far = enemies(world, me)[:2]
+        mate = next(a for a in allies(world, me) if a != me)
+        place(world, me, (10, 10))
+        for who, at in ((foe, (11, 10)), (far, (12, 12)), (mate, (9, 9))):
+            place(world, who, at)
+        for who in (foe, far):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        asked: list[Any] = []
+
+        def choose(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+            if kind == "amount":
+                asked.append(tuple(options))
+                return want
+            return options[0] if options else None
+
+        world.decider = choose
+        ev = Hit(attacker=me, target=foe, power=ref, critical=False)
+        c = Cast(world, me, ref, targets=[foe], trigger=ev)
+        c.target = foe
+        was = c.total(Defense.FORT.value, on=me)
+        REGISTRY[ref].body(c)
+        got: Any = {
+            "i1494p1": lambda: c.is_(Condition.STUNNED, on=foe),
+            "i2639p1": lambda: bool(c.resistances(on=mate)),
+            "i2046p1": lambda: world.need(far, Health).hp < 500,
+            "i2645p1": lambda: c.total(Defense.FORT.value, on=me) > was,
+        }[ref]()
+        return asked, pool - held.points, got
+
+    for ref, cost in (("i1494p1", 4), ("i2639p1", 1), ("i2046p1", 1), ("i2645p1", 1)):
+        ask = [(cost, 0)]
+        got = [play(ref, cost), play(ref, 0), play(ref, cost, pool=0)]
+        out.that(got == [(ask, cost, True), (ask, 0, False), ([], 0, False)],
+                 f"{ref}: asked, paid for and had; declined, or no points, and not", f"{got}")
+
+    # -- "but cannot augment it again during this encounter" ---------------------
+    for ref in ("i689p1", "i1005p1"):
+        world, me, _ = _board(ref, 1)
+        held = world.get(me, PowerPoints) or world.add(me, PowerPoints(points=0, maximum=9))
+        held.points, held.temporary = 9, 0
+        left = []
+        for _ in range(2):
+            REGISTRY[ref].body(Cast(world, me, ref))
+            left.append(held.points)
+        out.that(left == [8, 8], f"{ref}: one augment in a fight, and no second", f"{left}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -249752,6 +249833,10 @@ DRIVERS = {
     "the_last_notes_that_stood_for_a_rule": (
         the_last_notes_that_stood_for_a_rule,
         "steam conceals, legs that will not walk may shift, a blade for the off hand (#2388)",
+    ),
+    "an_items_augment_is_asked_for": (
+        an_items_augment_is_asked_for,
+        "a power point for an item's better half is asked for, not taken (#2699)",
     ),
     "only_the_attack_that_was_boosted": (
         only_the_attack_that_was_boosted,

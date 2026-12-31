@@ -1292,7 +1292,7 @@ def i1953p1(c: Cast) -> None:
     if foe is None:
         return
     c.cure(Condition.INSUBSTANTIAL, on=foe)
-    held = When.SAVE_ENDS if c.spend_points(1) else When.SONT
+    held = When.SAVE_ENDS if c.augment_with(1) else When.SONT
     c.immune(Condition.INSUBSTANTIAL, on=foe, until=held)
 
 

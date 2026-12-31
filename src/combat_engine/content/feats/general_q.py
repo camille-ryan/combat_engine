@@ -2442,7 +2442,7 @@ def f3292(c: Cast) -> None:
     pick = c.choose(foes, f"{c.ref}: the enemy to gain combat advantage on")
     if pick is None:
         return
-    if c.spend_points(1) < 1:
+    if not c.augment_with(1):
         return
     # `once=True` and `When.EOT` are the printed window together: "your
     # next attack made before the end of your turn". The grant sits on the
@@ -2561,7 +2561,7 @@ def f3309(c: Cast) -> None:
     """
     c.bonus("save", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
             when=lambda ctx: c.points() > 0)
-    if c.points() < 1 or not c.spend_points(1):
+    if not c.augment_with(1):
         return
     c.boost_roll(2, kind="save")
     c.bonus("save", 3, on=c.me, until=When.EOYT, kind="feat")

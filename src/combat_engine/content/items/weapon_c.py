@@ -2738,9 +2738,8 @@ def i1494x1(c: Cast) -> None:
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1494p1(c: Cast) -> None:
-    """The augment is read back off how many points were spent on this
-    row, and it replaces the daze rather than adding to it."""
-    if c.points_spent(c.ref) >= 4:
+    """The augment replaces the daze rather than adding to it."""
+    if c.augment_with(4):
         c.stunned(until=When.EONT)
     else:
         c.dazed(until=When.EONT)

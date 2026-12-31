@@ -3506,7 +3506,7 @@ def i1967p1(c: Cast) -> None:
     ev = c.trigger
     if ev is not None:
         ev.vs = WILL
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         c.bonus(WILL, 4, on=c.me, until=When.EONT)
 
 
@@ -3545,7 +3545,7 @@ def i1970x1(c: Cast) -> None:
 )
 def i1970p1(c: Cast) -> None:
     c.shift(c.int_mod)
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         c.restore_use(c.ref)
 
 
@@ -4233,7 +4233,7 @@ def i2603p1(c: Cast) -> None:
 def i2621p1(c: Cast) -> None:
     """The augment widens the radius rather than adding a second effect, so
     one loop covers both readings."""
-    radius = 3 if c.points_spent(c.ref) >= 1 else 1
+    radius = 3 if c.augment_with(1) else 1
     for foe in c.within(radius, side="enemy"):
         c.grants_advantage(on=foe, until=When.SAVE_ENDS, to="me")
 
@@ -4477,7 +4477,7 @@ def i2645x1(c: Cast) -> None:
 )
 def i2645p1(c: Cast) -> None:
     n = c.enhancement
-    if c.points_spent(c.ref) >= 1:
+    if c.augment_with(1):
         for d in (AC, FORT, REF, WILL):
             c.bonus(d, n, on=c.me, until=When.SONT)
     else:

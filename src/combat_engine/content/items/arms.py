@@ -866,7 +866,7 @@ def i782p1(c: Cast) -> None:
     the augmented concealment is held to the end of the fight and torn
     down on the wearer's next `AttackDeclared`, which is the event that
     sentence names."""
-    if not c.spend_points(1):
+    if not c.augment_with(1):
         c.conceal(on=c.me, until=When.SONT)
         return
     hidden = c.conceal(on=c.me, until=When.ENCOUNTER)
@@ -2320,5 +2320,5 @@ def i713p1(c: Cast) -> None:
        on=Trigger(DamageApplied, _damage_on_me, "you are damaged"),
        keywords=[Keyword.AUGMENTABLE])
 def i730p1(c: Cast) -> None:
-    c.temp_hp(10 if c.spend_points(1) else 5, on=c.me)
+    c.temp_hp(10 if c.augment_with(1) else 5, on=c.me)
     c.shift(1)

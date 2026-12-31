@@ -818,7 +818,7 @@ def i2003p1(c: Cast) -> None:
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.AUGMENTABLE])
 def i2109p1(c: Cast) -> None:
-    c.resist(10 if c.spend_points(1) else 5, on=c.me, until=When.SONT)
+    c.resist(10 if c.augment_with(1) else 5, on=c.me, until=When.SONT)
 
 
 @power("i2378x1", level=3, cls=ITEM, action=ActionType.NONE,
