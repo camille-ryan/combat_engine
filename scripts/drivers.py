@@ -125573,6 +125573,100 @@ def a_barred_attack_is_not_offered(out: Result) -> None:
              str(struck))
 
 
+def a_fang_comes_out_again(out: Result) -> None:
+    """ "Until you remove this": ten consumables hurt their wearer at the start of each turn,
+    and could not be taken out. Out it all ends, and on the turn it was put in it bites
+    once more, but for the one card that doesn't say so. #2749.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+
+    fangs = ("i2356p1", "i1420p1", "i2561p1", "i2868p1", "i1658p1", "i2563p1", "i2564p1",
+             "i2698p1", "i2562p1", "i2565p1")
+
+    def board(ref: str) -> tuple[World, Encounter, int, int, int]:
+        w = World(bus=Bus(), grid=Grid(14, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 6, [], race="r7"), (5, 5))
+        pal = dummy.spawn(w, 1, (4, 5), team=Team.PC)
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        for who in (me, pal, foe):
+            w.need(who, Health).hp = w.need(who, Health).max_hp = 400
+        w.need(me, Powers).known.append(ref)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        while w.turn != me:
+            fight.advance()
+        use(w, me, ref, targets=[me])
+        return w, fight, me, pal, foe
+
+    def takes_out(w: World, fight: Encounter, me: int, ref: str) -> int:
+        """How often it is offered. It is taken the first time."""
+        mine = [a for a in legal(w, fight, me) if a.kind == "drop" and a.ref == ref]
+        if mine:
+            perform(w, fight, me, mine[0])
+        return len(mine)
+
+    def around(w: World, fight: Encounter, me: int) -> None:
+        fight.advance()
+        while w.turn != me:
+            fight.advance()
+
+    wrong = []
+    for ref in fangs:
+        w, fight, me, *_ = board(ref)
+        hp, half = w.need(me, Health), max(1, Cast(world=w, me=me, ref="q").surge_value() // 2)
+        around(w, fight, me)
+        around(w, fight, me)
+        paid, was = 400 - hp.hp, hp.hp
+        offered = takes_out(w, fight, me, ref)
+        left = [e.label for e in w.effects.of(me) if e.by == ref]
+        around(w, fight, me)
+        around(w, fight, me)
+        if (paid, offered, left, hp.hp) != (2 * half, 1, [], was):
+            wrong.append((ref, paid, half, offered, left, was - hp.hp))
+        w, fight, me, *_ = board(ref)
+        takes_out(w, fight, me, ref)
+        paid = 400 - w.need(me, Health).hp
+        if paid != (0 if ref == "i2562p1" else half):
+            wrong.append((ref, "at once", paid, half))
+    out.that(not wrong, "all ten bite each turn until they are taken out, and once if at once",
+             str(wrong[:3]))
+
+    def resisted(gone: bool) -> int:
+        w, fight, me, _pal, foe = board("i1658p1")
+        if gone:
+            takes_out(w, fight, me, "i1658p1")
+        was = w.need(me, Health).hp
+        w.damage(foe, me, 10, DamageType.FIRE)
+        return was - w.need(me, Health).hp
+
+    out.that((resisted(False), resisted(True)) == (7, 10),
+             "i1658p1: what it gave ends with it", f"{resisted(False)} {resisted(True)}")
+
+    def hurt(who: str) -> int:
+        w, _fight, me, pal, foe = board("i2564p1")
+        by = foe if who == "foe" else pal
+        c, hp = Cast(world=w, me=by, ref="mba", target=me), w.need(by, Health)
+        w.rng.loaded = 20
+        c.strike()
+        w.rng.loaded = None
+        return 400 - hp.hp
+
+    out.that((hurt("foe"), hurt("pal")) == (4, 0),
+             "i2564p1: an enemy who hits its wearer is hurt, and a friend is not",
+             f"{hurt('foe')} {hurt('pal')}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -254651,6 +254745,10 @@ DRIVERS = {
     "barred_not_offered": (
         a_barred_attack_is_not_offered,
         "somebody told they can't attack you is not offered the attack (#2746)",
+    ),
+    "fang_out": (
+        a_fang_comes_out_again,
+        "an item that hurts its wearer each turn can be taken out (#2749)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
