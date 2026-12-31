@@ -48,6 +48,19 @@ Kinds = tuple[DamageType, ...]
 
 
 @dataclass
+class Extra:
+    """Damage somebody adds to a hit, rolled already. It lands with the hit's own damage and
+    of its type; "an effect that deals no damage cannot deal extra damage"."""
+
+    target: int
+    land: Callable[[Kinds], None]
+    #: A part of the row's own hit line lands whatever became of the rest.
+    own: bool = False
+    #: To hand back what was spent on it, when it comes to nothing.
+    lost: list[Callable[[], None]] = field(default_factory=list)
+
+
+@dataclass
 class Blow:
     """One use of a power, and what is waiting for its attack to be settled."""
 
@@ -60,9 +73,11 @@ class Blow:
     #: The last roll was at somebody the power was not aimed at: a second attack.
     aside: bool = False
     waiting: list[tuple[Event, Callable[[], None]]] = field(default_factory=list)
-    #: Extra damage held until the hit's own damage says of what type it is, by whom it
-    #: is for. #2706.
-    extra: list[tuple[int, Callable[[Kinds], None]]] = field(default_factory=list)
+    #: Extra damage held until the hit's own damage is dealt. #2706, #2713.
+    extra: list[Extra] = field(default_factory=list)
+    #: Whom its own damage has been dealt to, and whom it only burns, with what.
+    hurt: set[int] = field(default_factory=set)
+    burnt: dict[int, Kinds] = field(default_factory=dict)
 
 
 def begin(world: World, actor: int, targets: Iterable[int], many: bool) -> Blow:
@@ -113,18 +128,39 @@ def dealt(world: World, target: int, kinds: Kinds) -> None:
     """A hit's own damage is of these types: what waited for that lands now. Two rolls may
     share one amount, so it is for the target and not for the roll."""
     one = struck(world)
-    if one is not None and one.extra:
-        due = [land for who, land in one.extra if who == target]
-        one.extra[:] = [e for e in one.extra if e[0] != target]
-        for land in due:
-            land(kinds)
+    if one is None:
+        return
+    one.hurt.add(target)
+    due = [e for e in one.extra if e.target == target]
+    one.extra[:] = [e for e in one.extra if e.target != target]
+    for e in due:
+        e.land(kinds)
+
+
+def burns(world: World, target: int, kinds: Kinds) -> None:
+    """The hit lays damage over time. For a row that deals nothing else, that is its damage."""
+    one = struck(world)
+    if one is not None:
+        one.burnt.setdefault(target, kinds)
+
+
+def or_else(world: World, target: int, back: Callable[[], None]) -> None:
+    """If the extra damage just added comes to nothing, do this."""
+    one = struck(world)
+    if one is not None and one.extra and one.extra[-1].target == target:
+        one.extra[-1].lost.append(back)
 
 
 def play(one: Blow, last: bool = True) -> None:
     """The attack is settled: everybody who waited answers, in the order it happened."""
     if last:
         while one.extra:        # the hit dealt no damage of its own
-            one.extra.pop(0)[1](())
+            e = one.extra.pop(0)
+            if e.own or (e.target in one.burnt and e.target not in one.hurt):
+                e.land(one.burnt.get(e.target, ()))
+            else:
+                for back in e.lost:
+                    back()
     one.open = False
     one.rolled.clear()
     while one.waiting:

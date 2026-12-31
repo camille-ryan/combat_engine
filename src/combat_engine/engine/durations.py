@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from . import settle
 from .components import Conditions, Health, Mod, Mods
 from .events import (
     ConditionApplied,
@@ -868,6 +869,8 @@ class Effects:
         eff.weapon = weapon
         eff.during, eff.stood_in = self._laid_where(owner, source)
         self.live[eff.id] = eff
+        if eff.ongoing:
+            settle.burns(self.world, owner, eff.ongoing_types or (eff.ongoing[1],))
         if beaten:
             self._outburnt.add(eff.id)
 

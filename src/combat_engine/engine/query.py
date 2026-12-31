@@ -2102,23 +2102,52 @@ def deals_damage(ref: str) -> bool:
         return True
     fn = next((getattr(row, a) for a in ("body", "fn", "func")
                if callable(getattr(row, a, None))), None)
-    if fn is None:
-        return False
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    except (OSError, TypeError, SyntaxError):
-        return False
     # **`ast`, not a regex over the source.** `inspect.getsource` includes
     # the docstring, and a row explaining *why* it does not call `c.damage`
     # would have matched a text search -- a false positive in the direction
     # that pays the rider on a power the card excludes. A `Call` node cannot
     # be in a docstring or a comment.
-    return any(
-        isinstance(n, ast.Call)
-        and isinstance(n.func, ast.Attribute)
-        and n.func.attr in {"damage", "flat", "ongoing"}
-        for n in ast.walk(tree)
-    )
+    #
+    # A helper the body hands its `Cast` to is read as well: 27 rows deal all their
+    # damage in one. #2713.
+    todo, seen = [fn], set()
+    while todo:
+        fn = todo.pop()
+        code = getattr(fn, "__code__", None)
+        if code is None or code in seen:
+            continue
+        seen.add(code)
+        try:
+            tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+        except (OSError, TypeError, SyntaxError):
+            continue
+        known = {**fn.__globals__, **{
+            name: cell.cell_contents for name, cell in zip(
+                code.co_freevars, fn.__closure__ or (), strict=True)}}
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            if isinstance(n.func, ast.Attribute):
+                if (n.func.attr in {"damage", "half_damage", "flat", "ongoing"}
+                        or any(k.arg == "ongoing" for k in n.keywords)):
+                    return True
+            elif isinstance(n.func, ast.Name) and any(
+                    isinstance(a, ast.Name) and a.id == "c" for a in n.args):
+                todo.append(known.get(n.func.id))
+    return False
+
+
+def takes_extra(hit: Any) -> bool:
+    """"An effect that deals no damage cannot deal extra damage": may this hit be added to?
+
+    Asked before a once-a-turn use is spent on somebody's `Hit`, or traded for something
+    else. It reads the card; what the hit then deals, `engine/settle.py` waits for. Damage
+    over time counts as damage. A trap or anything else that is no row does too. #2713.
+    """
+    from .dsl import get
+
+    ref = getattr(hit, "power", "")
+    return not ref or get(ref) is None or deals_damage(ref)
 
 
 #: Roles whose whole point is to stay out of melee, whatever else they can

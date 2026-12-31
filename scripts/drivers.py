@@ -122773,8 +122773,7 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
     beside = [set(t) for who, _n, t in got if who == "p11038"]
     out.that(beside == [{D.UNTYPED}, {D.LIGHTNING}], "and so do dice that name one", str(got))
     got, _ = play("p12949")
-    out.that(kinds(got) == [(7, {D.UNTYPED})], "waiting for damage that never comes loses none",
-             str(got))
+    out.that(not kinds(got), "extra damage goes with damage, and this hit deals none", str(got))
     got, _ = play("p13990")
     out.that(kinds(got) == [(7, {D.NECROTIC})], "a hit that deals a set number is no different",
              str(got))
@@ -122787,6 +122786,122 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
         free, held = play(ref, priced=True)[1], play(ref, immune=kind, priced=True)[1]
         out.that(free - held >= 2, f"{ref}: the AI's estimate knows the extra damage's type",
                  f"{free} {held}")
+
+
+def no_damage_no_extra_damage(out: Result) -> None:
+    """ "An effect that deals no damage cannot deal extra damage." A rogue who only pulled its
+    target dealt sneak attack all the same. And what is not dealt is not used up: the next
+    hit that turn has it. Damage over time is damage. #2713.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import settle, turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defenses, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageApplied, Hit, PayoutReturned
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import deals_damage, takes_extra
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+
+    more = "cf:rogue-scoundrel-f4"
+
+    def board() -> tuple[World, int, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        return (w, dummy.spawn(w, 1, (5, 5), team=Team.PC),
+                dummy.spawn(w, 1, (6, 5), team=Team.ENEMY))
+
+    def play(*refs: str) -> tuple[list[str], list[str]]:
+        """What is paid on each of these in one turn, and which of them hit."""
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("rogue", 1, [], race="r7"), (5, 5))
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        turns.arm_traits(w, me)
+        w.need(me, Powers).known.extend(refs)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        c = Cast(world=w, me=me, ref="typed", target=foe)
+        c.gains_advantage(lambda ctx: True, on=me, until=When.ENCOUNTER)
+        c.watch(Hit, lambda ev: ev.attacker == me and c.flat(
+            3, dtype=DamageType.COLD, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+        dice = Cast(world=w, me=me, ref="dice", target=foe)
+        dice.watch(Hit, lambda ev: ev.attacker == me and dice.damage(
+            "1d6", on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+        paid: list[str] = []
+        hits: list[str] = []
+        w.bus.on(DamageApplied, lambda ev: paid.append(ev.detail))
+        w.bus.on(Hit, lambda ev: hits.append(ev.power))
+        w.bus.on(PayoutReturned, lambda ev: paid.append("handed back"))
+        for ref in refs:
+            w.rng.loaded = 19
+            use(w, me, ref, targets=[foe], spend=False)
+            w.rng.loaded = None
+        return paid, hits
+
+    for ref in ("p10094", "p10121"):
+        paid, hits = play(ref)
+        out.that(ref in hits and not paid, f"{ref}: no damage, so no extra damage",
+                 f"{hits} {paid}")
+        paid, hits = play(ref, "mba")
+        out.that(hits.count("mba") == 1 and [paid.count(x) for x in (more, "typed", "dice")]
+                 == [1, 1, 1],
+                 f"{ref}: and a swing after it still has its own", f"{hits} {paid}")
+    # Its damage is one build's, and this is no such hero.
+    paid, hits = play("p16352", "mba")
+    out.that("p16352" in hits and paid.count("typed") == paid.count(more) == 1,
+             "p16352: damage it could have dealt and did not gives nothing either, and "
+             "sneak attack is handed back", f"{hits} {paid}")
+    paid, hits = play("m2336a0")
+    out.that(hits.count("m2336a0") == 2 and paid.count("typed") == paid.count("dice") == 1,
+             "m2336a0: a second roll that only poisons adds nothing more", f"{hits} {paid}")
+    w, me, foe = board()
+    alone, hurt = settle.begin(w, me, [foe], False), w.need(foe, Health)
+    own = Cast(world=w, me=me, ref="mba", target=foe)
+    w.rng.loaded = 19
+    own.strike()
+    w.rng.loaded = None
+    own.flat(5, hit=own.result)
+    settle.play(alone)
+    settle.end(w, alone)
+    out.that(hurt.max_hp - hurt.hp == 5, "a row's own part of the hit lands by itself",
+             str(hurt))
+    paid, hits = play("mba", "mba")
+    out.that(paid.count(more) == 1 and paid.count("typed") == 2,
+             "two swings: sneak attack once a turn", f"{hits} {paid}")
+    paid, hits = play("p7467")
+    out.that("p7467" in hits and paid.count(more) == 1, "damage over time can be added to",
+             f"{hits} {paid}")
+    def price(ref: str, more: int) -> float:
+        w, me, foe = board()
+        c = Cast(world=w, me=me, ref="typed", target=foe)
+        c.watch(Hit, lambda ev: c.flat(more, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+        defences = w.need(foe, Defenses)
+        defences.values = dict.fromkeys(defences.values, 1)
+        return float(expected(w, me, ref, foe))
+
+    adds = price("m2336a0", 10) - price("m2336a0", 0)
+    out.that(9 <= adds <= 10, "m2336a0: and the AI's estimate counts it once", str(adds))
+    adds = price("m6493a2", 10) - price("m6493a2", 0)
+    out.that(9 <= adds <= 10, "m6493a2: its estimate has it with damage over time", str(adds))
+
+    for ref, says, why in (
+        ("p11635", True, "its damage is in a helper"),
+        ("m5579a1", True, "it is damage over time"),
+        ("p16602", True, "it is damage over time, tied to a condition"),
+        ("p10094", False, "it dazes"),
+    ):
+        hit = Hit(attacker=1, target=2, power=ref, critical=False)
+        out.that(deals_damage(ref) == takes_extra(hit) == says,
+                 f"{ref} deals {'' if says else 'no '}damage: {why}")
+    out.that(takes_extra(Hit(attacker=1, target=2, power="t:1", critical=False)),
+             "a trap's hit, which is no card's, can be added to")
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -251546,6 +251661,10 @@ DRIVERS = {
     "extra_type": (
         extra_damage_has_the_type_of_its_hit,
         "extra damage has the type of the hit it is added to (#2706)",
+    ),
+    "no_damage_no_extra": (
+        no_damage_no_extra_damage,
+        "a hit that deals no damage has no extra damage, and uses none up (#2713)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

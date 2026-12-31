@@ -7786,6 +7786,7 @@ class Cast:
             roll=roll, reprice=_reprice if roll is not None else None,
             by_attack=bool(landed and landed.hit),
             result=landed, rider=hit is not None, as_hit=plain,
+            own=landed is not None and landed is self.result,
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
             crit=crit, from_attack=not own,
@@ -8011,6 +8012,7 @@ class Cast:
             # really is this attack's output.
             from_attack=from_attack or hit is not None,
             by_attack=hit is not None, rider=hit is not None, as_hit=plain,
+            own=landed is not None and landed is self.result,
             result=landed, crit=bool(hit and hit.critical),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,

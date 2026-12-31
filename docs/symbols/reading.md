@@ -272,6 +272,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - What this creature's shield adds to AC and Reflex. 0 for none.
 - `query.struck_with(world: 'World', eid: 'int', by: 'Any', *words: 'str', hands: 'int' = 0, prop: 'str' = '', implement: 'bool' = False) -> 'bool'`
   - Was this attack made with a weapon of one of those groups?
+- `query.takes_extra(hit: 'Any') -> 'bool'`
+  - "An effect that deals no damage cannot deal extra damage": may this hit be added to?
 - `query.takes_half(world: 'World', eid: 'int', dtypes: 'frozenset[DamageType]' = frozenset(), ctx: 'dict[str, Any] | None' = None) -> 'bool'`
   - Insubstantial: everything that reaches this creature is halved.
 - `query.types_in(ctx: 'dict[str, Any]') -> 'tuple[DamageType | str, ...]'`

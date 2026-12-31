@@ -673,6 +673,8 @@ class Ledger(Cast):
         if who is None:
             return None
         self._dealt(who, ("ongoing", 0, int(amount), 0, False, 0))
+        settle.burns(self.world, who, tuple(kw.get("dtypes") or ()) or _a[:1] or (
+            kw.get("dtype", DamageType.UNTYPED),))
         if who == self.target:
             self.laid_burns.update(kw.get("dtypes") or _a[:1] or (
                 kw.get("dtype", DamageType.UNTYPED),))
