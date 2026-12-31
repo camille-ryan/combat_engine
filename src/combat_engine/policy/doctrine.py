@@ -3465,8 +3465,6 @@ def doctrine_features(
         stance = (cost - T.kept_off(world, actor, action.ref) if action.kind == "drop"
                   else stance - cost)
         f["is_drop"] = 0.0
-        if stance <= 0:
-            f["is_power"] = 0.0         # The flat would still sell it.
     if stance:
         f["stance_gain"] = stance
     if action.kind == "power" and is_shape(world, actor, action.ref):

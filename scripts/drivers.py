@@ -125721,36 +125721,45 @@ def a_fang_is_weighed(out: Result) -> None:
             perform(w, fight, me, a)
         return did
 
-    wrong, put, left = [], [], []
+    def scores(w: World, fight: Encounter, me: int, ref: str) -> dict[str, float]:
+        ai = DoctrinePolicy()
+        return {a.kind: ai.score(w, fight, me, a) for a in legal(w, fight, me)
+                if a.kind == "end" or a.ref == ref}
+
+    wrong, put, left, flat = [], [], [], []
     for ref in fangs:
         w, fight, me = board(ref, 1, False)
         foreseen = threat.bleeds(w, me, ref)
-        did = plays(w, fight, me)
-        if ("power", ref) in did:
-            put.append(ref)
+        said = scores(w, fight, me, ref)
+        if said["power"] >= min(0.0, said["end"]) or ("power", ref) in plays(w, fight, me):
+            put.append((ref, said))
         w, fight, me = board(ref, 1, True)
         paid = w.need(me, Health).max_hp - w.need(me, Health).hp
         if foreseen <= 0 or foreseen != paid:
             wrong.append((ref, foreseen, paid))
+        out_of_it = next(a for a in legal(w, fight, me) if a.kind == "drop" and a.ref == ref)
+        if DoctrinePolicy().weighed(w, fight, me, out_of_it).get("is_drop"):
+            flat.append(ref)
         if ("drop", ref) not in plays(w, fight, me):
             left.append(ref)
     out.that(not wrong, "it foresees what each of the ten takes at the start of a turn",
              str(wrong[:3]))
-    out.that(not put, "against one foe it puts none of them in", str(put))
+    out.that(not put, "against one foe each is worth less than nothing, and none goes in",
+             str(put[:3]))
     out.that(not left, "and takes out one that is in", str(left))
+    out.that(not flat, "with no flat against it, since its worth is counted", str(flat))
 
     w, fight, me = board("i1658p1", 8, True)
-    ai = DoctrinePolicy()
-    said = {a.kind: ai.score(w, fight, me, a) for a in legal(w, fight, me)
-            if a.kind == "end" or a.ref == "i1658p1"}
+    said = scores(w, fight, me, "i1658p1")
     out.that(said["drop"] < min(0.0, said["end"]),
              "with eight foes round it, i1658p1 saves more than it costs, and stays in", str(said))
     w, fight, me = board("i1658p1", 8, False)
-    ai = DoctrinePolicy()
-    said = {a.kind: ai.score(w, fight, me, a) for a in legal(w, fight, me)
-            if a.kind == "end" or a.ref == "i1658p1"}
+    said = scores(w, fight, me, "i1658p1")
     out.that(said["power"] > max(0.0, said["end"]), "and putting it in there beats doing nothing",
              str(said))
+    w, fight, me = board("i1658p1", 6, False)
+    said = scores(w, fight, me, "i1658p1")
+    out.that(said["power"] < min(0.0, said["end"]), "with six it falls just short", str(said))
     out.that(threat.bleeds(w, me, "p11353") == 0, "a power that costs no blood has no such price")
 
 
