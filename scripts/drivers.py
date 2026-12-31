@@ -158568,10 +158568,10 @@ def a_jump_is_offered_and_told(out: Result) -> None:
 
 def a_trap_that_can_be_broken_is_shown(out: Result) -> None:
     """Its hit points on the card, a blow at it in the log, and its end. #2076."""
-    from combat_engine.api import render
+    from combat_engine.api import dangers, render
     from combat_engine.api.session import Session
     from combat_engine.content import terrain
-    from combat_engine.engine import Side, Team
+    from combat_engine.engine import Side, Team, traps
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.components import Defences, Health, Position, Trap
     from combat_engine.engine.movement import place
@@ -158625,6 +158625,86 @@ def a_trap_that_can_be_broken_is_shown(out: Result) -> None:
     one = shown(fight)
     out.that(one.hp is None and not any("attacked" in d for d in one.does),
              "CONTROL: one nobody can break shows no hit points", str((one.hp, one.does)))
+
+    # -- what an attack on it brings, and what it does as it breaks. #2579
+    wants = {
+        "t:25": ["When broken, it attacks: each creature within 8 squares, vs. Fortitude",
+                 "Hit: 4d10+5 radiant damage, stunned (save ends)"],
+        "t:37": ["When broken, it attacks: each creature within 3 squares, vs. Reflex",
+                 "When broken: leaves difficult terrain within 3 squares"],
+        "t:429": ["When attacked, it attacks back, once each round: whoever attacked it, "
+                  "vs. Will", "Hit: 1d8+4 psychic damage"],
+        "t:415": ["When attacked: +2 to hit whoever did it, on its next attack on them"],
+        "t:469": ["When hit: 5 psychic damage to everybody within 5 squares"]}
+    odd = []
+    for ref, want in wants.items():
+        does = shown(board(ref)[0]).does
+        if does[-len(want):] != want or not does[-len(want) - 1].startswith("Can be attacked: "):
+            odd.append((ref, does))
+    out.that(not odd, "one that answers an attack says how, and one that ends with a bang too",
+             str(odd[:2]))
+    mute = []
+    for ref in sorted({*terrain.WHEN_BROKEN, *terrain.WHEN_STRUCK}):
+        if terrain.named_trap(ref) is None:
+            continue
+        fight, me, eid = board(ref)
+        trap, does = fight.world.need(eid, Trap), shown(fight).does
+        due = len(trap.when_struck) + len([w for w in trap.when_broken if w[0] != "falls"])
+        if (not trap.hit_awake and fight.world.get(eid, Health) is not None
+                and not trap.each_square and sum(d.startswith("When ") for d in does) != due):
+            mute.append((ref, due, does))
+    out.that(not mute, "and no such trap is left out", str(mute[:2]))
+    wakes = Trap(ref="zz", when_struck=(("wake",), ("sneezes",)))
+    out.that((dangers.struck(wakes, False), dangers.struck(wakes, True))
+             == (["When attacked: it is set off"], []),
+             "one an attack sets off says so until it is, and a new word breaks nothing")
+
+    fight, me, eid = board("t:356")
+    one = shown(fight)
+    out.that(one.does[:2] == ["Set off by an attack that damages it",
+                              "Then attacks once, on its own turn, and is gone"],
+             "one that falls when it is hit says so", str(one.does))
+    swing(fight, me, eid, 19)
+    one = shown(fight)
+    out.that(one.hp == 0 and not one.over and bool(one.covers)
+             and one.does[0] == "Attacks once, on its own turn, and is gone"
+             and not any("attacked" in d for d in one.does),
+             "**and until it has fallen it is not called broken**", str((one.hp, one.does)))
+
+    fight, me, eid = board("t:169")
+    early = shown(fight).does
+    traps.wake(fight.world, eid)
+    late = shown(fight).does
+    out.that(early[-1] == "Can be attacked once it is set off"
+             and any(d.startswith("Can be attacked: AC ") for d in late)
+             and not any(d.endswith("once it is set off") for d in late),
+             "one with nothing to hit until it is set off says that", str((early, late)))
+    out.that("Then immune to the kind of damage that set it off" in early
+             and any("damage of the kind that set it off" in d for d in early),
+             "and that it takes its kind of damage from what set it off", str(early))
+
+    fight, me, eid = board("t:1107")
+    ready = shown(fight).does
+    traps.fire(fight.world, eid, me, attack_bonus=60)
+    fight.world.need(eid, Trap).sprung = True
+    holding = shown(fight).does
+    for _, eff in traps._holds(fight.world, eid):
+        fight.world.effects.end(eff, "here")
+    empty = shown(fight).does
+    out.that(ready[-1].startswith("When broken: whoever it holds comes free: half their ")
+             and holding[-2:] == ready[-2:] and holding[0] == "Already set off",
+             "one that has gone off and holds somebody still says how to get them out",
+             str((ready, holding)))
+    out.that(empty == ["Already set off"],
+             "**but not that it can be attacked once nobody is in it**: it can't be", str(empty))
+    for ref, want in (("t:301", "Miss: pushed to the nearest square it doesn't reach"),
+                      ("t:301", "Escaping takes a standard action"),
+                      ("t:932", "knocked prone, dazed (until")):
+        does = shown(board(ref)[0]).does
+        out.that(any(want in d for d in does), f"{ref} says: {want}", str(does))
+    does = " ".join(shown(board("t:301")[0]).does)
+    out.that("pinned (can't stand up)" in does and "out squares" not in does,
+             "a word that says nothing by itself is explained", does)
 
 
 def what_a_trap_holds_is_told(out: Result) -> None:
