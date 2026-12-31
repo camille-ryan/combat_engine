@@ -119,7 +119,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.components import Position
-from combat_engine.engine.events import DamageRolled
+from combat_engine.engine.events import AttackRolled, DamageRolled
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
     alive,
@@ -130,7 +130,7 @@ from combat_engine.engine.query import (
     team,
 )
 from combat_engine.engine.relations import IMPLIES
-from combat_engine.engine.triggers import Trigger, about_me, both, by_ranged, hits_me
+from combat_engine.engine.triggers import Trigger, about_me, both, by_ranged, would_hit_me
 
 #: The sizes m229a3 can shuffle about: the printed line says Medium or
 #: smaller, and `Size` is ordered the way the book orders it.
@@ -498,7 +498,7 @@ def m229a4(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     trigger=_M229_STRUCK,
-    on=Trigger(Hit, when=hits_me, text=_M229_STRUCK),
+    on=Trigger(AttackRolled, when=would_hit_me, text=_M229_STRUCK),
 )
 def m229a5(c: Cast) -> None:
     """Four defences, one at a time, because a defence is a modifier on the

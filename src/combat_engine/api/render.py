@@ -635,8 +635,16 @@ _DOER = re.compile(r"^(\d+) (?=(?:sheds|takes|picks|spends|lets|fail(?:s|ed)|sto
                    r"|stands|cannot|stays) )|^(\d+) (?=stands$)")
 
 
+#: Notes that name two. An attack an interrupt has made impossible, #2694, and a body burned
+#: so that it stays down, #2690.
+_BETWEEN = re.compile(r"^(\d+)('s attack on | burns the body of )(\d+)")
+
+
 def _noted(session: Session, text: str) -> str:
     """A note of the engine's, with a name where it has a number."""
+    if two := _BETWEEN.match(text):
+        return (f"{_name(session, int(two[1]))}{two[2]}{_name(session, int(two[3]))}"
+                f"{text[two.end():]}")
     who = _DOER.match(text)
     if who is None:
         return session.wire.in_text(text)
@@ -1050,6 +1058,7 @@ _KIND_WORDS = {
     "shield_off": "take off your shield",
     "shield_on": "put on your shield",
     "use_second_wind": "help an ally use their second wind",
+    "burn_body": "burn the body for good",
 }
 
 
@@ -1512,6 +1521,13 @@ _HOLDING = {
              "against Fortitude: if it fails, nobody moves."),
 }
 
+#: Beside a monster that is down and will get up. #2690.
+_LYING = {
+    "burn_body": ("Burn the body", ActionType.STANDARD,
+                  "This one gets up again on its next turn. Burn it and it stays down. "
+                  "No roll."),
+}
+
 
 def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
     """The actions that are not powers, with a reason on the ones not offered.
@@ -1529,7 +1545,8 @@ def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
         for kind, (label, cost, text) in (
             _BASICS | (_AT_A_DOOR if session.world.grid.doors else {})
             | (_HOLDING if any(alive(session.world, e) for e in session.world.relations.targets(
-                Relation.GRABBED_BY, actor)) else {})).items()
+                Relation.GRABBED_BY, actor)) else {})
+            | (_LYING if "burn_body" in offered else {})).items()
     ]
 
 
@@ -2501,7 +2518,7 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*built, *fell} and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} {_state(d['condition'])}")
-        elif kind == "Note" and d["text"].endswith(" stops moving"):
+        elif kind == "Note" and (d["text"].endswith(" stops moving") or _BETWEEN.match(d["text"])):
             lines.append(_noted(session, d["text"]))
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""

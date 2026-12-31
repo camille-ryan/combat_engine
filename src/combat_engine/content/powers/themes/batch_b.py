@@ -107,6 +107,7 @@ from combat_engine.engine.dsl import candidates, usable
 from combat_engine.engine.grid import Square, spread
 from combat_engine.engine.query import bloodied, holding, light_level
 from combat_engine.engine.skills import SKILLS
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.types import Light
 
 #: The unnamed attack ability. See the module docstring.
@@ -1569,14 +1570,11 @@ def p15928(c: Cast) -> None:
     keywords=DIVINE,
     trigger="you are hit by a melee or ranged attack while holding a weapon",
     on=Trigger(
-        Hit, both(targets_me, either(by_melee, by_ranged)), "you are hit"
+        AttackRolled, both(would_hit_me, either(by_melee, by_ranged)), "you are hit"
     ),
 )
 def p15929(c: Cast) -> None:
-    """Declared on `Hit` rather than `AttackDeclared`, because the printed
-    trigger is the hit and not the swing; the bonus therefore lands on the
-    defence for the rest of its printed duration rather than turning the
-    triggering hit into a miss."""
+    """Offered on a roll that hits as things stand, so the +2 may turn that blow. #2693."""
     # **`on=c.me`, because `c.held` follows `c.target`.** The printed
     # trigger is *"you are hit ... while you are holding a weapon"* and the
     # row is Personal, so the hands are the caster's. Bare, it read the

@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from . import settle
 from ._weapon_reach import BY_WEAPON, GIVES
-from .cast import Cast, OutOfReach
+from .cast import AttackLost, Cast, OutOfReach
 from .components import Build, Gear, Mods, Position, Powers, Stats
 from .grid import (
     Square,
@@ -7555,6 +7555,8 @@ def use(
         # on the next use of the same row, so the `finally` asks as well.
         if deferred_here:
             cast.deferring = False
+            cast._spared.clear()
+            cast._moved.clear()
             owed, cast._deferred = list(cast._deferred), []
             for pay in owed:
                 pay()
@@ -7600,10 +7602,14 @@ def use(
             cast.target = t
             cast.result = None
             del cast.swings[:]
+            cast._spared.clear()
+            cast._moved.clear()
             try:
                 p.body_of(branch)(cast)
             except OutOfReach:
                 cast.note(f"{ref}: the move did not bring it into reach")
+            except AttackLost:
+                pass  # said when it was lost
             # **Every swing the body made, not the last one it happened to
             # leave behind.** `cast.result` is written by `Cast.attack`, the
             # single funnel every attack roll goes through, so a body with

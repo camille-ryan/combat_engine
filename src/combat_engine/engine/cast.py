@@ -513,6 +513,11 @@ def _opening_ctx(ev: OpportunityWindow) -> dict[str, Any]:
             "charge": ev.kind_ == "charge", "first": first, "left": left, "to": to}
 
 
+class AttackLost(Exception):
+    """An interrupt made the attack impossible, so the action is lost: the body stops.
+    `dsl.use` catches it. #2694."""
+
+
 class OutOfReach(Exception):
     """The printed first move ended too far from the target, so the attack is not made.
     `dsl.use` catches it and goes on to the next one. #2280."""
@@ -557,6 +562,15 @@ class Cast:
     _stepped: bool = False
     #: Whom this use has already swung at, for a row that moves first. #2280.
     _met: set[int] = field(default_factory=set, repr=False)
+    #: Whom an interrupt put out of this use's reach. See `lost.Way`. #2694.
+    _gone: set[int] = field(default_factory=set, repr=False)
+    #: Whose attack was lost, while the body runs on: nothing it does reaches them.
+    _spared: set[int] = field(default_factory=set, repr=False)
+    #: Whom a blow was moved from, and to whom: a row that kept its target's name before
+    #: the swing means whoever was struck. #2701.
+    _moved: dict[int, int] = field(default_factory=dict, repr=False)
+    #: The squares the use covered when it was made.
+    _area: frozenset[Square] = field(default=frozenset(), repr=False)
     #: Where the leg under way may stop, for `in_passing`. None is no limit. #2501.
     _stops: set[Square] | None = field(default=None, repr=False)
     #: This use's attack id, assigned lazily by `_this_attack` and shared
@@ -988,7 +1002,9 @@ class Cast:
         return pos.square if pos else self.here
 
     def _who(self, on: int | None) -> int | None:
-        return self.target if on is None else on
+        who = self.target if on is None else on
+        who = who if who is None else self._moved.get(who, who)
+        return None if who in self._spared else who
 
     def allies(self) -> list[int]:
         return allies(self.world, self.me)
@@ -7067,7 +7083,7 @@ class Cast:
         printing a clause about the counter alone had nothing to ask. It rides
         on the `Hit` and the `Miss` the way `charge` and `opportunity` do.
         """
-        who = self._who(on)
+        who = self.target if on is None else on
         if who is None:
             return AttackResult()
         if self.staged is None and from_ is None and who not in self._met:
@@ -7153,17 +7169,28 @@ class Cast:
             # answers -- which is where `c.cast_from` and
             # `c.cast_from_square` have already had their say.
             origin=self._origin_squares(from_ or self.me),
+            area=self._area, gone=self._gone,
         )
         # An interrupt may have moved the blow onto somebody else. The roll
         # and the `Hit` already name the new target; without this the body's
         # `c.hit()` still paid out against the old one, so one creature got
         # hit and a different one took the damage.
-        if on is None and self.result.target and self.result.target != who:
-            self.target = self.result.target
+        self._moved.pop(who, None)
+        if self.result.target and self.result.target != who:
+            self._moved[who] = self.result.target
+            if on is None or on == self.target:
+                self.target = self.result.target
         # Recorded here because this is the single funnel every attack roll
         # passes through, which is exactly why sampling `result` afterwards
         # could not see the first of two. #810.
         self.swings.append(self.result)
+        self._spared.discard(who)
+        if self.result.lost:
+            # An area goes on for the others, and for what its card does to the squares.
+            if (not self.deferring and who == self.target
+                    and self.world.running and self.world.running[-1] is self):
+                raise AttackLost
+            self._spared.add(who)
         return self.result
 
     @property
@@ -7627,7 +7654,7 @@ class Cast:
             frozen = (self.target, self.result, self.index)
 
             def pay(_args: tuple[Any, ...] = (dice, bonus, dtype,
-                                              tuple(dtypes), on, detail, hit),
+                                              tuple(dtypes), on and who, detail, hit),
                     _at: tuple[Any, ...] = frozen) -> None:
                 self.target, self.result, self.index = _at
                 _dice, _bonus, _dtype, _dtypes, _on, _detail, _hit = _args
@@ -7801,7 +7828,7 @@ class Cast:
             frozen = (self.target, self.result, self.index)
 
             def pay(_args: tuple[Any, ...] = (dice, bonus, dtype,
-                                              tuple(dtypes), on),
+                                              tuple(dtypes), on and who),
                     _at: tuple[Any, ...] = frozen) -> None:
                 self.target, self.result, self.index = _at
                 _dice, _bonus, _dtype, _dtypes, _on = _args
@@ -25167,6 +25194,7 @@ class Cast:
             # reactions to -- losing the emit would silence them all to
             # decorate one.
             area = frozenset()
+        self._area = area
         self.world.bus.emit(
             PowerUsed(
                 actor=self.me, power=self.ref, targets=list(self.targets),

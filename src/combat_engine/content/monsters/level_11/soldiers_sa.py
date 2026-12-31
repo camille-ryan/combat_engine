@@ -1429,6 +1429,7 @@ def m2355a0(c: Cast) -> None:
     me, victim = c.me, c.target
     if victim is None or not c.strike():
         return
+    victim = c.target or victim        # whoever was struck: a friend may have taken it. #2701
     weak = c.bloodied(on=victim)
     if c.crit:
         c.flat(c.roll("2d8") + (20 if weak else 15))

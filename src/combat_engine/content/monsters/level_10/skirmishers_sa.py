@@ -2038,7 +2038,7 @@ def m3586a3(c: Cast) -> None:
 def m3586a4(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.heal(53)
+        c.heal(53, on=c.me)
 
 
 @power(

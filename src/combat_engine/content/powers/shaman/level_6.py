@@ -35,6 +35,8 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.ecs import World
+from combat_engine.engine.events import AttackRolled
+from combat_engine.engine.triggers import both, would_land
 
 from ._spirit import beside, friends, keyed, spirit_present
 
@@ -327,15 +329,14 @@ def p9757(c: Cast) -> None:
     target=SELF,
     keywords=[*PRIMAL, Keyword.SPIRIT],
     trigger="an enemy hits your spirit companion",
-    on=Trigger(Hit, hits_my_companion, "an enemy hits your spirit companion"),
+    on=Trigger(AttackRolled, both(would_land, hits_my_companion),
+               "an enemy hits your spirit companion"),
     requires=spirit_present,
     requires_text="your spirit companion must be present",
 )
 def p9758(c: Cast) -> None:
-    """`Hit` does not carry which defence was attacked, so when the trigger
-    cannot say, all four are raised. The outcome is recomputed from the die
-    once the interrupt window closes, which is what lets a +4 turn the blow
-    away."""
+    """Offered on a roll that hits as things stand: the defence is read again once this
+    window closes, which is what lets a +4 turn the blow away. #2693."""
     spirit = c.companion()
     if spirit is None:
         return

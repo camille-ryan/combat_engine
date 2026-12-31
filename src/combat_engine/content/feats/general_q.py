@@ -152,6 +152,7 @@ from combat_engine.engine.query import (
     team,
     types_in,
 )
+from combat_engine.engine.triggers import both, by_melee, by_ranged, either, would_hit_me
 
 #: The three `Moved.kind_` words a shove arrives under, which is how a step
 #: taken under somebody else's push is told from one the creature walked.
@@ -1619,12 +1620,10 @@ _swap("f3222", "f3222b", Swap(6, utility=True))
        requires=_wielding("w3721"),
        requires_text="wielding the weapon this chain names",
        trigger="you are hit by a melee or a ranged attack",
-       on=Trigger(Hit, lambda w, me, ev: ev.target == me,
+       on=Trigger(AttackRolled, both(would_hit_me, either(by_melee, by_ranged)),
                   "you are hit by an attack"))
 def f3222b(c: Cast) -> None:
-    """The bonus is the printed effect; whether raising a defence during
-    the interrupt window turns the blow into a miss is the engine's
-    business, not the row's."""
+    """Offered on the roll, while a higher defence still turns the blow. #2693."""
     c.bonus(AC, c.wis_mod, on=c.me, until=When.EOT)
     c.bonus(REF, c.wis_mod, on=c.me, until=When.EOT)
 

@@ -19,17 +19,16 @@ from combat_engine.engine import (
     WILL,
     ActionType,
     Cast,
-    Hit,
     Keyword,
     Ranged,
     Target,
     Trigger,
     When,
     power,
-    targets_me,
 )
-from combat_engine.engine.events import TurnEnd
+from combat_engine.engine.events import AttackRolled, TurnEnd
 from combat_engine.engine.query import distance_between
+from combat_engine.engine.triggers import would_hit_me
 from combat_engine.engine.types import Condition
 
 PSIONIC = [Keyword.PSIONIC]
@@ -193,7 +192,7 @@ def p13316(c: Cast) -> None:
     target=NO_TARGET,
     keywords=PSIONIC,
     trigger="you are hit by an attack",
-    on=Trigger(Hit, targets_me, "you are hit by an attack"),
+    on=Trigger(AttackRolled, would_hit_me, "you are hit by an attack"),
 )
 def p8231(c: Cast) -> None:
     chosen = c.choose([AC, FORT, REF, WILL], f"{c.ref}: which defence")

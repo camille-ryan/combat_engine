@@ -1611,10 +1611,12 @@ def m4771a4(c: Cast) -> None:
         if saved_ev.actor == victim and saved_ev.saved and saved_ev.against == str(held):
             c.restore_use(ref, on=me)
 
-    c.watch(
-        SavingThrow, recharged, until=When.SAVE_ENDS, on=me, once=True,
+    # The save is told before it ends the burn, so this still hears it.
+    watcher = c.watch(
+        SavingThrow, recharged, until=When.ENCOUNTER, on=me, once=True,
         label=f"{ref} recharge",
     )
+    held.on_end.append(lambda: c.world.effects.end(watcher, "the burn ended"))
 
 
 @power(

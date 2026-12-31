@@ -2958,6 +2958,7 @@ def m5525a2(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
+    victim = c.target or victim        # whoever was struck: a friend may have taken it. #2701
     c.prone(on=victim)
     if not c.attack(c.world.scaling.trim(16, c.level), AC, on=victim, as_="secondary"):
         return
