@@ -5461,6 +5461,19 @@ def beast_said(who: Character | None) -> tuple[str, ...]:
     return tuple(c for c in (*who.line_options, *who.choices_pinned) if c.startswith(want))[:1]
 
 
+def born_with(who: Character) -> frozenset[str]:
+    """The powers and traits this character's race gives. #2719.
+
+    They join the hand only on the board, after the feats are picked. Of a "choose one"
+    only what was said counts: a feat for a power the hero lacks would do nothing.
+    """
+    line = RACES.get(who.race)
+    if line is None:
+        return frozenset()
+    said = {c.rpartition(f"manifest:{who.race}:")[2] for c in manifest_said(who)}
+    return frozenset(({*line.traits, *line.powers} - set(line.one_of)) | said)
+
+
 def manifest_said(who: Character | None) -> tuple[str, ...]:
     """The records of what this character took of its race's "choose one"."""
     if who is None:
@@ -5587,7 +5600,7 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # a bard on one leg a feat printed for another -- so the 38 feats
         # gated on one wait for `#235`'s axis rather than being let in
         # here. A wrongly dealt feat fires its clauses.
-        if node["ref"] in powers:
+        if node["ref"] in powers or node["ref"] in born_with(who):
             return True
         alias = feature_alias().get(node["ref"], "")
         return bool(alias) and alias in powers
@@ -13539,7 +13552,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # reorder. The ordering exists; nothing read it.
         options=tuple(sorted(from_hand)),
         # Which kind, for the training its own page prints. #2096.
-        like=Character(who.cls, chassis=who.chassis),
+        like=Character(who.cls, chassis=who.chassis, race=who.race,
+                       choices_pinned=manifest_said(who)),
         # **The pin when there is one, and the fresh draw otherwise.**
         # `#1113` answered this off a pinned set only, so a character dealt
         # from scratch passed nothing and 67 skill-gated feats could never

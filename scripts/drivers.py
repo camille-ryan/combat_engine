@@ -117073,10 +117073,9 @@ def a_feature_ref_the_hand_holds_under_its_other_name(out: Result) -> None:
     RECOVERED = (("f2786", "ardent", "r46", "cf:ardent-f0c1"),
                  ("f2789", "psion", "r46", "cf:psion-f0c4"),
                  ("f2796", "warden", "r4", "cf:warden-f2c1"))
-    # Blocked by a second ref atom (`p11738`) as well, so it is the
-    # control that stops "the alias fixed its whole family" being read
-    # into the three above.
-    ALSO_BLOCKED = ("f3480", "shaman", "r50")
+    # It asks for r50's own power as well, which only an r50 has. This held that nobody
+    # had it, which was #2719. So the control is a shaman of another race.
+    ALSO_ASKS = ("f3480", "shaman", "r50")
     # Each gated on an `fNsM` build leg in an `all`, which the alias map
     # does not carry and must not invent.
     LEGS = (("f470", "bard"), ("f1009", "barbarian"), ("f2804", "sorcerer"))
@@ -117132,13 +117131,14 @@ def a_feature_ref_the_hand_holds_under_its_other_name(out: Result) -> None:
                  f" {alias}, which is the same printed card",
                  "offered")
 
-    # -- the one it does not, which keeps the three above honest ------------
-    ref, cls, race = ALSO_BLOCKED
-    out.that(not legal(ref, cls, race, aliases=True),
-             f"while {ref} is still refused with the map in place -- its"
-             " gate names a second ref atom the hand does not hold, so"
-             " this is three feats recovered and not a family",
-             "refused")
+    # -- the one that asks for more, which keeps the three above honest ------
+    ref, cls, race = ALSO_ASKS
+    out.that(legal(ref, cls, race, aliases=True),
+             f"{ref} asks for the race's own power too, and {race} has it")
+    out.that(not legal(ref, cls, race, aliases=False),
+             f"but the alias map still does its half for {ref}")
+    out.that(not legal(ref, cls, "r3", aliases=True),
+             f"and {ref} is refused to a {cls} of another race, map or no map")
 
     # -- a build leg is never granted BY THE ALIAS MAP ----------------------
     #
@@ -123069,6 +123069,64 @@ def a_conjured_thing_makes_no_opening(out: Result) -> None:
     fight.join(beast)
     out.that(walked(beast) == [beast], f"walking away from a summoned creature ({ref}) does",
              str(walked(beast)))
+
+
+def feats_for_what_a_hero_was_born_with(out: Result) -> None:
+    """A feat that asks for the race's own power is there for whoever has that power. #2719."""
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.story import maker
+
+    ask, other = "p1448", "p12577"
+    gates = choices.feat_gates()
+    wants = {f for f, gate in gates.items() if choices._written(f)
+             and gate == {"all": [{"race": "r1"}, {"ref": ask}]}}
+    assert len(wants) > 3, "premise: several feats ask for r1 and its power only"
+
+    def shown(race: str, leg: str) -> set[str]:
+        seen: set[str] = set()
+
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            want = race if q.key == "race" else leg if q.key != "feat" else ""
+            if want in refs:
+                q.meant = True
+                return refs.index(want)
+            if q.key == "feat":
+                seen.update(refs)
+            return q.default
+
+        maker.interview(answer, cls="fighter", level=1, seed=3, show=None)
+        return seen & wants
+
+    out.that(shown("r1", ask) == wants, "**the maker offers them to who has the power**")
+    out.that(not shown("r1", other), "**not to who took the race's other power**")
+    out.that(not shown("r3", ask), "**nor to another race**")
+
+    # One with no choice to make: nothing has to be said.
+    plain = next(f for f in sorted(gates) if choices._written(f)
+                 and gates[f] == {"all": [{"race": "r4"}, {"ref": "p1450"}]})
+    out.that(plain in choices.legal_feats("fighter", 1, race="r4"),
+             "**a race with one power has it without a word said**", plain)
+    out.that(not set(choices.legal_feats("fighter", 1, race="r1")) & wants,
+             "where nobody said which, it isn't taken for granted")
+
+    # A hero put on the board with no feats is dealt some: the power they said counts.
+    def dealt(leg: str) -> set[str]:
+        got: set[str] = set()
+        for seed in range(12):
+            world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+            me = chargen.spawn(world, chargen.Character(
+                cls="fighter", level=8, race="r1", choices_pinned=(f"manifest:r1:{leg}",)),
+                (3, 3))
+            got |= {f for f in world.need(me, Powers).known
+                    if any(n == {"ref": ask} for n in (gates.get(f) or {}).get("all", ()))}
+        return got
+
+    out.that(bool(dealt(ask)), "**a dealt hero can hold one**")
+    out.that(not dealt(other), "and never for the power they passed over")
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -251841,6 +251899,9 @@ DRIVERS = {
         a_conjured_thing_makes_no_opening,
         "a conjured thing can't strike at who walks away from it (#2711)",
     ),
+    "born_with": (
+        feats_for_what_a_hero_was_born_with,
+        "a feat that asks for the race's own power is there for whoever has it (#2719)"),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,
         "extra damage a power adds to its own hit is part of it (#2702)",
