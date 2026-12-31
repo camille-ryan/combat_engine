@@ -122690,6 +122690,105 @@ def a_damage_type_goes_where_a_type_belongs(out: Result) -> None:
              "**i1832x1 adds 1d6 fire to whoever stands on the middle square**", str(got))
 
 
+def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
+    """ "Extra damage is always in addition to other damage and is of the same type or types
+    as that damage, unless otherwise noted." A striker's dice had none, so resist fire let
+    them through on a fire spell. Of a hit in two amounts of two types they are both, and a
+    plain hit with a typed amount beside it leaves them plain. Camille: "Yeah your choice
+    is good". #2706.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageApplied, Hit
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType as D
+    from combat_engine.engine.types import Team
+
+    def play(ref: str, *, foes: int = 1, own: D = D.UNTYPED, turned: D | None = None,
+             immune: D | None = None, flips: bool = False,
+             priced: bool = False) -> tuple[list[tuple[str, int, tuple[D, ...]]], float]:
+        """Each amount dealt, by whom and of what type, when 7 more is added to every hit."""
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 1, [], race="r7"), (5, 5))
+        them = [dummy.spawn(w, 1, (6, 4 + n), team=Team.ENEMY) for n in range(foes)]
+        for foe in them:
+            w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+            held = w.get(foe, Defences) or w.add(foe, Defences())
+            held.immune = {immune} if immune else set()
+        w.need(me, Powers).known[:] = [ref]
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        c = Cast(world=w, me=me, ref="more", target=them[0])
+        c.watch(Hit, lambda ev: ev.attacker == me and c.flat(
+            7, dtype=own, on=ev.target, hit=ev), until=When.ENCOUNTER, on=me)
+        if turned:
+            c.deals(turned, on=me, until=When.ENCOUNTER)
+        if flips:
+            def miss(ev: Hit) -> None:
+                must(ev.result, "a result").hit = False
+            c.watch(Hit, miss, until=When.ENCOUNTER, on=me)
+        if priced:
+            return [], float(expected(w, me, ref, them[0]))
+        got: list[tuple[str, int, tuple[D, ...]]] = []
+        w.bus.on(DamageApplied, lambda ev: got.append(
+            (ev.detail, ev.amount, tuple(ev.dtypes) or (ev.dtype,))))
+        w.rng.loaded = 19
+        use(w, me, ref, targets=them, spend=False)
+        w.rng.loaded = None
+        return got, 0.0
+
+    def kinds(got: list[tuple[str, int, tuple[D, ...]]]) -> list[tuple[int, set[D]]]:
+        return [(n, set(t)) for who, n, t in got if who == "more"]
+
+    for ref, says, want in (
+        ("p1459", "a fire spell", {D.FIRE}),
+        ("mba", "a plain swing", {D.UNTYPED}),
+        ("p11038", "a plain hit with lightning beside it", {D.UNTYPED}),
+        ("m5213a2", "a hit of necrotic and of cold", {D.NECROTIC, D.COLD}),
+    ):
+        got, _ = play(ref)
+        out.that(kinds(got) == [(7, want)], f"{ref}: {says} gives extra damage its type",
+                 str(got))
+        out.that(bool(got) and got[0][0] == "more",
+                 f"{ref}: the extra damage lands ahead of the hit's own, as it did", str(got))
+    got, _ = play("p1459", own=D.COLD)
+    out.that(kinds(got) == [(7, {D.COLD})], "extra damage that names a type keeps it", str(got))
+    got, _ = play("mba", turned=D.FIRE)
+    out.that(kinds(got) == [(7, {D.FIRE})], "a blade that deals fire makes it fire", str(got))
+    got, _ = play("p1459", immune=D.FIRE)
+    out.that(not any(n for n, _ in kinds(got)), "immune to fire is immune to it", str(got))
+    got, _ = play("p11077", foes=3)
+    out.that(kinds(got) == [(7, {D.UNTYPED})] * 3, "each target of a blast gets its own once",
+             str(got))
+    got, _ = play("p11038")
+    beside = [set(t) for who, _n, t in got if who == "p11038"]
+    out.that(beside == [{D.UNTYPED}, {D.LIGHTNING}], "and so do dice that name one", str(got))
+    got, _ = play("p12949")
+    out.that(kinds(got) == [(7, {D.UNTYPED})], "waiting for damage that never comes loses none",
+             str(got))
+    got, _ = play("p13990")
+    out.that(kinds(got) == [(7, {D.NECROTIC})], "a hit that deals a set number is no different",
+             str(got))
+    got, _ = play("p9409")
+    out.that(kinds(got) == [(7, {D.COLD})] * 3, "three rolls that share one amount give it to all",
+             str(got))
+    got, _ = play("p1459", flips=True)
+    out.that(not kinds(got), "a hit turned into a miss deals none", str(got))
+    for ref, kind in (("p1459", D.FIRE), ("m1959a1", D.NECROTIC)):
+        free, held = play(ref, priced=True)[1], play(ref, immune=kind, priced=True)[1]
+        out.that(free - held >= 2, f"{ref}: the AI's estimate knows the extra damage's type",
+                 f"{free} {held}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -251443,6 +251542,10 @@ DRIVERS = {
         every_part_of_a_hit_says_which_hit,
         "a row's second damage call on the same target says which hit it belongs to "
         "(#2702, #2705)",
+    ),
+    "extra_type": (
+        extra_damage_has_the_type_of_its_hit,
+        "extra damage has the type of the hit it is added to (#2706)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

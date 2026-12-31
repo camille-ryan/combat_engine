@@ -57,7 +57,7 @@ Making an attack, and what the attack turns out to be.
   - Let somebody else make an attack, now, out of turn.
 - `c.grant_basic(self, who: 'int', *, melee: 'bool' = False, attack_bonus: 'int' = 0, damage_bonus: 'int' = 0) -> 'bool | None'`
   - *"The target can make a basic attack"*, at a foe of its own picking. #2340.
-- `c.hit(self, *, on: 'int | None' = None, half: 'bool' = False) -> 'int'`
+- `c.hit(self, *, on: 'int | None' = None, half: 'bool' = False, also: 'Sequence[DamageType]' = ()) -> 'int'`
   - Deal the damage the header declared.
 - `c.hit_becomes(self, hit: 'bool', *, ev: 'Any' = None) -> 'bool'`
   - "The attack misses", or it lands after all.

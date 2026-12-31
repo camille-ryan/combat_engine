@@ -7481,7 +7481,8 @@ class Cast:
 
     # -- damage and healing --------------------------------------------------
 
-    def hit(self, *, on: int | None = None, half: bool = False) -> int:
+    def hit(self, *, on: int | None = None, half: bool = False,
+            also: Sequence[DamageType] = ()) -> int:
         """Deal the damage the header declared.
 
         The common case, and the one that can be converted between editions:
@@ -7490,6 +7491,11 @@ class Cast:
         rewriting a body. See `engine/monster_math.py`.
 
         `half` is the "Miss: half damage" line -- rolled, then halved.
+
+        `also` is the type of a second amount on the same line, "1d8 necrotic damage
+        plus 1d8 cold damage", which the row deals after this one. Extra damage that
+        names no type is of both. A plain line with a typed amount beside it leaves the
+        extra damage plain and says nothing here. #2706.
         """
         from .dsl import get
 
@@ -7513,11 +7519,19 @@ class Cast:
         # it is taken out rather than passed through as a union.
         primary = d.dtype if isinstance(d.dtype, DamageType) else (
             next(iter(d.dtype)) if d.dtype else DamageType.UNTYPED)
+        self._second_amount(also)
         if half:
             return self.half_damage(
                 dice, bonus, dtype=primary, dtypes=d.dtypes, on=on
             )
         return self.damage(dice, bonus, dtype=primary, dtypes=d.dtypes, on=on)
+
+    def _second_amount(self, also: Sequence[DamageType]) -> None:
+        from .resolve import Met
+
+        if also and self.result is not None and self.result.hit:
+            self.result.met = self.result.met or Met()
+            self.result.met.also = tuple(also)
 
     def _converted(self, d: Damage, p: Power | None = None) -> str:
         """The declared dice, under whichever edition's maths is in force."""
@@ -7745,6 +7759,7 @@ class Cast:
                     detail=detail, hit=hit),
                 on=on,
             )
+        plain = hit is not None and not dtypes and dtype is DamageType.UNTYPED
         # A card naming two types has said what it deals, so the weapon's
         # own type gets no vote -- the rule `_typed` already applies to one
         # named type. A *standing* retype of two types answers here, and
@@ -7770,7 +7785,7 @@ class Cast:
             dtypes=dtypes,
             roll=roll, reprice=_reprice if roll is not None else None,
             by_attack=bool(landed and landed.hit),
-            result=landed, rider=hit is not None,
+            result=landed, rider=hit is not None, as_hit=plain,
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
             crit=crit, from_attack=not own,
@@ -7948,9 +7963,14 @@ class Cast:
         # the row that laid it is gone, so its type would have to be
         # settled when the ongoing is *laid*, which is a design call and
         # stays on #795.
+        plain = hit is not None and not dtypes and dtype is DamageType.UNTYPED
         if not dtypes:
             dtype, *rest = self._typed(dtype)
             dtypes = (dtype, *rest) if rest else ()
+        landed = hit if isinstance(hit, AttackResult) else getattr(hit, "result", None)
+        if hit is None and from_attack and self.result is not None \
+                and self.result.target == who:
+            landed = self.result    # "Hit: damage equal to your level" is the hit's own
         return deal_damage(
             self.world, self.me, who, amount, dtype, self.ref,
             dtypes=dtypes, unpreventable=unpreventable,
@@ -7990,9 +8010,8 @@ class Cast:
             # prints as a flat number, and `True` only for a packet that
             # really is this attack's output.
             from_attack=from_attack or hit is not None,
-            by_attack=hit is not None, rider=hit is not None,
-            result=hit if isinstance(hit, AttackResult) else getattr(hit, "result", None),
-            crit=bool(hit and hit.critical),
+            by_attack=hit is not None, rider=hit is not None, as_hit=plain,
+            result=landed, crit=bool(hit and hit.critical),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,
         )

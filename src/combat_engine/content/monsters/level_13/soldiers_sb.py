@@ -2935,7 +2935,7 @@ def m5213a2(c: Cast) -> None:
     """The mark is an Effect line, so it lands whether or not the blow did.
     The cold is a second printed packet beside the header's."""
     if c.strike():
-        c.hit()
+        c.hit(also=[DamageType.COLD])
         c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
     c.mark(until=When.EONT)
 

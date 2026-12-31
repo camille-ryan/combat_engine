@@ -96,6 +96,16 @@ class Met:
     #: What each resistance could have taken, the most it takes and what it took: by the
     #: kind it is to, `None` for everything, `"more"` for what a card adds on top.
     spent: dict[object, list[int]] = field(default_factory=dict)
+    #: The type or types of the hit's own damage, untyped being one of them. Empty until
+    #: it is dealt, and extra damage that names no type waits for it. #2706.
+    kinds: tuple[DamageType, ...] = ()
+    #: What the hit's own line deals beside that, in an amount of its own.
+    also: tuple[DamageType, ...] = ()
+
+    def dealt(self, world: World, target: int, kinds: tuple[DamageType, ...]) -> None:
+        """The hit's own damage is of these types: what waited for that is dealt now."""
+        self.kinds = self.kinds or tuple(dict.fromkeys((*kinds, *self.also)))
+        settle_.dealt(world, target, self.kinds)
 
     def vuln(self, worst: int) -> int:
         more = max(0, worst - self.vulnerable)
@@ -2250,6 +2260,9 @@ def deal_damage(
     #: is no damage roll of its own: the blow has the bonuses. #2515.
     result: AttackResult | None = None,
     rider: bool = False,
+    #: Extra damage whose card names no type: it is "of the same type or types as that
+    #: damage", the hit's own. #2706.
+    as_hit: bool = False,
 ) -> int:
     """Apply damage, honouring weakened, resistance, vulnerability and temp hp.
 
@@ -2268,6 +2281,32 @@ def deal_damage(
     health = world.get(target, Health)
     if health is None or not alive(world, target):
         return 0
+
+    if as_hit and rider and result is not None and result.hit and result.target == target:
+        known = result.met = result.met or Met()
+        blow = settle_.struck(world)
+        if known.kinds:
+            dtypes = known.kinds
+        elif blow is not None:
+            # Dealt before the hit's own damage, as a watcher's is. Rolled already; it
+            # lands just ahead of that damage, or when the hit is over if there is none.
+            by = world.effects.crediting()
+
+            def land(kinds: tuple[DamageType, ...]) -> None:
+                if not result.hit:
+                    return
+                with world.effects.credited(by):
+                    deal_damage(
+                        world, source, target, amount, dtype, detail,
+                        from_attack=from_attack, opportunity=opportunity, charge=charge,
+                        granted_by=granted_by, granted_via=granted_via, miss=miss, crit=crit,
+                        finisher=finisher, dtypes=known.kinds or kinds or dtypes,
+                        unpreventable=unpreventable, weapon=weapon, hand=hand, roll=roll,
+                        reprice=reprice, by_attack=by_attack, branch=branch, half_as=half_as,
+                        result=result, rider=True)
+
+            blow.extra.append((target, land))
+            return 0
 
     # Duplicates dropped rather than kept: "cold and cold" is cold, and a
     # repeated type would have `min(resist)` and `all(immune)` read the
@@ -2493,6 +2532,10 @@ def deal_damage(
         # attack deals cold" is speaking about the attack, not about the
         # fire rider a feat hung off it.
         parts = [(types, parts[0][1]), *parts[1:]]
+    if not rider and result is not None and result.met is met:
+        met.dealt(world, target, types)
+        if not alive(world, target):
+            return 0
     # Read back off the event, the way the attack reads its target back. A
     # listener may move the blow onto somebody else -- one creature stepping
     # in front of another -- and everything below this line used the local.

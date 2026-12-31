@@ -99,7 +99,7 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -571,6 +571,17 @@ class Ledger(Cast):
                 # `watch(once=True)` asks the log whether its answer did anything.
                 self.world.bus.emit(Note(text=f"{self.ref} answers"))
 
+    def _tell(self, who: int, *, dtype: DamageType = DamageType.UNTYPED,
+              dtypes: Sequence[DamageType] = (), from_attack: bool | None = None,
+              **_kw: Any) -> None:
+        """Somebody's extra damage may be waiting to hear the type of this hit. #2706."""
+        from .resolve import Met
+
+        if from_attack is not False and self.result is not None and self.result.hit \
+                and self.result.target == who:
+            met = self.result.met = self.result.met or Met()
+            met.dealt(self.world, who, tuple(dict.fromkeys(dtypes)) or self._typed(dtype))
+
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
         who = self._who(on)
@@ -578,6 +589,8 @@ class Ledger(Cast):
             return 0
         # A later part of a hit: the bonuses went on with the first. #2702.
         later = kw.get("hit") is not None
+        if not later:
+            self._tell(who, **kw)
         extra = Fraction(0) if later else self._riders(who, crit=self.crit, swung=True, **kw)
         plus = 0 if later else self._enhancement() + self._grip(dice)
         keen = 0 if later or not self.crit else self._high_crit_dice()
@@ -624,6 +637,8 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return 0
+        if kw.get("hit") is None:
+            self._tell(who, **kw)
         total = amount + (0 if kw.get("hit") is not None else self._riders(who, **kw))
         self._dealt(who, ("flat", 0, total // 2 if self._halves(who, **kw) else total,
                           0, False, 0))
@@ -663,7 +678,8 @@ class Ledger(Cast):
                 kw.get("dtype", DamageType.UNTYPED),))
         return None
 
-    def hit(self, *, on: int | None = None, half: bool = False) -> int:
+    def hit(self, *, on: int | None = None, half: bool = False,
+            also: Sequence[DamageType] = ()) -> int:
         """The header's declared damage, routed through the recorders above."""
         from .dsl import get
 
@@ -672,9 +688,12 @@ class Ledger(Cast):
         if d is None:
             raise ValueError(f"{self.ref} declared no damage")
         dice, bonus = self._converted(d), self._bonus_of(d.bonus)
+        primary = d.dtype if isinstance(d.dtype, DamageType) else (
+            next(iter(d.dtype)) if d.dtype else DamageType.UNTYPED)
         if half:
-            return self.half_damage(dice, bonus, on=on)
-        return self.damage(dice, bonus, on=on)
+            return self.half_damage(dice, bonus, on=on, dtype=primary, dtypes=d.dtypes)
+        self._second_amount(also)
+        return self.damage(dice, bonus, on=on, dtype=primary, dtypes=d.dtypes)
 
 
 #: How many times ongoing damage is expected to tick, from the printed save

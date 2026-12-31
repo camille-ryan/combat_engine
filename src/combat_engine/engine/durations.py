@@ -19,7 +19,8 @@ started, so the next `TurnStart` naming you is already your next turn.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -1205,6 +1206,15 @@ class Effects:
         here = squares(self.world, owner)
         return use, frozenset(
             z for z, zone in self.world.each(Zone) if zone.squares & here)
+
+    @contextmanager
+    def credited(self, ref: str) -> Iterator[None]:
+        """Name this row for what is done inside, as an earlier `crediting` answered."""
+        self._credit.append(ref)
+        try:
+            yield
+        finally:
+            self._credit.pop()
 
     def crediting(self) -> str:
         """Which row the innermost open `c.credit` block names, or `""`.
