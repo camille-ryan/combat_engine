@@ -47355,7 +47355,11 @@ def a_trap_that_hits_does_what_its_card_says(out: Result) -> None:
         if what == "grab":
             return ["grabbed", *(rf"card:\b{n}\b" for n in how[:2]), *" ".join(how[2:]).split()]
         if what in ("push", "pull", "slide") and how[1:]:
-            return [what, str(how[0]), "random direction"]
+            return [what, str(how[0]), "toward the .*pit" if how[1] == "pit"
+                    else "random direction"]
+        if what in ("twice", "near"):
+            return ["two or more defenses" if what == "twice" else "adjacent|within the",
+                    *(w for x in how if isinstance(x, tuple) for w in words(x))]
         if what == "teleport":
             return [f"teleport.* {how[0]} squares (to a|in a) random"]
         if what == "roll":
@@ -51505,6 +51509,7 @@ def a_printed_choice_between_a_slide_and_a_longer_shove(out: Result) -> None:
             1 for e in board.bus.log[from_here:]
             if type(e).__name__ == "DamageApplied"
             and getattr(e, "target", 0) == mark
+            and e.detail == "p9405"     # p9400 pays a blow too, where they are invoked
         )
         return had, asker.shrouds(mark), health.max_hp - health.hp, blows
 
@@ -51542,7 +51547,7 @@ def a_printed_choice_between_a_slide_and_a_longer_shove(out: Result) -> None:
         # has one more `DamageApplied` than the invoked arm. That is a
         # count rather than a sum, so no die and no shroud total can move
         # it.
-        out.that(blows_out == blows_in + 1,
+        out.that((blows_in, blows_out) == (1, 2),
                  "**p9405's per-shroud bonus is a blow of its own and lands"
                  " only on the declined arm** -- counted off the log,"
                  " because the two arms' totals differ either way and no"
@@ -108139,7 +108144,10 @@ def a_covered_pit_tells_the_page_nothing(out: Result) -> None:
             return ([(z["label"], z["made_of"], z["does"]) for z in said["board"]["zones"]],
                     json.dumps(said) + json.dumps(wire.state(story), default=str))
 
+        # A creature of the fight may bring an aura of its own.
+        others = {label for label, _of, _does in sent()[0] if "pit" not in label}
         shut, every = sent()
+        shut = [z for z in shut if z[0] not in others]
         known = [w for w in ("2d10", "snap", "hole", "knocked prone", "round 5", "opens")
                  if w in every]
         out.that(shut == [("the pit, covered", "", [])] and not known,
@@ -108147,6 +108155,7 @@ def a_covered_pit_tells_the_page_nothing(out: Result) -> None:
         n = len(fight.world.bus.log)
         fight.world.bus.emit(RoundStart(round=5))
         now, every = sent()
+        now = [z for z in now if z[0] not in others]
         out.that(now == [("the pit", "hole", ["On entering: 2d10 damage, knocked prone"])]
                  and "they snap" in every,
                  "open, the next board has the hole and what it does", str(now))
@@ -123251,7 +123260,7 @@ def extra_damage_has_the_type_of_its_hit(out: Result) -> None:
 def no_damage_no_extra_damage(out: Result) -> None:
     """ "An effect that deals no damage cannot deal extra damage." A rogue who only pulled its
     target dealt sneak attack all the same. And what is not dealt is not used up: the next
-    hit that turn has it. Damage over time is damage. #2713.
+    hit that turn has it. Damage over time has no damage roll to add to. #2713.
     """
     from combat_engine import chargen
     from combat_engine.content import dummy
@@ -123305,7 +123314,7 @@ def no_damage_no_extra_damage(out: Result) -> None:
             w.rng.loaded = None
         return paid, hits
 
-    for ref in ("p10094", "p10121"):
+    for ref in ("p10094", "p10121", "p7467", "p1918"):
         paid, hits = play(ref)
         out.that(ref in hits and not paid, f"{ref}: no damage, so no extra damage",
                  f"{hits} {paid}")
@@ -123335,9 +123344,9 @@ def no_damage_no_extra_damage(out: Result) -> None:
     paid, hits = play("mba", "mba")
     out.that(paid.count(more) == 1 and paid.count("typed") == 2,
              "two swings: sneak attack once a turn", f"{hits} {paid}")
-    paid, hits = play("p7467")
-    out.that("p7467" in hits and paid.count(more) == 1, "damage over time can be added to",
-             f"{hits} {paid}")
+    paid, hits = play("p13990")
+    out.that("p13990" in hits and paid.count("typed") == paid.count("dice") == 1,
+             "p13990: a set number, without a die, can be added to", f"{hits} {paid}")
     def price(ref: str, more: int) -> float:
         w, me, foe = board()
         c = Cast(world=w, me=me, ref="typed", target=foe)
@@ -123349,17 +123358,19 @@ def no_damage_no_extra_damage(out: Result) -> None:
     adds = price("m2336a0", 10) - price("m2336a0", 0)
     out.that(9 <= adds <= 10, "m2336a0: and the AI's estimate counts it once", str(adds))
     adds = price("m6493a2", 10) - price("m6493a2", 0)
-    out.that(9 <= adds <= 10, "m6493a2: its estimate has it with damage over time", str(adds))
+    out.that(adds == 0, "m6493a2: and not at all with damage over time", str(adds))
 
-    for ref, says, why in (
-        ("p11635", True, "its damage is in a helper"),
-        ("m5579a1", True, "it is damage over time"),
-        ("p16602", True, "it is damage over time, tied to a condition"),
-        ("p10094", False, "it dazes"),
+    for ref, says, takes, why in (
+        ("p11635", True, True, "its damage is in a helper"),
+        ("p13990", True, True, "it is a set number"),
+        ("m5579a1", True, False, "it is damage over time"),
+        ("p16602", True, False, "it is damage over time, tied to a condition"),
+        ("p10094", False, False, "it dazes"),
     ):
         hit = Hit(attacker=1, target=2, power=ref, critical=False)
-        out.that(deals_damage(ref) == takes_extra(hit) == says,
-                 f"{ref} deals {'' if says else 'no '}damage: {why}")
+        out.that((deals_damage(ref), takes_extra(hit)) == (says, takes),
+                 f"{ref} deals {'' if says else 'no '}damage and can{'' if takes else 'not'} be "
+                 f"added to: {why}")
     out.that(takes_extra(Hit(attacker=1, target=2, power="t:1", critical=False)),
              "a trap's hit, which is no card's, can be added to")
 
@@ -125580,6 +125591,268 @@ def a_barred_attack_is_not_offered(out: Result) -> None:
     out.that(struck[0] == (True, False, True) and struck[1][0],
              "**and played by the game it strikes the one it may, with no blow called off**",
              str(struck))
+
+
+def a_fang_comes_out_again(out: Result) -> None:
+    """ "Until you remove this": ten consumables hurt their wearer at the start of each turn,
+    and could not be taken out. Out it all ends, and on the turn it was put in it bites
+    once more, but for the one card that doesn't say so. #2749.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType, Team
+
+    fangs = ("i2356p1", "i1420p1", "i2561p1", "i2868p1", "i1658p1", "i2563p1", "i2564p1",
+             "i2698p1", "i2562p1", "i2565p1")
+
+    def board(ref: str) -> tuple[World, Encounter, int, int, int]:
+        w = World(bus=Bus(), grid=Grid(14, 12), rng=Rng(3))
+        me = chargen.spawn(w, chargen.Character("fighter", 6, [], race="r7"), (5, 5))
+        pal = dummy.spawn(w, 1, (4, 5), team=Team.PC)
+        foe = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        for who in (me, pal, foe):
+            w.need(who, Health).hp = w.need(who, Health).max_hp = 400
+        w.need(me, Powers).known.append(ref)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        while w.turn != me:
+            fight.advance()
+        use(w, me, ref, targets=[me])
+        return w, fight, me, pal, foe
+
+    def takes_out(w: World, fight: Encounter, me: int, ref: str) -> int:
+        """How often it is offered. It is taken the first time."""
+        mine = [a for a in legal(w, fight, me) if a.kind == "drop" and a.ref == ref]
+        if mine:
+            perform(w, fight, me, mine[0])
+        return len(mine)
+
+    def around(w: World, fight: Encounter, me: int) -> None:
+        fight.advance()
+        while w.turn != me:
+            fight.advance()
+
+    wrong = []
+    for ref in fangs:
+        w, fight, me, *_ = board(ref)
+        hp, half = w.need(me, Health), max(1, Cast(world=w, me=me, ref="q").surge_value() // 2)
+        around(w, fight, me)
+        around(w, fight, me)
+        paid, was = 400 - hp.hp, hp.hp
+        offered = takes_out(w, fight, me, ref)
+        left = [e.label for e in w.effects.of(me) if e.by == ref]
+        around(w, fight, me)
+        around(w, fight, me)
+        if (paid, offered, left, hp.hp) != (2 * half, 1, [], was):
+            wrong.append((ref, paid, half, offered, left, was - hp.hp))
+        w, fight, me, *_ = board(ref)
+        takes_out(w, fight, me, ref)
+        paid = 400 - w.need(me, Health).hp
+        if paid != (0 if ref == "i2562p1" else half):
+            wrong.append((ref, "at once", paid, half))
+    out.that(not wrong, "all ten bite each turn until they are taken out, and once if at once",
+             str(wrong[:3]))
+
+    def resisted(gone: bool) -> int:
+        w, fight, me, _pal, foe = board("i1658p1")
+        if gone:
+            takes_out(w, fight, me, "i1658p1")
+        was = w.need(me, Health).hp
+        w.damage(foe, me, 10, DamageType.FIRE)
+        return was - w.need(me, Health).hp
+
+    out.that((resisted(False), resisted(True)) == (7, 10),
+             "i1658p1: what it gave ends with it", f"{resisted(False)} {resisted(True)}")
+
+    def hurt(who: str) -> int:
+        w, _fight, me, pal, foe = board("i2564p1")
+        by = foe if who == "foe" else pal
+        c, hp = Cast(world=w, me=by, ref="mba", target=me), w.need(by, Health)
+        w.rng.loaded = 20
+        c.strike()
+        w.rng.loaded = None
+        return 400 - hp.hp
+
+    out.that((hurt("foe"), hurt("pal")) == (4, 0),
+             "i2564p1: an enemy who hits its wearer is hurt, and a friend is not",
+             f"{hurt('foe')} {hurt('pal')}")
+
+
+def five_traps_of_one_adventure(out: Result) -> None:
+    """Five traps an adventure we have lays on its maps, each doing what its card says:
+    a wave that keeps to its squares for four rounds, an aura that grows, stairs that shove
+    toward the pit, and one roll held against all four defences. #2575, #2110.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import dummy, terrain
+    from combat_engine.engine import Bus, Grid, Rng, World, traps
+    from combat_engine.engine.components import Defenses, Health, Position, Trap
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.escape import holders
+    from combat_engine.engine.events import AttackRolled, DamageApplied
+    from combat_engine.engine.movement import place, walk
+    from combat_engine.engine.query import defence, is_
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DEFENCES, Condition, Team
+    from combat_engine.engine.zones import Harm, Zone
+    from combat_engine.policy import take_turn
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    def board(ref: str, *at: tuple[int, int]) -> tuple[World, list[int], int, Trap]:
+        w = World(bus=Bus(), grid=Grid(24, 14), rng=Rng(3))
+        who = [chargen.spawn(w, chargen.Character("fighter", 8, [], race="r7"), sq) for sq in at]
+        dummy.spawn(w, 1, (23, 0), team=Team.ENEMY)     # a fight needs two sides
+        for one in who:
+            w.need(one, Health).max_hp = w.need(one, Health).hp = 900
+        row = must(terrain.named_trap(ref), ref)
+        eid = terrain.arm(w, (10, 6), level=int(row["level"] or 1), printed=row)
+        return w, who, eid, w.need(eid, Trap)
+
+    def struck(w: World, eid: int) -> list[int]:
+        return [e.target for e in w.bus.log if isinstance(e, AttackRolled) and e.attacker == eid]
+
+    def rounds(w: World, eid: int, n: int) -> list[int]:
+        """How many it attacked in each of its next turns."""
+        fight, got = must(w.encounter, "a fight"), []
+        for _ in range(n):
+            was, now = len(struck(w, eid)), w.round
+            for _turn in range(12):
+                if w.round == now:
+                    fight.advance()
+            got.append(len(struck(w, eid)) - was)
+        return got
+
+    # -- t:137 pulls, and holds who ends beside it.
+    for off, held in ((4, True), (7, False)):
+        w, (me,), eid, _ = board("t:137", (10 + off, 6))
+        w.rng.loaded = 20
+        traps.fire(w, eid, me, why="drivers")
+        x = w.need(me, Position).square[0]
+        out.that(x == (10 + off - 5 if off > 5 else x) and bool(holders(w, me)) == held,
+                 f"t:137: whoever is pulled from {off} squares off is {'' if held else 'not '}held",
+                 f"{x} {holders(w, me)}")
+
+    # -- t:138 attacks four rounds on the same squares, and leaves them rough.
+    w, (a, b), eid, trap = board("t:138", (11, 6), (8, 6))
+    w.encounter = Encounter(w)
+    w.encounter.start()
+    traps.go_off(w, eid, a, why="drivers")
+    wave, first = trap.lies or frozenset(), struck(w, eid)
+    place(w, a, (20, 12))
+    later = [rounds(w, eid, 1)]                 # nobody is in it, though b is as near
+    place(w, a, (11, 6))
+    later.append(rounds(w, eid, 5))
+    out.that(first == [a] and (8, 6) not in wave and later == [[0], [1, 1, 0, 0, 0]],
+             "**t:138 keeps to the squares it first fell on, for four rounds in all**",
+             f"{first} {later} {b}")
+    strays = []
+    for sq in sorted(wave):
+        for near in sorted(w.grid.around(frozenset({sq}), 1) - wave):
+            place(w, a, sq)
+            place(w, b, near)
+            if traps.prey(w, eid) != [a]:
+                strays.append((sq, near))
+    out.that(bool(wave) and not strays, "t:138: it never turns to whoever stands just outside",
+             str(strays[:4]))
+    out.that(traps.covers(w, eid) == wave, "t:138: and those are the squares it is said to reach",
+             str(sorted(traps.covers(w, eid) ^ wave)))
+    out.that(bool(wave) and wave <= w.grid.difficult.keys() | w.grid.blocking,
+             "t:138: and leaves them difficult", str(sorted(wave - w.grid.difficult.keys())))
+
+    # -- t:142 is an aura that grows.
+    w, (a, b), eid, trap = board("t:142", (13, 6), (14, 6))
+    w.encounter = Encounter(w)
+    w.encounter.start()
+    rounds(w, eid, 1)
+    quiet = list(struck(w, eid))
+    walk(w, a, [(12, 6), (11, 6)])
+    woke = list(struck(w, eid))
+    place(w, a, (13, 6))
+    grown = [len(struck(w, eid))]
+    for _ in range(3):
+        rounds(w, eid, 1)
+        grown.append(len(struck(w, eid)))
+    out.that(not quiet and woke == [a], "t:142 attacks once as somebody comes beside it",
+             f"{quiet} {woke}")
+    out.that(trap.size == 4 and not trap.sprung and set(struck(w, eid)[1:]) == {a, b}
+             and grown[-1] - grown[-2] == 2,
+             "**and from then on is an aura, one square wider each round**",
+             f"{trap.size} {grown}")
+    place(w, a, (1, 1))
+    place(w, b, (2, 1))
+    now = len(struck(w, eid))
+    walk(w, a, [(2, 2), (3, 2), (4, 2), (5, 2), (6, 2), (7, 3), (8, 4), (9, 5)])
+    out.that(len(struck(w, eid)) == now + 1, "and coming into it is one attack, not one a square",
+             f"{now} {len(struck(w, eid))}")
+    out.that((trap.disable_skill, trap.disable_dc) == ("thievery", 28), "it can be disabled", "")
+    fight = must(w.encounter, "a fight")
+    place(w, a, (13, 6))
+    trap.found = True
+    while w.turn != a:
+        fight.advance()
+    take_turn(w, fight, a, DoctrinePolicy())
+    x, y = w.need(a, Position).square
+    out.that(max(abs(x - 10), abs(y - 6)) > trap.size, "**and the AI walks out of it**",
+             f"{x, y} {trap.size}")
+
+    # -- t:144 shoves toward the pit, on a hit and on a miss.
+    wrong = []
+    for die, far in ((20, 2), (1, 1)):
+        for pit in ((4, 6), (10, 12), (16, 1)):
+            w, (me,), eid, _ = board("t:144", (10, 6))
+            zone = w.zones.create(eid, "pit", {pit}, When.ENCOUNTER)
+            w.need(zone, Zone).harm = Harm(when=("enter",))
+            w.rng.loaded = die
+            traps.fire(w, eid, me, why="drivers")
+            x, y = w.need(me, Position).square
+            toward = max(abs(pit[0] - 10), abs(pit[1] - 6)) - max(abs(pit[0] - x), abs(pit[1] - y))
+            if (toward, is_(w, me, Condition.PRONE)) != (far, die == 20):
+                wrong.append((die, pit, x, y))
+    out.that(not wrong, "t:144 shoves 2 toward the pit on a hit, prone, and 1 on a miss",
+             str(wrong))
+
+    # -- t:147: one roll, held against each defence.
+    got = []
+    for beaten in (1, 2, 4):
+        for at in ((12, 6), (10, 6)):
+            w, (me,), eid, trap = board("t:147", at)
+            total, sheet = 10 + int(trap.attack or 0), w.need(me, Defenses)
+            for n, d in enumerate(DEFENCES):
+                sheet.values[d] += (total if n < beaten else total + 5) - defence(w, me, d)
+            w.rng.loaded = 10
+            traps.fire(w, eid, me, why="drivers")
+            hurt = sum(e.amount for e in w.bus.log if isinstance(e, DamageApplied))
+            got.append((beaten, beaten <= hurt <= 6 * beaten, w.need(me, Position).square,
+                        is_(w, me, Condition.PRONE)))
+    out.that(got == [(1, True, (12, 6), False), (1, True, (10, 6), False),
+                     (2, True, (10, 6), False), (2, True, (10, 6), True),
+                     (4, True, (10, 6), False), (4, True, (10, 6), True)],
+             "**t:147: 1d6 for each defence it beats, and with two a pull, or prone inside**",
+             str(got))
+    w, (me,), eid, trap = board("t:147", (17, 8))
+    w.need(eid, Position).spans = frozenset({(10, 6), (17, 10)})
+    w.rng.loaded = 20
+    traps.fire(w, eid, me, why="drivers")
+    out.that(w.need(me, Position).square == (17, 10),
+             "t:147: one that lies on many squares pulls to the nearest of them",
+             str(w.need(me, Position).square))
+    w, (me,), eid, trap = board("t:147", (11, 6))
+    w.encounter = Encounter(w)
+    w.encounter.start()
+    out.that(sum(rounds(w, eid, 3)) >= 5, "t:147: and starting a turn beside it is an attack more",
+             str(struck(w, eid)))
+    rough = {sq for sq in w.grid.difficult if max(abs(sq[0] - 10), abs(sq[1] - 6)) <= 3}
+    out.that(rough == {(x, y) for x in (9, 10, 11) for y in (5, 6, 7)},
+             "t:147: it and the squares beside it are difficult", str(sorted(rough)))
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -128032,6 +128305,33 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
     out.that(told is not None and want in told.does,
              "**one that throws them somewhere and hides them says both**", str(told and told.does))
     world.despawn(eid)
+    for ref, lines in (
+        ("t:137", ("Hit: 1d10+3 damage, pulled 5 squares, grabbed (escape DC 16) if they are"
+                   " within 1 square of it",)),
+        ("t:142", ("Then an aura 1, one square wider each round",)),
+        ("t:144", ("Hit: 1d8 damage, knocked prone, pushed 2 squares toward the pit",
+                   "Miss: pushed 1 square toward the pit")),
+        ("t:147", ("Hit: 1d6 damage for each defense it gets past, if it gets past two defenses"
+                   " or more, knocked prone if they are on it, otherwise pulled 2 squares",
+                   "Attack: each creature within 2 squares, vs. any defense",
+                   "Everything within 1 square of it is difficult terrain once it is set off")),
+    ):
+        eid, trap = lay(ref)
+        told = shown(eid)
+        out.that(told is not None and set(lines) <= set(told.does), f"{ref} says all it does",
+                 str(told and told.does))
+        if ref == "t:142":
+            trap.woke, trap.size, trap.also = 1, 3, tuple(
+                (what, 3, *how[1:]) for what, *how in trap.grows)
+            told = shown(eid)
+            want = {"Set off: its aura reaches 3 squares",
+                    "On somebody coming within 3 squares, once each turn: them, vs. Reflex",
+                    "On somebody starting their turn within 3 squares, once each turn: them,"
+                    " vs. Reflex"}
+            out.that(told is not None and want <= set(told.does),
+                     "**and once it is set off, how far its aura reaches**",
+                     str(told and told.does))
+        world.despawn(eid)
 
     eid, trap = lay("t:7")
     waits = shown(eid)
@@ -128111,22 +128411,22 @@ def the_board_says_what_a_trap_can_do(out: Result) -> None:
             world.despawn(gone)
         stand(hero, (1, 1))
         eid, trap = lay(ref)
-        turns = 5 if ref == "t:189" else 0
+        turns = {"t:189": 5, "t:138": 3}.get(ref, 0)
         idle = shown(eid)
-        first = ("Then attacks at once, and on each of its next 5 turns" if turns
+        first = (f"Then attacks at once, and on each of its next {turns} turns" if turns
                  else "Then attacks at once, and every round")
         if first not in idle.does or "whoever set it off" in str(idle.does) \
                 or set(idle.covers) != set(traps.covers(world, eid)):
             odd.append((ref, idle.does, idle.covers))
         traps.keeps_on(world, eid, hero)
         said = []
-        for _ in range(6 if turns else 2):
+        for _ in range(turns + 1 if turns else 2):
             one = shown(eid)
             said.append(one.does[0])
             if bool(one.covers) != (one.does != ["Already set off"]):
                 odd.append((ref, one.does, one.covers))
             traps.tires(world, eid)
-        if said != ([*(f"Attacks every round, {n} more times" for n in (5, 4, 3, 2)),
+        if said != ([*(f"Attacks every round, {n} more times" for n in range(turns, 1, -1)),
                      "Attacks every round, 1 more time", "Already set off"] if turns
                     else ["Attacks every round"] * 2):
             odd.append((ref, said))
@@ -128604,7 +128904,7 @@ def the_board_says_what_a_danger_does(out: Result) -> None:
     out.that(told == f"{whose}: the pit ends",
              "what it leaves on somebody ends under its whole name", told)
     card = printed_rules("p1395")
-    out.that(made.pop("the pit", "") == "hole" and [*made.values()] == ["", ""],
+    out.that(made.pop("the pit", "") == "hole" and len(made) >= 2 and not any(made.values()),
              "and it is painted as what it is, and a power's zone is not", str(made))
     built = re.findall(r"^  (\w+)\(k(?:, colour)?\) \{$",
                        Path("web/props.js").read_text(), re.M)
@@ -254905,6 +255205,14 @@ DRIVERS = {
     "barred_not_offered": (
         a_barred_attack_is_not_offered,
         "somebody told they can't attack you is not offered the attack (#2746)",
+    ),
+    "fang_out": (
+        a_fang_comes_out_again,
+        "an item that hurts its wearer each turn can be taken out (#2749)",
+    ),
+    "traps_of_a_book": (
+        five_traps_of_one_adventure,
+        "five traps of one adventure do what their cards say (#2575)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

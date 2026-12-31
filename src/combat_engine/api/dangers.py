@@ -22,7 +22,8 @@ from .hits import instead, steps
 from .terms import OBSCURED, ROUGH
 
 _WHEN = {"enter": "entering", "start": "starting a turn here", "end": "ending a turn here"}
-_AGAINST = {"ac": "AC", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will"}
+_AGAINST = {"ac": "AC", "fortitude": "Fortitude", "reflex": "Reflex", "will": "Will",
+            "any": "any defense"}
 #: `next` and `start` are the end and the start of a turn, one round on.
 _LASTS = {"save": "save ends", "next": "until the end of their next turn",
           "start": "until the start of their next turn"}
@@ -197,7 +198,8 @@ def _harm(it: Trap) -> str:
     kinds = _and(list(it.any_type or it.damage_types), "or" if it.any_type else "and") \
         if it.any_type or it.damage_types else ""
     late = ("same type",) in it.woken_on and it.damage and not kinds
-    return "".join(_hit(it.damage, kinds, 0, "")) + (
+    each = " for each defense it gets past" if it.defence == "any" and it.damage else ""
+    return "".join(_hit(it.damage, kinds, 0, "")) + each + (
         " (rolled each time)" if it.any_type else " of the kind that set it off" if late else "")
 
 
@@ -304,7 +306,8 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
     said = ["Delayed for now"] if (it.delayed_until or 0) >= now > 0 else []
     if not awake:
         who = "one of you " if it.spares_foes or it.woken_by == "heroes" else ""
-        said.append(f"Set off by {_wakers(it, who)}")
+        said.append(f"Set off by {_wakers(it, who)}" if it.woke is None
+                    else f"Set off: its aura reaches {it.size} square{'s'[:it.size > 1]}")
         words = {what: how for what, *how in it.woken_on}
         if words.get("bloodied") == [True]:
             said.append("Then moves beside them")
@@ -317,6 +320,8 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
             turns = it.goes_on[1]
             said.append("Then attacks at once, and " + (
                 f"on each of its next {turns} turns" if turns else "every round"))
+        elif it.grows and it.woke is None:
+            said.append("Then an aura 1, one square wider each round")
         elif "again" in words:
             said.append(f"Can go off once each {words['again'][0]}")
         if "same type" in words:
@@ -339,7 +344,8 @@ def trap(it: Trap, awake: bool, now: int) -> list[str]:
         said.append("Escaping takes a standard action")
     said += _also(it)
     if it.roughens:
-        said.append("Its area is difficult terrain " + {
+        where = "Its area" if it.rough is None else f"Everything {_near(it.rough)} of it"
+        said.append(f"{where} is difficult terrain " + {
             "wakes": "once it is set off", "turn": "after that, until the end of its next turn",
             }.get(it.roughens, "after that"))
     if it.spares_foes or it.aims == "enemies":

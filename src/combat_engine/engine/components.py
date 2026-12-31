@@ -1083,6 +1083,15 @@ class Trap:
     #: The squares its burst covers are rough ground after: for the `fight`, to the end of
     #: its next `turn`, or for the fight from when it `wakes`. #2734.
     roughens: str = ""
+    #: How far that ground reaches, where it isn't as far as the burst.
+    rough: int | None = None
+    #: Its blast stays where it first fell: those squares, and empty until then. `None` for
+    #: one that turns about.
+    lies: frozenset[tuple[int, int]] | None = None
+    #: Once it is set off it is an aura, one square wider each round. These are its attacks
+    #: then: they become `also`, and their reach and `size` follow it. `woke` is that round.
+    grows: tuple[tuple[Any, ...], ...] = ()
+    woke: int | None = None
     #: There is nothing to hit until it is set off.
     hit_awake: bool = False
     #: Getting out of its hold takes a standard action, not a move.
