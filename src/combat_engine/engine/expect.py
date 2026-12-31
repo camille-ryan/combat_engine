@@ -576,13 +576,16 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return 0
-        extra = self._riders(who, crit=self.crit, swung=True, **kw)
-        plus = self._enhancement() + self._grip(dice)
+        # A later part of a hit: the bonuses went on with the first. #2702.
+        later = kw.get("hit") is not None
+        extra = Fraction(0) if later else self._riders(who, crit=self.crit, swung=True, **kw)
+        plus = 0 if later else self._enhancement() + self._grip(dice)
+        keen = 0 if later or not self.crit else self._high_crit_dice()
         if self._halves(who, crit=self.crit, swung=True, **kw):
             whole = Fraction(bonus + plus) + extra
             if self.crit:
-                self._dealt(who, ("flat", 0, (most(dice) + whole + mean(
-                    self._high_crit_dice())) // 2, 0, False, 0))
+                self._dealt(who, ("flat", 0, (most(dice) + whole + mean(keen)) // 2,
+                                  0, False, 0))
             elif whole.denominator == 1:
                 self._dealt(who, ("half", dice, int(whole), 0, False, 0))
             else:
@@ -595,8 +598,7 @@ class Ledger(Cast):
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self._dealt(who, ("full", dice, bonus, plus, self.crit,
-                          self._high_crit_dice() if self.crit else 0))
+        self._dealt(who, ("full", dice, bonus, plus, self.crit, keen))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.
         return int(mean(dice)) + bonus + 1
@@ -622,7 +624,7 @@ class Ledger(Cast):
         who = self._who(on)
         if who is None:
             return 0
-        total = amount + self._riders(who, **kw)
+        total = amount + (0 if kw.get("hit") is not None else self._riders(who, **kw))
         self._dealt(who, ("flat", 0, total // 2 if self._halves(who, **kw) else total,
                           0, False, 0))
         return amount

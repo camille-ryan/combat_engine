@@ -135282,6 +135282,8 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
         if kind is Ledger:
             c._setup([])
         c.result = AttackResult(hit=hit, critical=crit, target=them, natural=20)
+        if kw.pop("later", False):
+            kw["hit"] = c.result
         said = getattr(c, verb)(*a, on=them, **kw)
         return float(worth(c.lines)) if kind is Ledger else float(said or 0)
 
@@ -135290,7 +135292,11 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
              ("half on a miss", False, False, "half_damage", ("1d8", 2), {}),
              ("a flat amount", False, True, "flat", (5,), {}),
              ("a flat amount that is no attack", False, True, "flat", (5,),
-              {"from_attack": False})]
+              {"from_attack": False}),
+             # The bonus went on with the hit's first damage. #2702.
+             ("a later part of a hit", False, True, "damage", ("1d8", 2), {"later": True}),
+             ("a later part of a critical", True, True, "damage", ("1d8", 2), {"later": True}),
+             ("a later flat part of a hit", False, True, "flat", (5,), {"later": True})]
     # What the item in hand adds to a critical is not what this half asks.
     mods.items = [m for m in standing if m.what not in ("damage", "crit_damage")]
     bare = list(mods.items)
@@ -135299,7 +135305,8 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     lay.bonus("damage", 4, on=me, until=When.ENCOUNTER, label="flat")
     lay.bonus("crit_damage", 0, dice="4d1", on=me, until=When.ENCOUNTER, label="crit")
     want = {"a hit": 4, "a critical": 8, "half on a miss": 4, "a flat amount": 4,
-            "a flat amount that is no attack": 0}
+            "a flat amount that is no attack": 0, "a later part of a hit": 0,
+            "a later part of a critical": 0, "a later flat part of a hit": 0}
     for n, c, h, v, a, k in blows:
         real = one(Cast, c, h, v, *a, **k) - plain[n][0]
         said = one(Ledger, c, h, v, *a, **k) - plain[n][1]
