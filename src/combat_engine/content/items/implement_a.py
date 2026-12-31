@@ -3097,7 +3097,7 @@ def i1832x1(c: Cast) -> None:
         from combat_engine.engine.query import squares as _squares
 
         if _squares(c.world, ev.target) & set(origin):
-            c.damage("1d6", DamageType.FIRE, on=ev.target)
+            c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
 
     c.watch(Hit, in_the_origin, until=When.ENCOUNTER, on=me, label=c.ref)
 
