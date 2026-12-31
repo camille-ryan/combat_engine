@@ -43719,8 +43719,9 @@ def a_trap_that_misses_does_what_its_card_says(out: Result) -> None:
                         for m in re.finditer(r"Miss ?:", cards[ref]))
         for what, *rest in untyped(does):
             how = untyped(rest)
-            want = words.get(what, f"{what[:4]}.*" + (str(how[0]) if what in (
-                "push", "pull", "slide") and how[0] > 1 else "")).format(*how)
+            far = how[0] if what in ("push", "pull", "slide") else 1
+            far = r"(adjacent to|outside) the burst" if far == "out" else "" if far == 1 else far
+            want = words.get(what, f"{what[:4]}.*{far}").format(*how)
             if not re.search(want, line, re.I) and ref not in ("t:914", "t:1048", "t:44"):
                 wrong.append((ref, what))
         world, who, eid = board(ref, at=(9, 6) if does[0][0] == "pull" else (5, 6))
