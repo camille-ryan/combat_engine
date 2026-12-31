@@ -120572,6 +120572,55 @@ def a_damage_type_goes_where_a_type_belongs(out: Result) -> None:
              "**i1832x1 adds 1d6 fire to whoever stands on the middle square**", str(got))
 
 
+def the_ability_an_attack_rolled(out: Result) -> None:
+    """A row that pays "the ability modifier to the attack" asked an attack that offers two
+    for one of them, and the fight crashed. #2724."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Powers, Stats
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Ability, Team
+
+    def board(row: str, *known: str, **mods: int) -> tuple[World, int, int, list[int]]:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character(
+            cls="warlock", level=1, feats=[row] if row[0] == "f" else ["f166"], race="r7"), (5, 5))
+        for a in Ability:
+            world.need(me, Stats).scores[a] = 10 + 2 * mods.get(a.value, 0)
+        foe = dummy.spawn(world, 1, (6, 5), team=Team.ENEMY)
+        world.need(me, Powers).known += [r for r in (row, *known) if r[0] == "p"]
+        fight = Encounter(world)
+        fight.start()
+        world.turn = me
+        got: list[int] = []
+        world.bus.on(DamageApplied, lambda ev: got.append(ev.amount)
+                     if ev.target == foe and ev.detail == row else None)
+        return world, me, foe, got
+
+    def stung(shot: str, **mods: int) -> int:
+        world, me, foe, got = board("f1342", shot, **mods)
+        world.rng.loaded = 15
+        use(world, me, shot, targets=[foe], spend=False)
+        out_ = sum(got)
+        world.turn = foe
+        use(world, foe, "dummy:mba", targets=[me], spend=False)
+        assert out_ == 0, "premise: it waits to be attacked"
+        return sum(got)
+
+    for shot in ("p1333", "p1457", "p12887", "p7402"):
+        line = must(REGISTRY[shot].attack, shot)
+        assert line.ability == (Ability.CHA, Ability.CON), shot
+        out.that((stung(shot, cha=4, con=2), stung(shot, cha=1, con=3)) == (4, 3),
+                 f"**f1342 pays the better of the two for {shot}**")
+    plain = next(r for r, p in sorted(REGISTRY.items()) if p.cls == "wizard" and p.attack
+                 and p.usage.value == "at-will" and p.attack.ability is Ability.INT
+                 and p.reach.kind == "ranged" and not p.todo)
+    out.that(stung(plain, int=3, cha=5) == 3, "and the one there is for an attack with one", plain)
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -250464,6 +250513,9 @@ DRIVERS = {
         shrouds_are_hung_and_paid,
         "the assassin hangs its shrouds before the blow, and every one of them can be paid",
     ),
+    "rolled_ability": (
+        the_ability_an_attack_rolled,
+        "a row that pays the modifier of an attack knows which of two it rolled (#2724)"),
     "a_shot_that_spreads_sees_who_stands_there": (
         a_shot_that_spreads_sees_who_stands_there,
         "the AI counts who stands beside the target of a shot that spreads",

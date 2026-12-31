@@ -241,8 +241,12 @@ def _arcane_at_will(ref: str) -> bool:
     )
 
 
-def _mod_of(c: Cast, ability: Ability | None) -> int:
-    return getattr(c, f"{ability.value}_mod", 0) if ability is not None else 0
+def _mod_of(c: Cast, ref: str) -> int:
+    """The modifier that power rolls with. A line may offer two abilities. #2724."""
+    line = getattr(get(ref), "attack", None)
+    if line is None or line.ability is None:
+        return 0
+    return c.stats.mod(line.ability_for(c.world, c.me, ref))
 
 
 def _dtype_of(ref: str) -> DamageType:
@@ -2906,8 +2910,7 @@ def f1342(c: Cast) -> None:
         if ev.attacker != me or not _arcane_at_will(ev.power):
             return
         foe = ev.target
-        p = get(ev.power)
-        amount = _mod_of(c, p.attack.ability if p and p.attack else None)
+        amount = _mod_of(c, ev.power)
         dtype = _dtype_of(ev.power)
         if amount <= 0:
             return
