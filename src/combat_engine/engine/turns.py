@@ -312,6 +312,8 @@ class Encounter:
         self.index = 0
         #: What somebody does at a count of its own, outside its turn. `acts_at`. #2738.
         self.counts: list[_AtCount] = []
+        #: Who came into the order beside whom, so the next comes after them.
+        self.came_beside: dict[int, int] = {}
         #: The count being played now, 0 for none. `_turn_stamp`.
         self._at_count = 0
         self.started = False
@@ -658,9 +660,9 @@ class Encounter:
         it is a printed rule rather than a convenience: a creature summoned
         onto its summoner's count acts in the same part of the round every
         time, and one that rolls its own does not. Given it, nothing is
-        rolled -- the count is copied -- and `_splice` then lands it
-        **after** that creature, because the loop inserts before the first
-        slot holding a *lower* count and an equal one is not lower.
+        rolled -- the count is copied -- and it lands **directly after** that
+        creature, and after whoever else came beside it, even where somebody
+        else has the same count.
 
         A `beside` that is not in the order falls back to rolling. That is
         the honest answer rather than a raise: the conjurer can have left
@@ -693,7 +695,12 @@ class Encounter:
                 + init.bonus
                 + level_term(self.world, eid, init.scale)
             )
-        where = self._splice(eid, init.rolled)
+        after = None
+        if theirs is not None and beside in self.order:
+            self.came_beside[eid], after = beside, self.order.index(beside) + 1
+            while after < len(self.order) and self.came_beside.get(self.order[after]) == beside:
+                after += 1
+        where = self._splice(eid, init.rolled, after)
         self.arm_traits_of(eid)
         return where
 
@@ -732,10 +739,10 @@ class Encounter:
             finally:
                 self._at_count = 0
 
-    def _splice(self, eid: int, rolled: int) -> int:
-        """Insert a slot by initiative, keeping the current turn's place."""
-        where = len(self.order)
-        for i, other in enumerate(self.order):
+    def _splice(self, eid: int, rolled: int, at: int | None = None) -> int:
+        """Insert a slot by initiative, or at `at`, keeping the current turn's place."""
+        where = len(self.order) if at is None else at
+        for i, other in enumerate(self.order if at is None else ()):
             init = self.world.get(other, Initiative)
             if init is not None and init.rolled < rolled:
                 where = i
