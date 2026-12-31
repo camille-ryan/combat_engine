@@ -93,7 +93,9 @@ export function entriesOf(s, moves) {
     const reason = usable.length ? null : options[0].cost_note || "no action left";
     // What one of these is about is only in the choice itself.
     const told = SAYS_ITSELF[kind] && (options.length === 1 ? sentence(options[0].label) : SAYS_ITSELF[kind]);
-    add(kind, label || told || sentence(kind), text, reason, { pick: { options: usable.map((o) => o.index) } });
+    // Two ways that cost differently are two sentences.
+    const takes = [...new Set(options.map((o) => o.text).filter(Boolean))].join(". Or: ");
+    add(kind, label || told || sentence(kind), text || takes, reason, { pick: { options: usable.map((o) => o.index) } });
   }
   for (const b of s.basics || []) {
     if (!kinds.has(b.kind)) add(b.kind, b.label, b.text, b.reason, { pick: { options: [] } });

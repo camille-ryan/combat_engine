@@ -37,7 +37,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.actions import legal
 from combat_engine.engine.basic import MELEE, RANGED
-from combat_engine.engine.components import Mod, Movement, Trap
+from combat_engine.engine.components import Mod, Mods, Movement, Trap
 from combat_engine.engine.dsl import (
     aim_points,
     area_of,
@@ -873,6 +873,7 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         kind=action.kind,
         label=_option_label(session, action, p, actor),
         cost=action.cost.value,
+        text=_takes(session, action, actor) if actor else "",
         targets=_aimed_at(session, action),
         **_choice(session, action),
         dest=action.dest,
@@ -892,6 +893,27 @@ def option_dto(session: Session, index: int, action: Action) -> dto.OptionDTO:
         if actor
         else 0.0,
     )
+
+
+def _takes(session: Session, action: Action, actor: int) -> str:
+    """Getting up and getting free: the action it takes, which a foe can make dearer, and
+    the roll, which can fail with the action gone. #2737."""
+    from combat_engine.engine.escape import fastened, grabbed
+
+    world, roll, dc = session.world, "", 0
+    if action.kind == "stand":
+        mods = world.get(actor, Mods)
+        dc = mods.total("stand_dc", {}) if mods is not None else 0
+        roll = "Strength" if dc > 0 else ""
+    elif action.kind == "escape":
+        roll = "the better of Acrobatics and Athletics"
+        hold = None if grabbed(world, actor) else fastened(world, actor)
+        dc = hold.escape_dc if hold is not None else 0
+    else:
+        return ""
+    said = f"Takes your {_pays(session, action).value} action"
+    return said + (f". Roll {roll}{f' against DC {dc}' if dc else ''}. "
+                   "A failed try still uses the action" if roll else "")
 
 
 def _notes(session: Session, action: Action, p) -> list[str]:  # noqa: ANN001

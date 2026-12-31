@@ -22,6 +22,7 @@ import atexit
 import contextlib
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -8504,7 +8505,10 @@ def _check_view(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
     check.that(above < 0.14 and below < 0.05, "the board fills the height of the table",
                f"{above:.0%} free above, {below:.0%} below")
 
-    at = (wide * 0.62, high * 0.55)
+    # Well inside a square: beside a line, a pixel's drift is the next one.
+    at = min(((x, y) for x, y in on
+              if len({_over(page, x + dx, y) for dx in (-12, 0, 12)}) == 1),
+             key=lambda p: math.dist(p, (wide * 0.62, high * 0.55)))
     was = _over(page, *at)
     page.mouse.move(box["x"] + at[0], box["y"] + at[1])
     for _ in range(12):

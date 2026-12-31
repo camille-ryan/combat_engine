@@ -939,6 +939,7 @@ function optionButton(s, o) {
   // gone is paid for out of the standard, and the player was finding that out
   // afterwards by looking for the attack they no longer had.
   if (o.cost_note) b.appendChild(div("option-cost", o.cost_note));
+  if (o.text) b.appendChild(div("option-note", o.text));
   for (const n of o.notes || []) b.appendChild(div("option-note", n));
 
   b.addEventListener("mouseenter", (ev) => {
