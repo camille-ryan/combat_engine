@@ -1,26 +1,23 @@
 """A story's fight, with the player's own hero in the player's hands. #2161.
 
 The story plays its fights on its own thread and asks a policy what everybody does.
-`Seat.sit` hands it one that asks the player for the heroes they hold and the computer
+`Seat.sit` hands it `Hands`, which asks the player for the heroes they hold and the computer
 for the rest, so turns, reactions and choices inside a power all come through one door.
 
-Two threads, and one of them moves at a time. The story's is the only one that touches
-the world. A request says what the player chose, lets the story play on, and waits
-until it is the player's move again. So a companion's turn runs inside the player's
-request, as a monster's does in a single fight.
+A companion's turn runs inside the player's request, as a monster's does. `hands.py` has
+how the two sides wait for each other.
 """
 
 from __future__ import annotations
 
 import re
-import threading
 import uuid
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from combat_engine.engine import Action, Encounter, World, legal, perform
+from combat_engine.engine import Encounter, World
 from combat_engine.engine.components import Health, Side, Team
 from combat_engine.engine.query import alive, can_act, mind
 from combat_engine.policy import spending, threat
@@ -29,16 +26,15 @@ from combat_engine.story.plain import listed
 from combat_engine.story.seat import Tally, Way
 from combat_engine.story.table import characters
 
-from . import asks, dangers, picking, whose
+from . import asks, dangers, whose
+from .hands import FOR_ME, Hands, Question
 from .render import _speed, _wet, one_thing
-from .session import SESSIONS, Question, Session
+from .session import SESSIONS, Session
 from .wire import Wire
 
 if TYPE_CHECKING:
     from .story import Story
 
-#: The player's answer when the computer is to go on from here.
-FOR_ME = object()
 #: The player's answer to an offer they do not take.
 LEAVE = "Not this turn"
 
@@ -53,78 +49,28 @@ class StoryFight(Session):
     seat: Seat | None = None
     #: False once the player has said "play it for me".
     by_hand: bool = True
-    over: bool = False
-    #: True while the story plays and the player waits.
-    playing: bool = True
     #: What stops the party running, as the last turn began. None before the first.
     stuck: str | None = None
-    #: How the party runs once this turn is over: `away.CARRY` or `ALONE`.
-    runs: str = ""
     left: bool = False
     #: What running would come to, each way there is to do it.
     ways_out: Callable[[], list[dict[str, str]]] = list
-    _said: Any = None
-    _baton: threading.Condition = field(default_factory=threading.Condition)
 
     # -- the story's side ---------------------------------------------------
 
     def ask(self, question: Question | None) -> Any:
         """Stop until the player has chosen: an answer, or with no question an action."""
-        with self._baton:
-            self.gate.question = question
-            self.playing = False
-            self._baton.notify_all()
-            self._baton.wait_for(lambda: self.playing)
-            return self._said
+        self.gate.question = question
+        return self.baton.wait()
 
     def close(self) -> None:
         """Nothing more will be asked. The board stays, to be looked at."""
-        with self._baton:
-            self.gate.question = None
-            self.over, self.playing = True, False
-            self._baton.notify_all()
+        self.gate.question = None
+        self.baton.close()
+
+    def holds(self, eid: int) -> bool:
+        return self.by_hand and eid in self.mine
 
     # -- the player's side --------------------------------------------------
-
-    def _hand(self, said: Any) -> None:
-        with self._baton:
-            if self.playing or self.over:
-                return
-            self.gate.question = None
-            self._said, self.playing = said, True
-            self._baton.notify_all()
-            self._baton.wait_for(lambda: not self.playing)
-
-    def settled(self) -> None:
-        """Wait until the board stands still, so that nobody reads it half moved."""
-        with self._baton:
-            self._baton.wait_for(lambda: not self.playing)
-
-    @property
-    def awaiting(self) -> bool:
-        return not (self.over or self.playing)
-
-    def options(self) -> list[Action]:
-        return super().options() if self.awaiting else []
-
-    def act(self, index: int, whom: Sequence[int] = ()) -> None:
-        options = self.options()
-        if not 0 <= index < len(options):
-            raise IndexError(f"no option {index}")
-        actor = self.current
-        self._hand(picking.aimed(self.world, actor, options[index], whom)
-                   if whom and actor is not None else options[index])
-
-    def answer(self, index: int) -> None:
-        question = self.gate.question
-        if question is not None:
-            self._hand(question.options[max(0, min(index, len(question.options) - 1))])
-
-    def end_turn(self) -> None:
-        for option in self.options():
-            if option.kind == "end":
-                self._hand(option)
-                return
 
     def running(self) -> dict[str, Any] | None:
         """What the page says about running from this fight. #2245."""
@@ -190,85 +136,6 @@ class StoryFight(Session):
         """The computer plays the rest, from wherever the fight is."""
         self.by_hand = False
         self._hand(FOR_ME)
-
-
-class Hands:
-    """A policy: the player's for the heroes they hold, the computer's for the rest."""
-
-    def __init__(self, fight: StoryFight, seat: Seat) -> None:
-        self.fight, self.seat, self.computer = fight, seat, fight.policy
-        #: The story's own, which `sit` runs on.
-        self.thread = threading.current_thread()
-
-    def _moves(self, actor: int) -> bool:
-        """Does the player choose this one's move? Whoever dominates it does. #2587."""
-        return self._held(mind(self.fight.world, actor))
-
-    def _held(self, actor: int) -> bool:
-        # A roll made while the page is drawn can ask something too. That is a request
-        # reading the board, and one that waited here would wait for itself.
-        return (self.fight.by_hand and actor in self.fight.mine
-                and threading.current_thread() is self.thread)
-
-    def _ask(self, question: Question | None) -> Any:
-        self.seat.show()
-        return self.fight.ask(question)
-
-    def act(self, world: World, encounter: Encounter, actor: int,
-            options: list[Action]) -> Action:
-        """The player's whole turn, and then the end of it.
-
-        Played here and not one action at a time, because `take_turn` stops after a
-        dozen: a guard for the computer, and no rule.
-        """
-        while self._moves(actor):
-            end = next(o for o in options if o.kind == "end")
-            down = world.need(actor, Health).hp <= 0 and len(options) == 1
-            # Won in the middle of the turn, or down or dead with nothing to choose.
-            if encounter.winner is not None or down or self.fight.runs:
-                return end
-            choice = self._ask(None)
-            if choice is FOR_ME:
-                break
-            if choice.kind == "end":
-                return choice
-            perform(world, encounter, actor, choice)
-            options = legal(world, encounter, actor)
-        return self.computer.act(world, encounter, actor, options)
-
-    def decide(self, world: World, actor: int, kind: str, options: list[Any],
-               prompt: str) -> Any:
-        # A choice made while the fight is set out is no move, as in a single fight.
-        held = self._held(actor) if kind == "trigger" else self._moves(actor)
-        if held and self.fight.encounter.started and len(options) > 1:
-            if kind == "trigger" and (
-                    said := asks.settled(self.fight, actor, options)) is not None:
-                return said
-            said = self._ask(Question(kind, actor, prompt, list(options)))
-            if said is not FOR_ME:
-                return said
-        return self.computer.decide(world, actor, kind, options, prompt)
-
-    def trigger(self, world: World, encounter: Encounter, actor: int,
-                options: list[Any], prompt: str) -> Any:
-        if self._held(actor) and encounter.started:
-            if (said := asks.settled(self.fight, actor, options)) is not None:
-                return said
-            said = self._ask(Question("trigger", actor, prompt, list(options)))
-            if said is not FOR_ME:
-                return said
-        return self.computer.trigger(world, encounter, actor, options, prompt)
-
-    def react(self, world: World, encounter: Encounter, actor: int,
-              window: Any) -> Action | None:
-        """The computer says which attack fits the opening, the player whether."""
-        choice = self.computer.react(world, encounter, actor, window)
-        if choice is not None and self._held(actor):
-            who = self.fight.wire.label(window.provoker)
-            said = self._ask(Question(
-                "opening", actor, f"{who} gives you an opening. Attack?", [True, False]))
-            return choice if said is FOR_ME or said else None
-        return choice
 
 
 def _one_of(name: str, n: int) -> str:
@@ -432,6 +299,7 @@ class Seat:
             level=min(s.level for s in campaign.party.sheets), scaling="full",
             saved=dict(zip(party, campaign.party.sheets, strict=False)), mine=mine,
             seat=self)
+        self.fight.baton.playing = True
         self.fight.doorways = self._doorways(world)
         scene = self.story.module.scenes.get(campaign.scene or "")
         if scene is not None:
@@ -470,8 +338,7 @@ class Seat:
                                words.strip().replace(" -- ", " \u2014 ")))
 
     def holds(self, actor: int) -> bool:
-        return (self.fight is not None and self.fight.by_hand
-                and actor in self.fight.mine)
+        return self.fight is not None and self.fight.holds(actor)
 
     def offer(self, actor: int, ways: list[Way], tally: Tally | None = None) -> int | None:
         """Something else to do here. The last answer is to leave it, and costs nothing."""

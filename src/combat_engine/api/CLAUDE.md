@@ -3,7 +3,7 @@
 Engine state → DTOs → the page. `app.py` (endpoints), `session.py` (one
 encounter held across requests), `day.py` (several of them in a row),
 `dto.py` (what crosses the wire), `render.py` (state → what the page draws),
-`hero.py`, `hero_gear.py` and `starting.py` (making a hero), `wire.py` (ids → names), `mini.py` (which parts a paper mini is made of), `naming.py` (names in the DM's text), `sums.py` (what a number in the log is made of), `terms.py` and `shorter.py` (what a square or zone does, in short terms), `dangers.py` and `hits.py` (what a danger or a trap does), `combos.py` (what goes well with the party), `warming.py` (loads a story's model early), `skilled.py` (who is best at each skill), `whose.py` (who plays whom in a fight), `asks.py` (when a power asks first: its table is the one place the cases are named), `crew.py` (keeping a story's heroes as a group), `picking.py` (whom an "up to N" power hits), `purse.py` (gold and XP), `choosing.py` (what a found item asks its owner), `feedback.py` (what a player says, kept in `logs/feedback/`), `readying.py` (what is made ready after a night's sleep).
+`hero.py`, `hero_gear.py` and `starting.py` (making a hero), `wire.py` (ids → names), `mini.py` (which parts a paper mini is made of), `naming.py` (names in the DM's text), `sums.py` (what a number in the log is made of), `terms.py` and `shorter.py` (what a square or zone does, in short terms), `dangers.py` and `hits.py` (what a danger or a trap does), `combos.py` (what goes well with the party), `warming.py` (loads a story's model early), `skilled.py` (who is best at each skill), `whose.py` (who plays whom in a fight), `asks.py` (when a power asks first: its table is the one place the cases are named), `hands.py` (who answers for whom), `crew.py` (keeping a story's heroes as a group), `picking.py` (whom an "up to N" power hits), `purse.py` (gold and XP), `choosing.py` (what a found item asks its owner), `feedback.py` (what a player says, kept in `logs/feedback/`), `readying.py` (what is made ready after a night's sleep).
 
 Global rules are in the root `CLAUDE.md`.
 
@@ -44,11 +44,11 @@ that one.
 * **A DTO field is a contract with `web/`.** No generated client and no
   shared schema: `web/app.js` reads field names by hand. Renaming one is a
   two-component change; adding one is not.
-* **`session.py` holds the turn machinery.** A question asked from inside
-  somebody else's action cannot be answered, because the answer arrives on a
-  request this one is blocking. `_theirs` guards it, and the guard must cover
-  **everything that runs while it is not the player's move** — two
-  `advance()` calls sat just outside it and deadlocked the API.
+* **Every fight asks through `hands.py`**, a single one and a story's alike, on
+  anybody's turn. The fight runs on its own thread and only that one touches
+  the world; a request hands it the answer and waits. **Never ask from another
+  thread**: a request that waited there would wait for itself. Nothing the
+  fight's thread keeps may hold the `Session`, or no fight is ever let go of.
 * **Encounter setup is duplicated** between `session.py` and
   `scripts/fight.py`, with the `replay` fixtures pinning the *scripts* copy.
   Change composition in one and the other silently diverges and `replay`

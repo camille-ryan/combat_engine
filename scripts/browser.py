@@ -874,7 +874,7 @@ def _check_full_bars(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         want.update(seed=3, level=10, pcs=[cls] * 3)
         page.goto(base)
         icons = page.locator("#bar .bar-group").first.locator(".bar-icon")
-        icons.first.wait_for()
+        _became(page, lambda icons=icons: _none_asked(page) and icons.count() > 0, 30000)
         if not page.locator("#order .unit.current").inner_text().lower().count(cls):
             check.skip("the fullest bars take one row", f"it is not the turn of a {cls}")
             page.close()
@@ -1056,7 +1056,15 @@ def _check_sums(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         if route.request.method == "POST" else route.continue_())
     page.goto(base)
     numbers = page.locator("#log .narration .sum")
-    came = _became(page, lambda: numbers.count() >= 3, 40000)
+    ends = page.locator("#bar:not(.busy) .bar-end:enabled")
+
+    def rolled() -> bool:
+        """Turns go by until there are three, and then nothing is left to answer."""
+        if _none_asked(page) and numbers.count() < 3 and ends.count():
+            ends.click()
+        return numbers.count() >= 3 and _none_asked(page) and ends.count() > 0
+
+    came = _became(page, rolled, 40000)
     check.that(came, "the rolls and the damage in the log can be pointed at",
                f"{numbers.count()} of 3")
     if not came:
@@ -3374,7 +3382,12 @@ def _check_asks(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             return
         now = page.request.post(f"{base}/api/encounter", data={
             "seed": 65, "level": 3, "pcs": party}).json()
-        fight, me = f"{base}/api/encounter/{now['id']}", now["current"]
+        fight = f"{base}/api/encounter/{now['id']}"
+        while asked := now["pending"]:  # a foe's turn, before the hero's first
+            now = page.request.post(f"{fight}/decide", data={
+                "actor_id": asked["chooser"], "answer_index": (
+                    0 if asked["kind"] == "opening" else len(asked["answers"]) - 1)}).json()
+        me = now["current"]
         if settle["said"]:
             page.request.post(f"{fight}/habit", data={
                 "actor": me, "power": power, "line": "attack.hit", "said": settle["said"]})
@@ -5636,6 +5649,7 @@ def _play_on(page, rounds: int) -> int:  # noqa: ANN001
     landed = 0
     for _ in range(rounds):
         page.wait_for_timeout(120)
+        _became(page, lambda: _none_asked(page))
         # The action list is disabled while the board is still playing the
         # events behind the snapshot it is showing -- acting then would send
         # an option index the server has already moved past. So wait for it
@@ -5843,6 +5857,7 @@ def _check_enemies_animate(page, check: Checks) -> None:  # noqa: ANN001
         end = page.locator(
             "#actions button:not([disabled])"
         ).filter(has_text=re.compile("end turn", re.I))
+        _became(page, lambda: _none_asked(page))
         try:
             end.first.click(timeout=5000)
             landed += 1
@@ -6388,6 +6403,24 @@ def _board_now(url: str) -> bool:
     return "/api/encounter" in url and not url.endswith("/open")
 
 
+#: The answers that can give the player their first turn: the new fight's own, and the one
+#: after a foe's turn asked something. What a check puts in goes on both. #2704.
+STARTS = re.compile(r"/api/encounter$|/decide$")
+
+
+def _none_asked(page) -> bool:  # noqa: ANN001
+    """Say no to what a foe's turn asks the player, if it asks; True once nothing is. #2704.
+
+    For a wait that wants the player's next turn. Not a real click: beside the 3D table
+    the list of answers is there and hidden.
+    """
+    return not page.evaluate("""() => {
+        const said = [...document.querySelectorAll("#actions .pending-answer")];
+        if (said.length && !said.at(-1).disabled) said.at(-1).click();
+        return said.length;
+    }""")
+
+
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
     """Start a fresh fight from the page's own form, on a known seed.
 
@@ -6421,6 +6454,19 @@ def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa
         while (not served or served[-1]["id"] != fight) and time.monotonic() < deadline:
             page.wait_for_timeout(100)
     page.wait_for_timeout(600)
+    # A foe's turn may ask something before a hero has moved. #2704. Everybody takes an
+    # opening and uses nothing else, so that a seed gives the same board every time.
+    at = f"{page.url.split('?')[0].rsplit('/', 1)[0]}/api/encounter/{fight}"
+    for _ in range(20):
+        now = page.request.get(at).json()
+        if not (asked := now["pending"]):
+            break
+        said = page.locator("#actions .pending-answer:enabled")
+        _settled(page, "#actions .pending-answer:enabled", len(asked["answers"]))
+        with page.expect_response(re.compile(r"/decide$")):
+            # Not a real click: beside the 3D table this list is there and hidden.
+            said.nth(0 if asked["kind"] == "opening" else -1).evaluate("(e) => e.click()")
+        page.wait_for_timeout(300)
     # **The action list is drawn separately from the board, and every caller
     # reads it.** The waits above settle the tokens and the snapshot; nothing
     # waited on the list of things to do, so a caller reading labels straight
@@ -6672,7 +6718,8 @@ def _no_dice_unless_asked(page, check: Checks, end, quiet: int) -> int:  # noqa:
                "dice are off until somebody ticks them")
     end.first.click()
     page.wait_for_timeout(300)
-    _became(page, lambda: not _table(page).get("playing") and end.first.is_enabled(), 60000)
+    _became(page, lambda: _none_asked(page) and not _table(page).get("playing")
+            and end.count() > 0 and end.first.is_enabled(), 60000)
     seen = [seq for seq in _rolls(page) if seq > quiet]
     check.that(bool(seen) and not _table(page).get("dice"),
                "without the tick no die is on the table, and the log has the rolls",
@@ -7025,7 +7072,8 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     who = served[-1]["current"]
     _became(page, lambda: page.locator("#bar .bar-end").is_enabled())
     page.locator("#bar .bar-end").click()
-    check.that(_became(page, lambda: served[-1]["current"] != who, timeout=15000),
+    check.that(_became(page, lambda: _none_asked(page) and served[-1]["current"] != who,
+                       timeout=15000),
                "End turn on the bar ends it", f"still {who}")
     _check_bar_unnamed(page, check, state)
     _check_weapons(page, check, served)
@@ -7090,7 +7138,7 @@ def _check_weapons(page, check: Checks, served: list[dict]) -> None:  # noqa: AN
             page.locator("#actions .option", has_text=name).first.click()
             page.locator(f'#board .token[data-actor="{foe}"]').click(force=True)
             asked, answers = page.locator("#actions .pending-prompt"), page.locator(
-                "#actions .pending-prompt ~ .option", has_text=" the ")
+                "#actions .pending-prompt ~ .option", has_text=re.compile(r" the \w"))
         came = _became(page, lambda: asked.count() == 1 and answers.count() == 2)
         said = answers.all_inner_texts()
         check.that(came and asked.inner_text() == "Which weapon?"
@@ -7305,14 +7353,14 @@ def _check_stab(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
                                        if now["options"][i]["way"] != "shoot"]
             route.fulfill(response=answer, json=now)
 
-        page.route("**/api/encounter", disarm)
+        page.route(STARTS, disarm)
         state, power, near, far = begin()
         click(state, far)
         _became(page, lambda: page.locator("#bar .bar-prompt").count() > 0)
         said = choices.all_inner_texts()
         check.that(len(said) == 1 and "throw the" in said[0] and "opportunity attack" in said[0]
                    and not sent, "nor with only one weapon to throw", f"{said} {sent}")
-        page.unroute("**/api/encounter")
+        page.unroute(STARTS)
 
         # The flat board has no bar to put the button on.
         page.locator("#tabletop").set_checked(False)
@@ -7345,6 +7393,8 @@ def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     def asks(route) -> None:  # noqa: ANN001
         answer = route.fetch()
         now = answer.json()
+        if now["pending"]:  # a foe's turn asks; the player's own comes after
+            return route.fulfill(response=answer)
         foe.update(next(a for a in now["actors"] if a["side"] != "pc"))
         now["pending"] = {"kind": "way", "chooser": now["current"], "prompt": "Fire it?",
                           "about": foe["squares"], "default": -1, "answers": [
@@ -7354,7 +7404,7 @@ def _check_shown(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
                                "shows": [], "actor": None}]}
         route.fulfill(response=answer, json=now)
 
-    makes = re.compile(r"/api/encounter$")
+    makes = STARTS
     page.route(makes, asks)
     _restart(page, START_SEED, served)
     page.unroute(makes)
@@ -7389,6 +7439,8 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     def asks(route) -> None:  # noqa: ANN001
         answer = route.fetch()
         now = answer.json()
+        if now["pending"]:  # a foe's turn asks; the player's own comes after
+            return route.fulfill(response=answer)
         foes[:] = [a for a in now["actors"] if a["side"] != "pc"][:2]
         now["pending"] = {"kind": "choose", "chooser": now["current"], "prompt": "Who?",
                           "default": 0, "answers": [
@@ -7403,9 +7455,8 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
         # The board as it was: refused, the browser would log an error of its own.
         route.fulfill(json=served[-1])
 
-    makes, says = re.compile(r"/api/encounter$"), re.compile(r"/decide$")
+    makes, says = STARTS, re.compile(r"/decide$")
     ways, lit = page.locator("#bar .bar-choice"), page.locator("#highlights .hl-affected")
-    page.route(says, heard)
     try:
         for table in (True, False):
             where = "the table" if table else "the flat board"
@@ -7413,6 +7464,7 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
             page.route(makes, asks)
             _restart(page, START_SEED, served)
             page.unroute(makes)
+            page.route(says, heard)
             rows = ways if table else page.locator("#actions .pending-answer")
             _became(page, lambda rows=rows: rows.count() == 2 and rows.first.is_enabled())
             rows.nth(1).dispatch_event("mouseenter")
@@ -7433,6 +7485,7 @@ def _check_who(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
             _became(page, lambda: bool(sent), 5000)
             check.that([s["answer_index"] for s in sent] == [1],
                        f"and on {where} pressing the creature picks it", f"{sent}")
+            page.unroute(says)
     finally:
         page.unroute(says)
         page.locator("#tabletop").set_checked(True)
@@ -7452,7 +7505,7 @@ def _check_surprise_round(page, check: Checks, served: list[dict]) -> None:  # n
         route.fulfill(response=answer, json=said)
 
     prompt, seen = page.locator("#bar .bar-prompt"), []
-    makes = re.compile(r"/api/encounter$")
+    makes = STARTS
     for turn in ({}, {"economy": {"spent": ["standard", "move", "minor"], "buys": {}}},
                  {"economy": {"spent": ["standard", "move", "minor"], "buys": {}}, "ends": True}):
         now.clear()
@@ -7497,7 +7550,7 @@ def _check_plain_words(page, check: Checks, served: list[dict]) -> None:  # noqa
         now["roster"] = [p for p in now["roster"] if p["basic"]]
         route.fulfill(response=answer, json=now)
 
-    makes = re.compile(r"/api/encounter$")
+    makes = STARTS
     page.route(makes, stopped)
     _restart(page, START_SEED, served)
     page.unroute(makes)
@@ -7660,7 +7713,7 @@ def _check_bar_waits(page, check: Checks, served: list[dict]) -> None:  # noqa: 
     page.locator("#bar .bar-end").click()
     waited = _became(page, lambda: bar.count() == 1, 10000)
     _set_speed(page, "instant")
-    check.that(waited and _became(page, lambda: bar.count() == 0, 30000),
+    check.that(waited and _became(page, lambda: _none_asked(page) and bar.count() == 0, 30000),
                "the bar looks asleep while the dice roll, and wakes after", f"slept: {waited}")
 
 
@@ -8526,7 +8579,7 @@ def _check_view(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN00
 
     def awake() -> bool:
         end = page.locator("#bar:not(.busy) .bar-end:enabled")
-        return end.count() > 0 and "playing" not in _table(page)
+        return _none_asked(page) and end.count() > 0 and "playing" not in _table(page)
 
     speed = page.eval_on_selector("#speed", "el => el.value")
     for how in ("instant", "normal"):  # a table that shows no steps slides as well
@@ -8595,6 +8648,8 @@ def _check_aim_hint(page, check: Checks, served: list[dict], calls: list[str]) -
     def trapped(route) -> None:  # noqa: ANN001
         answer = route.fetch()
         now = answer.json()
+        if now["pending"]:  # a foe's turn asks; the player's own comes after
+            return route.fulfill(response=answer)
         me = next(a for a in now["actors"] if a["id"] == now["current"])
         taken = {tuple(sq) for a in now["actors"] for sq in a["squares"]}
         x, y = me["squares"][0]
@@ -8618,7 +8673,7 @@ def _check_aim_hint(page, check: Checks, served: list[dict], calls: list[str]) -
         route.fulfill(json={**seen})
 
     hint = page.locator("#aim-hint")
-    makes, acts = re.compile(r"/api/encounter$"), re.compile(r"/api/encounter/[^/]+/act$")
+    makes, acts = STARTS, re.compile(r"/api/encounter/[^/]+/act$")
     page.route(makes, trapped)
     page.route(acts, fake)
     _restart(page, BLAST_SEED, served)
@@ -8697,13 +8752,15 @@ def _check_aim_hint(page, check: Checks, served: list[dict], calls: list[str]) -
 def _check_shared_square(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """Two foes in one square stand apart, whichever side the board is looked at from, and
     the one pointed at is the one whose card shows and whom a click attacks. #2660."""
-    makes, acts = re.compile(r"/api/encounter$"), re.compile(r"/api/encounter/[^/]+/act$")
+    makes, acts = STARTS, re.compile(r"/api/encounter/[^/]+/act$")
     seen: dict = {}
     sent: list[int] = []
 
     def crowded(route) -> None:  # noqa: ANN001
         answer = route.fetch()
         now = answer.json()
+        if now["pending"]:  # a foe's turn asks; the player's own comes after
+            return route.fulfill(response=answer)
         side = {a["id"]: a["side"] for a in now["actors"]}
         # An attack on one foe, given again on a second one who is put in the same square.
         found = next(((p, o) for p in now["roster"] if not p["footprints"]
@@ -9010,7 +9067,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             for _ in range(200):
                 seen.append(_where(page))
                 page.wait_for_timeout(50)
-                if not _table(page).get("playing") and end.count() and end.first.is_enabled():
+                if (_none_asked(page) and not _table(page).get("playing") and end.count()
+                        and end.first.is_enabled()):
                     break
             final = _where(page)
             moved += sum(final.get(who) != at for who, at in began.items())
@@ -9088,7 +9146,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                  "squares": [mine, [mine[0], mine[1] + 1], [15, 0], [15, 11]]}]
         route.fulfill(response=answer, json=now)
 
-    makes = re.compile(r"/api/encounter$")
+    makes = STARTS
     page.route(makes, dangerous)
     _restart(page, AURA_SEED, served)
     page.unroute(makes)
