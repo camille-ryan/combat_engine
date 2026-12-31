@@ -10024,8 +10024,8 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Health, Powers
     from combat_engine.engine.movement import place
-    from combat_engine.engine.query import has_combat_advantage
-    from combat_engine.engine.types import Team
+    from combat_engine.engine.query import flanked_by, has_combat_advantage, is_
+    from combat_engine.engine.types import Condition, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
 
@@ -10083,6 +10083,23 @@ def a_rogue_steps_into_the_flank_first(out: Result) -> None:
              and D.still_up(w, me, [thing]) == 1.0 > D.still_up(w, me, [foe]),
              "**a conjured thing beside it drops nobody, and the step is weighed all the same**",
              f"{len(walks)} walks, {first}")
+
+    # Beside the same foe is enough for some, so there is no step to make. #2744.
+    w, enc, me, foe = fight("rogue", stab, (6, 4))
+    Cast(world=w, me=me, ref="p16405", target=foe).flanks_from_anywhere()
+    first = pick(w, enc, me)
+    out.that(D._would_flank(w, me, (5, 5), foe) and first.ref == stab
+             and has_combat_advantage(w, me, foe, stab, mode="melee"),
+             "**one who flanks from any side strikes at once**", f"{first}")
+    # And a friend who can't act is nobody to flank with.
+    w, enc, me, foe = fight("rogue", stab, (6, 4))
+    pal = next(e for e in w.having(Health) if e not in (me, foe))
+    Cast(world=w, me=foe, ref="m75a0", target=pal).condition(Condition.STUNNED, on=pal)
+    first = pick(w, enc, me)
+    place(w, me, (6, 6))
+    out.that(is_(w, pal, Condition.STUNNED) and not flanked_by(w, foe, me)
+             and not D._would_flank(w, me, (6, 6), foe) and first.ref == stab,
+             "**with the friend stunned there is no flank to step to**", f"{first}")
 
     w, enc, me, foe = fight("rogue", stab, (6, 4))
     w.need(me, Budget).move = 0

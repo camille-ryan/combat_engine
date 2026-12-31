@@ -2068,15 +2068,23 @@ def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
     itself, so this asks about a square the creature is not standing in -- which
     is the whole point, and why nothing has to be moved to find out.
     """
+    from combat_engine.engine.query import _flanks_anyhow, can_act
+
     space = squares(world, target)
     if not space:
         return False
+    near = world.grid.around(space, 1)
+    beside, own = dest in near, _flanks_anyhow(world, actor) > 0
     for mate in flankers(world, actor):
-        if mate in (target, actor) or not alive(world, mate):
+        # One who can't act is no partner in it.
+        if mate in (target, actor) or not alive(world, mate) or not can_act(world, mate):
             continue
-        for b in squares(world, mate):
-            if world.grid.flanks(dest, b, space):
-                return True
+        at = squares(world, mate)
+        # For some, beside the same enemy is enough, from any side. #2744.
+        if beside and at & near and (own or _flanks_anyhow(world, mate) > 1):
+            return True
+        if any(world.grid.flanks(dest, b, space) for b in at):
+            return True
     return False
 
 
