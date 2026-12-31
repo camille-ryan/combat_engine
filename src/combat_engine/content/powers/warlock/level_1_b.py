@@ -294,7 +294,8 @@ def p12887(c: Cast) -> None:
         if spent:
             c.instead_of(
                 "fell_might_damage",
-                lambda: c.damage("1d8", dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC)),
+                lambda: c.damage("1d8", hit=c.result,
+                                 dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC)),
             )
 
 

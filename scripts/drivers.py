@@ -122064,8 +122064,7 @@ def an_items_augment_is_asked_for(out: Result) -> None:
 
     # -- every card that prints one: its row asks for that many -----------------
     #: One says again what the card gives anyway, and one waits for an area with holes.
-    #: i550p1 is mended on another branch (#2697), and takes the point until they meet.
-    apart = {"i1096p1", "i1997p1", "i550p1"}
+    apart = {"i1096p1", "i1997p1"}
     wrong = []
     for ref, spec in game().execute("select ref, spec from item_block"):
         printed = {int(n) for n in re.findall(r"^\s*Augment (\d)", spec or "", re.M)}
@@ -122127,6 +122126,130 @@ def an_items_augment_is_asked_for(out: Result) -> None:
             REGISTRY[ref].body(Cast(world, me, ref))
             left.append(held.points)
         out.that(left == [8, 8], f"{ref}: one augment in a fight, and no second", f"{left}")
+
+
+def a_powers_own_extra_dice_are_on_its_blow(out: Result) -> None:
+    """A power that adds dice to its own hit dealt them as a second blow: a damage bonus
+    twice, resistance twice, and the dice not maxed on a critical. #2702."""
+    from combat_engine.content.features.strikers_sb import _enter_fury
+    from combat_engine.content.powers.barbarian.rage import enter
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Position, Stats
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.equipment import Weapon
+    from combat_engine.engine.events import DamageApplied, DamageRolled
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Condition
+
+    mace = Weapon(ref="w:drivers", category="simple", group="mace", damage="1d8", proficiency=2)
+
+    def simple(c: Cast, _foe: int) -> None:
+        gear = c.world.need(c.me, Gear)
+        gear.weapons, gear.stowed = [mace], set()
+
+    def fury(c: Cast, _foe: int) -> None:
+        assert _enter_fury(Cast(c.world, c.me, "cf:barbarian-berserker-f0"), 1), "the fury"
+
+    def rage(c: Cast, _foe: int) -> None:
+        enter(Cast(c.world, c.me, "p4831"))
+
+    def felled(c: Cast, foe: int) -> None:
+        other = next(w for w in enemies(c.world, c.me) if w != foe)
+        c.world.need(other, Health).max_hp = 9
+        c.flat(999, on=other)
+
+    def eleventh(c: Cast, _foe: int) -> None:
+        c.world.need(c.me, Stats).level = 11
+
+    def healed(c: Cast, _foe: int) -> None:
+        use(c.world, c.me, "p1455", targets=[c.me], spend=False)
+
+    def quarry(c: Cast, foe: int) -> None:
+        c.quarry(on=foe)
+
+    def ahead(c: Cast, _foe: int) -> None:
+        c.gains_advantage(lambda ctx: True, on=c.me, until=When.ENCOUNTER)
+
+    def marked(c: Cast, foe: int) -> None:
+        c.mark(on=foe)
+
+    def nothing(_c: Cast, _foe: int) -> None:
+        pass
+
+    def clumsy(c: Cast, foe: int) -> None:
+        c.penalty("attack", 60, on=foe, until=When.ENCOUNTER)
+
+    #: The row, what makes its extra damage due, and the build it needs.
+    cards: tuple[tuple[str, Callable[[Cast, int], None], str], ...] = (
+        ("p14408", fury, "berserker"), ("p14409", fury, "berserker"),
+        ("p14410", fury, "berserker"), ("p14411", fury, "berserker"),
+        ("p4819", rage, ""), ("p4820", eleventh, ""), ("p7410", felled, ""),
+        ("p4831", nothing, ""), ("p14296", simple, ""), ("p14298", simple, ""),
+        ("p14300", simple, ""), ("p14301", simple, ""), ("p9981", healed, ""),
+        ("p4395", quarry, ""), ("p4410", quarry, ""), ("p4481", nothing, ""),
+        ("p2908", nothing, ""), ("p4495", ahead, ""), ("p13430", nothing, ""),
+        ("p11074", marked, ""), ("p12887", nothing, ""), ("p13449", clumsy, ""))
+
+    def played(ref: str, due: Callable[[Cast, int], None], chassis: str, *, plus: int = 0,
+               resist: int = 0, crit: bool = False, seed: int = 1) -> tuple[list[int], int]:
+        world, me, _ = _board(ref, 1, chassis=chassis)
+        foes = enemies(world, me)
+        foe = foes[0]
+        for who in (me, *foes):
+            world.need(who, Health).hp = world.need(who, Health).max_hp = 500
+        world.decider = lambda actor, kind, options, prompt="": (
+            0 if kind == "amount" else options[0] if options else None)
+        world.rng = Rng(seed)
+        for held in list(world.effects.of(me)):
+            if Condition.WEAKENED in held.conditions:   # the board's cleric is
+                world.effects.end(held, "drivers")
+        c = Cast(world, me, "drivers", target=foe)
+        due(c, foe)
+        x, y = world.need(me, Position).square      # felling somebody may have moved them
+        place(world, foe, (x + 1, y))
+        if plus:
+            c.bonus("damage", plus, on=me, until=When.ENCOUNTER)
+        if resist:
+            Cast(world, foe, "drivers").resist(resist, on=foe)
+        rolled: list[int] = []
+        lost = [0]
+
+        def roll(ev: DamageRolled) -> None:
+            if ev.detail == ref and ev.source == me and ev.target == foe:
+                rolled.append(ev.amount)
+
+        # A striker's own extra may be the part that meets the resistance.
+        def took(ev: DamageApplied) -> None:
+            if ev.source == me and ev.target == foe:
+                lost[0] += ev.amount
+
+        world.bus.on(DamageRolled, roll)
+        world.bus.on(DamageApplied, took)
+        if crit:    # its own attacks only, not one it makes somebody else take
+            c.bonus("crit_range", 5, on=me, until=When.ENCOUNTER)
+        world.rng.loaded = 15
+        used = use(world, me, ref, targets=[foe], spend=False)
+        return (rolled if used else [-1]), lost[0]
+
+    for ref, due, chassis in cards:
+        plain, total = played(ref, due, chassis)
+        out.that(len(plain) == 2, f"{ref}: the extra damage is paid", f"{plain}")
+        if len(plain) != 2:
+            continue
+        more, up = played(ref, due, chassis, plus=3)
+        _, down = played(ref, due, chassis, resist=2)
+        out.that(more == [plain[0] + 3, plain[1]] and up == total + 3 and down == total - 2,
+                 f"**{ref}: +3 to damage adds 3, and resist 2 takes 2**",
+                 f"{plain} {total}, {more} {up}, {down}")
+        if ref == "p9981":      # it adds a plain number
+            continue
+        dice = [played(ref, due, chassis, seed=n)[0][1] for n in range(1, 9)]
+        most = {played(ref, due, chassis, crit=True, seed=n)[0][1] for n in range(1, 4)}
+        out.that(len(most) == 1 and max(dice) <= max(most) and min(dice) < max(most),
+                 f"{ref}: a critical hit maxes the extra dice", f"{dice} {most}")
 
 
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
@@ -250676,6 +250799,10 @@ DRIVERS = {
     "an_items_augment_is_asked_for": (
         an_items_augment_is_asked_for,
         "a power point for an item's better half is asked for, not taken (#2699)",
+    ),
+    "own_extra_dice": (
+        a_powers_own_extra_dice_are_on_its_blow,
+        "extra damage a power adds to its own hit is part of it (#2702)",
     ),
     "only_the_attack_that_was_boosted": (
         only_the_attack_that_was_boosted,

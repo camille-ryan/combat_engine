@@ -7591,7 +7591,7 @@ class Cast:
         dtypes: Sequence[DamageType] = (),
         on: int | None = None,
         detail: str = "",
-        hit: Hit | None = None,
+        hit: Hit | AttackResult | None = None,
     ) -> int:
         """Roll and apply damage. A critical hit maxes the dice, as printed.
 
@@ -7608,6 +7608,7 @@ class Cast:
         and not this.
 
         `hit` is **extra damage added to that hit** by a row watching for it.
+        A power adding to its own hit passes `c.result`. #2702.
         Its dice are maxed with the critical, and the bonuses, the resistance
         and the vulnerability the blow itself meets are not met twice. #2515.
         """
@@ -7665,7 +7666,8 @@ class Cast:
             return 0
         roll: Roll | None = None
         own = self._own_price(who)
-        landed = self.result if hit is None else getattr(hit, "result", None)
+        landed = (self.result if hit is None else hit if isinstance(hit, AttackResult)
+                  else getattr(hit, "result", None))
         crit = bool(landed and landed.critical) and not own
         if crit:
             amount = part(_max_of(dice), "crit", dice=str(dice)) + bonus + (

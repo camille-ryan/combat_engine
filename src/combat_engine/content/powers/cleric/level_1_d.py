@@ -181,7 +181,7 @@ def p14296(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(1), c.str_mod)
         if _simple(c.world, c.me):
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
     ring = c.aura(1, label=c.ref, until=When.EONT)
     friends = set(c.allies())
     _hold_while_inside(
@@ -249,7 +249,7 @@ def p14298(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.str_mod)
         if _simple(c.world, c.me):
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
     victim, spent = c.target, []
 
     def halve(ev: DamageRolled) -> None:
@@ -809,6 +809,6 @@ def p9981(c: Cast) -> None:
         return
     c.damage("2d8", c.wis_mod, dtype=DamageType.FIRE)
     if _healing_row_this_turn(c):
-        c.damage(c.cha_mod, dtype=DamageType.RADIANT)
+        c.damage(c.cha_mod, dtype=DamageType.RADIANT, hit=c.result)
     for d in DEFENCES:
         c.penalty(d, 2, until=When.EONT)

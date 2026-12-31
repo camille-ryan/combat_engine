@@ -566,7 +566,7 @@ def p4481(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.dex_mod)
         if fresh:
-            c.damage(c.w(1))
+            c.damage(c.w(1), hit=c.result)
         c.slowed(until=When.SAVE_ENDS)
     if victim is None:
         return

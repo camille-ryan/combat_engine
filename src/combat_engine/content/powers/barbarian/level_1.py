@@ -190,7 +190,7 @@ def p14408(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if in_fury(c):
-        c.damage(_extra(c, 6))
+        c.damage(_extra(c, 6), hit=c.result)
     vacated = c.there
     if c.push(1) and vacated is not None:
         c.shift(1, to=vacated)
@@ -212,7 +212,7 @@ def p14409(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if in_fury(c):
-        c.damage(_extra(c, 8))
+        c.damage(_extra(c, 8), hit=c.result)
     c.grants_advantage(until=When.EONT)
 
 
@@ -232,7 +232,7 @@ def p14410(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if in_fury(c):
-        c.damage(_extra(c, 8))
+        c.damage(_extra(c, 8), hit=c.result)
     c.slowed(until=When.EONT)
 
 
@@ -257,7 +257,7 @@ def p14411(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if in_fury(c):
-        c.damage(_extra(c, 8))
+        c.damage(_extra(c, 8), hit=c.result)
 
 
 def _two_more_in_a_rage(world: World, me: int) -> int:
@@ -311,7 +311,7 @@ def p4819(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if in_rage(c):
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
     c.push(1)
 
 
@@ -333,9 +333,9 @@ def p4820(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if c.level >= 21:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
     elif c.level >= 11:
-        c.damage("1d6")
+        c.damage("1d6", hit=c.result)
     c.temp_hp((5 if in_rage(c) else 0) + c.con_mod, on=c.me)
 
 
@@ -407,7 +407,7 @@ def p7410(c: Cast) -> None:
         return
     c.damage(c.w(2 if c.level >= 21 else 1), c.str_mod)
     if _felled_a_nonminion(c):
-        c.damage("1d10" if in_rage(c) else "1d8")
+        c.damage("1d10" if in_rage(c) else "1d8", hit=c.result)
 
 
 @power(

@@ -4462,7 +4462,7 @@ def i3484p1(c: Cast) -> None:
        on=Trigger(Hit, targets_me, "an enemy hits you"))
 def i550p1(c: Cast) -> None:
     beside = [ally for ally in c.allies() if c.adjacent(ally)]
-    along = c.spend_points(1) > 0
+    along = c.augment_with(1) > 0
     if not c.teleport(5) or not along:
         return
     for ally in beside:

@@ -401,7 +401,7 @@ def p14301(c: Cast) -> None:
     if c.strike():
         c.damage(c.w(2), c.str_mod)
         if c.wielding("simple"):
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
     victim = c.target
     if victim is None:
         return

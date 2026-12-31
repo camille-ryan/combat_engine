@@ -34,7 +34,7 @@ def p11074(c: Cast) -> None:
     if c.strike():
         c.damage(c.w())
         if c.marked():
-            c.damage("1d6")
+            c.damage("1d6", hit=c.result)
         c.slide(1)
     if c.last:
         c.shift(c.speed_of())

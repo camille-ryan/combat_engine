@@ -560,7 +560,7 @@ def p4410(c: Cast) -> None:
         if c.strike():
             c.damage(c.w(2), c.attack_mod)
             if quarry:
-                c.damage(c.w(2))
+                c.damage(c.w(2), hit=c.result)
                 took_the_dice = True
     # **Not an `elif` on the strike.** The printed "or" is between the
     # refund and the extra dice, not between hitting and missing -- so a
