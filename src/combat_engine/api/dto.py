@@ -516,7 +516,7 @@ class PendingDTO(BaseModel):
     """A question a power asked in the middle of resolving.
 
     "Which ally gets the opening", "where do you shift to". The action is
-    genuinely suspended while this is on the wire; see `session.Turnstile`.
+    genuinely suspended while this is on the wire; see `hands.py`.
     """
 
     kind: str

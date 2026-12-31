@@ -28,7 +28,7 @@ def _open(story: Story) -> bool:
 
 
 def _mine(story: Story) -> Iterator[tuple[int, Any]]:
-    """The player's own living heroes. A companion keeps what they have."""
+    """The player's own living heroes. A companion's are chosen for them each night."""
     campaign = story.campaign
     for at, (who, sheet) in enumerate(zip(campaign.control, campaign.party.sheets, strict=False)):
         if who == "human" and not sheet.down:
