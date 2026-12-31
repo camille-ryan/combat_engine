@@ -1518,9 +1518,9 @@ def i2188x1(c: Cast) -> None:
 )
 def i2402p1(c: Cast) -> None:
     if "reptile" in c.kinds_of():
-        c.damage("1d20")
+        c.damage("1d20", hit=c.trigger)
     else:
-        c.damage("1d4")
+        c.damage("1d4", hit=c.trigger)
 
 
 @power(

@@ -3775,9 +3775,9 @@ def m6149a2(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("2d8", dtype=DamageType.THUNDER)
+    c.damage("2d8", dtype=DamageType.THUNDER, hit=c.result)
     if c.crit:
-        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER)
+        c.flat(c.roll("3d6"), dtype=DamageType.THUNDER, hit=c.result)
     c.push(2)
 
 

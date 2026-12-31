@@ -3937,9 +3937,9 @@ def i2803p1(c: Cast) -> None:
     if foe is None:
         return
     if c.floored_me_since(foe, or_an_ally=True):
-        c.flat(c.roll("2d8"), on=foe)
+        c.flat(c.roll("2d8"), on=foe, hit=c.trigger)
     elif c.hurt_me_since(foe, or_an_ally=True):
-        c.flat(c.roll("1d8"), on=foe)
+        c.flat(c.roll("1d8"), on=foe, hit=c.trigger)
 
 
 @power(

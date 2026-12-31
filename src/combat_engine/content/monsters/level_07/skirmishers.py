@@ -785,9 +785,9 @@ def m3010a0(c: Cast) -> None:
         return
     c.hit()
     if c.result is not None and c.result.advantage:
-        c.damage("2d6")
+        c.damage("2d6", hit=c.result)
     if c.crit:
-        c.flat(6)
+        c.flat(6, hit=c.result)
     c.ongoing(5)
 
 

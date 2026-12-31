@@ -2095,7 +2095,7 @@ def m5846a2(c: Cast) -> None:
     if foe is None:
         return
     if c.landed:
-        c.damage("2d6", on=foe)
+        c.damage("2d6", on=foe, hit=c.swing)
     else:
         c.damage("1d6", on=c.me)
 

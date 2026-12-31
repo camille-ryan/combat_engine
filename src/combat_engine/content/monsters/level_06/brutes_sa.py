@@ -2789,7 +2789,7 @@ def m5675a1(c: Cast) -> None:
     else:
         c.hit()
     if victim is not None and not was_bloodied and c.bloodied(victim):
-        c.flat(5, on=victim)
+        c.flat(5, on=victim, hit=c.result)
 
 
 _M5675_SAVE = "it is subjected to an effect that a save can end"

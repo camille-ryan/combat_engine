@@ -7224,8 +7224,16 @@ class Cast:
         Rarely needed -- `if c.strike():` already answers it -- but a body
         that rolls once and then branches twice wants to ask again.
         """
-        last = self._lent if self._lent is not None else self.result
-        return last is not None and last.hit
+        return self.swing is not None and self.swing.hit
+
+    @property
+    def swing(self) -> AttackResult | None:
+        """The attack `c.landed` answers for: this row's own, or one it handed on.
+
+        `c.damage(..., hit=c.swing)` is "makes a basic attack; if it hits, 2d6 extra
+        damage". #2702.
+        """
+        return self._lent if self._lent is not None else self.result
 
     @property
     def crit(self) -> bool:
@@ -7888,7 +7896,7 @@ class Cast:
              unpreventable: bool = False,
              from_attack: bool | None = None,
              on: int | None = None,
-             hit: Hit | None = None) -> int:
+             hit: Hit | AttackResult | None = None) -> int:
         """Damage that is not rolled. `dtypes` is one blow of several types.
 
         "The attacker takes 10 lightning and thunder damage" is ten points
@@ -7983,7 +7991,7 @@ class Cast:
             # really is this attack's output.
             from_attack=from_attack or hit is not None,
             by_attack=hit is not None, rider=hit is not None,
-            result=getattr(hit, "result", None),
+            result=hit if isinstance(hit, AttackResult) else getattr(hit, "result", None),
             crit=bool(hit and hit.critical),
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,

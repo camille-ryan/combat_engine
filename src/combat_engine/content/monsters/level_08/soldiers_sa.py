@@ -3560,7 +3560,7 @@ def m6068a3(c: Cast) -> None:
     if hits == 2:
         c.use_power("m6068a2", on=victim, spend=False)
         if c.landed:
-            c.flat(5, on=victim)
+            c.flat(5, on=victim, hit=c.swing)
 
 
 @power(

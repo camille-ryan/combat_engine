@@ -93,6 +93,8 @@ Making an attack, and what the attack turns out to be.
   - "You can see from **both** your location and that spot."
 - `c.strike(self, *, on: 'int | None' = None, advantage: 'bool | None' = None, plus: 'int' = 0, from_: 'int | None' = None, ignore_cover: 'bool' = False, keep: 'str' = '', hand: 'str' = 'main', finisher: 'bool' = False) -> 'AttackResult'`
   - Roll the attack the header declared.
+- `c.swing`
+  - The attack `c.landed` answers for: this row's own, or one it handed on.
 - `c.target: int | None`
   - the target this call is for, or None. Everything defaults here.
 

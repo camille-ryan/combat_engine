@@ -2388,7 +2388,7 @@ def m5843a5(c: Cast) -> None:
     if not c.basic(on=victim):
         return
     if c.landed:
-        c.flat(c.roll("2d6"), on=victim)
+        c.flat(c.roll("2d6"), on=victim, hit=c.swing)
     else:
         c.flat(c.roll("1d6"), on=c.me)
 
