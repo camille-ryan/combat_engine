@@ -218,7 +218,8 @@ def _advantage_rider(
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not _had_advantage(ev):
             return
-        c.damage(dice, dtype=dtype, dtypes=dtypes, on=ev.target, detail=ref)
+        c.damage(dice, dtype=dtype, dtypes=dtypes, on=ev.target, detail=ref,
+                 hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

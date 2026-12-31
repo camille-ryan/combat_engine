@@ -183,7 +183,7 @@ def _charge_rider(c: Cast, dice: str, *, prone: bool = False) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker != me or not getattr(ev, "charge", False):
             return
-        c.damage(dice, on=ev.target, detail=ref)
+        c.damage(dice, on=ev.target, detail=ref, hit=ev)
         if prone:
             c.prone(on=ev.target)
 

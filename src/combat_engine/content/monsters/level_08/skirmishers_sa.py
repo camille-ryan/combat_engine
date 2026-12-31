@@ -2693,7 +2693,7 @@ def m5963a0(c: Cast) -> None:
     def rider(ev: Hit) -> None:
         if ev.attacker == me and armed["on"]:
             armed["on"] = False
-            c.flat(5, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(5, dtype=DamageType.FIRE, on=ev.target, from_attack=False)
 
     c.watch(DamageApplied, took_fire, until=When.ENCOUNTER, on=me, label=f"{c.ref} lit")
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=f"{c.ref} burn")

@@ -1564,7 +1564,7 @@ def x7_935f10(c: Cast) -> None:
     def struck(ev: Hit) -> None:
         arm = c.struck_with(ev) if ev.attacker == c.me and ev.critical else None
         if arm is not None and arm.group == group and _has(ev.power, c, Keyword.WEAPON):
-            c.damage("1d6", on=ev.target)
+            c.flat(c.roll("1d6"), on=ev.target, hit=ev)     # rolled: printed for a critical
 
     c.watch(Hit, struck, until=When.ENCOUNTER, on=c.me)
 

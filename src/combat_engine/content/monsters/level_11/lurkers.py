@@ -149,7 +149,7 @@ def _extra_against_the_unready(c: Cast, dice: str, kinds: tuple[str, ...] = ()) 
             return
         if kinds and _reach_kind(ev) not in kinds:
             return
-        c.damage(dice, on=ev.target, detail=ref)
+        c.damage(dice, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

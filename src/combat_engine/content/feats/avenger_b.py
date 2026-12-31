@@ -776,7 +776,7 @@ def f2028(c: Cast) -> None:
 
     def landed(ev: Hit) -> None:
         if ev.attacker == me and ev.power == "f2023b" and ev.target in aimed:
-            c.flat(c.roll("1d6"), dtype=DamageType.RADIANT, on=ev.target)
+            c.damage("1d6", dtype=DamageType.RADIANT, on=ev.target, hit=ev)
 
     c.watch(PowerUsed, declared, until=When.ENCOUNTER, on=me, label=c.ref)
     c.watch(AttackRolled, twice, until=When.ENCOUNTER, on=me, label=c.ref)

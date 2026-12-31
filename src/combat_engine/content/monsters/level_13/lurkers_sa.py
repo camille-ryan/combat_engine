@@ -217,9 +217,9 @@ def _extra_against_the_startled(c: Cast, amount: str | int) -> None:
         if ev.attacker != me or not c.is_(Condition.SURPRISED, on=ev.target):
             return
         if isinstance(amount, str):
-            c.damage(amount, on=ev.target, detail=ref)
+            c.damage(amount, on=ev.target, detail=ref, hit=ev)
         else:
-            c.flat(amount, on=ev.target)
+            c.flat(amount, on=ev.target, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

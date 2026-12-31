@@ -173,7 +173,7 @@ def _advantage_rider(c: Cast, dice: str, reaches: tuple[str, ...] = ()) -> None:
         p = get(ev.power)
         if reaches and (p is None or p.reach.kind not in reaches):
             return
-        c.damage(dice, on=ev.target, detail=ref)
+        c.damage(dice, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

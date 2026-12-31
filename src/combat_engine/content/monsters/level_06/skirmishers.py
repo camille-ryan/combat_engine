@@ -219,14 +219,13 @@ def _fiery_blows(c: Cast, pack: Iterable[int], amount: int, until: When) -> Effe
 
     A damage modifier would lose the type -- `c.bonus("damage", 5)` adds to
     whatever packet is already being dealt -- and the printed line says
-    fire, which a resistance reads. So it is a rider on the `Hit`, dealt as
-    its own packet.
+    fire, which a resistance reads. So it is a part of that hit, with its own type.
     """
     who = set(pack)
 
     def rider(ev: Hit) -> None:
         if ev.attacker in who and _reach_kind(ev) in _MELEE_KINDS:
-            c.flat(amount, dtype=DamageType.FIRE, on=ev.target)
+            c.flat(amount, dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     return c.watch(Hit, rider, until=until, on=c.me, label=c.ref)
 

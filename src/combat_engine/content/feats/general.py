@@ -624,7 +624,7 @@ def f274(c: Cast) -> None:
 
     def landed(ev: Any) -> None:
         if ev.attacker == c.me and c.had_advantage(ev):
-            c.flat(c.roll(dice), on=ev.target)
+            c.damage(dice, on=ev.target, hit=ev)
 
     c.watch(Hit, landed, on=c.me, until=When.ENCOUNTER, once=True)
 

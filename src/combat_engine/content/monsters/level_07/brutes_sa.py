@@ -879,7 +879,7 @@ def _m377x_charge_fire(c: Cast) -> None:
 
     def rider(ev: Hit) -> None:
         if ev.attacker == me and bool(getattr(ev, "charge", False)) and tally["n"]:
-            c.flat(2 * tally["n"], dtype=DamageType.FIRE, on=ev.target)
+            c.flat(2 * tally["n"], dtype=DamageType.FIRE, on=ev.target, hit=ev)
 
     c.watch(TurnStart, reset, until=When.ENCOUNTER, on=me, label=f"{c.ref} reset")
     c.watch(Moved, moved, until=When.ENCOUNTER, on=me, label=f"{c.ref} tally")

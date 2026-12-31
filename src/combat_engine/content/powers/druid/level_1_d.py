@@ -114,7 +114,7 @@ def _weapon_rider(c: Cast, amount: int, dtype: DamageType, *, prone: bool) -> No
         if p is None or Keyword.WEAPON not in p.keywords:
             return
         last.append(c.world.round)
-        c.flat(amount, dtype=dtype, on=ev.target)
+        c.flat(amount, dtype=dtype, on=ev.target, from_attack=False)
         if prone:
             c.prone(on=ev.target)
 

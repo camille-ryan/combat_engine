@@ -255,7 +255,7 @@ def _per_round_rider(c: Cast, dice: str, matches: Callable[[Any], bool]) -> None
         if not matches(ev):
             return
         spent["round"] = c.world.round
-        c.damage(dice, on=ev.target, detail=ref)
+        c.damage(dice, on=ev.target, detail=ref, hit=ev)
 
     c.watch(Hit, rider, until=When.ENCOUNTER, on=me, label=ref)
 

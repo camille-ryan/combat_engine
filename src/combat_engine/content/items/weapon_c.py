@@ -1960,7 +1960,7 @@ def i2531x1(c: Cast) -> None:
             return
         c.mode("fly", fly // 2, on=ev.target, until=When.EONT)
         if ev.critical:
-            c.flat(c.roll("2d12"), on=ev.target)
+            c.flat(c.roll("2d12"), on=ev.target, hit=ev)
 
     c.watch(Hit, struck, until=When.ENCOUNTER)
 

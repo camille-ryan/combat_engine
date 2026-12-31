@@ -2655,7 +2655,7 @@ def m4008a5(c: Cast) -> None:
         if not by_melee(c.world, me, ev) or not adjacent(c.world, ev.target, me):
             return
         amount = 10 if c.bloodied(on=me) else 5
-        c.flat(amount, dtype=DamageType.POISON, on=ev.target)
+        c.flat(amount, dtype=DamageType.POISON, on=ev.target, from_attack=False)
 
     c.watch(Hit, splash, until=When.ENCOUNTER, on=me, label=c.ref)
 

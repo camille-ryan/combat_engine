@@ -9366,7 +9366,7 @@ def shrouds_are_hung_and_paid(out: Result) -> None:
     shroud hung by another row could not be cashed in before `p9400` was used. #2504."""
     from combat_engine import chargen
     from combat_engine.content import loader
-    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, When, World
     from combat_engine.engine import actions as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers, Shrouds
@@ -9415,6 +9415,14 @@ def shrouds_are_hung_and_paid(out: Result) -> None:
     out.that(2 <= got <= 12 and c.shrouds(foe) == 0, "a miss pays one fewer", f"{got}")
     c.shroud(on=foe)
     out.that(told(w, me, foe, False) == 0, "so one shroud and a miss is nothing")
+    # "This damage roll never benefits from bonuses to damage rolls." #2702.
+    c.bonus("damage", 30, on=me, until=When.ENCOUNTER, kind="untyped")
+    for landed, hung in ((True, 2), (False, 3)):
+        for _ in range(hung):
+            c.shroud(on=foe)
+        got = told(w, me, foe, landed)
+        out.that(2 <= got <= 12, "**a bonus to damage adds nothing to the shrouds, after a "
+                 f"{'hit' if landed else 'miss'}**", f"{got}")
 
     w, enc, me, foe = fight((6, 5))
     bare = T.expected_vs(w, me, blow, foe)
@@ -122324,6 +122332,12 @@ def extra_damage_of_items_and_monsters_is_on_the_blow(out: Result) -> None:
     def marked(c: Cast, foe: int) -> None:
         c.mark(on=foe)
 
+    def open_to_it(c: Cast, _foe: int) -> None:
+        c.gains_advantage(lambda ctx: True, on=c.me, until=When.ENCOUNTER)
+
+    def startled(c: Cast, foe: int) -> None:
+        c.condition(Condition.SURPRISED, on=foe, until=When.ENCOUNTER)
+
     #: The row, what makes its extra damage due, how many parts the blow has, how far off.
     cards: tuple[tuple[str, Callable[[Cast, int], None], int, int], ...] = (
         ("i2803p1", hurt, 2, 1), ("i2759p1", marked, 3, 1),
@@ -122333,10 +122347,13 @@ def extra_damage_of_items_and_monsters_is_on_the_blow(out: Result) -> None:
         ("m5675a1", nearly, 2, 1), ("m3010a0", ahead, 3, 1), ("m6068a3", nothing, 4, 1),
         ("m47a0", nothing, 2, 1), ("m4487a1", nothing, 2, 1), ("m4488a3", nothing, 2, 1),
         ("m1609a3", nothing, 2, 4), ("m6149a2", keen, 3, 1), ("m2640a0", stuck, 3, 1),
-        ("m2654a0", stuck, 3, 1))
+        ("m2654a0", stuck, 3, 1), ("m5533a0", open_to_it, 2, 1), ("m4794a0", open_to_it, 2, 1),
+        ("m3548a5", open_to_it, 2, 1), ("m4817a0", open_to_it, 2, 1),
+        ("m6184a0", startled, 2, 1))
     #: These answer a hit, so somebody has to land one: a basic attack, or one with the item.
     answers = {"i2803p1": "p13939", "i2759p1": "p13939",
-               "i3446p1": "", "i2402p1": "", "m4487a1": "", "m4488a3": ""}
+               "i3446p1": "", "i2402p1": "", "m4487a1": "", "m4488a3": "",
+               "m5533a0": "", "m4794a0": "", "m3548a5": "", "m4817a0": "", "m6184a0": ""}
 
     def played(ref: str, due: Callable[[Cast, int], None], far: int, *, plus: int = 0,
                resist: int = 0) -> list[int]:
@@ -122550,6 +122567,40 @@ def every_part_of_a_hit_says_which_hit(out: Result) -> None:
              f"{len(files)} files, {sorted(r for r, _ in got)}")
     bad = sorted(x for x in got if x[0] not in alone)
     out.that(not bad, "no part of a hit is dealt as a blow of its own", str(bad[:8]))
+
+    # -- rows and helpers that answer a hit --------------------------------
+    #: "Takes 5 fire damage" is a sentence of its own, and gets no bonus either.
+    apart = {"m5963a0", "m4008a5", "p7424", "_weapon_rider"}
+
+    def answered(tree: ast.Module) -> set[tuple[str, str]]:
+        got: set[tuple[str, str]] = set()
+        for row in (x for x in tree.body if isinstance(x, ast.FunctionDef)):
+            calls = [x for x in ast.walk(row) if isinstance(x, ast.Call)]
+            watched = {ast.unparse(x.args[1]) for x in calls
+                       if ast.unparse(x.func).endswith(".watch") and len(x.args) > 1
+                       and ast.unparse(x.args[0]) == "Hit"}
+            for fn in ast.walk(row):
+                if not (isinstance(fn, ast.FunctionDef) and fn.name in watched and fn.args.args):
+                    continue
+                struck = f"{fn.args.args[0].arg}.target"
+                for x in ast.walk(fn):
+                    if (isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
+                            and x.func.attr in {"damage", "flat"}
+                            and not ast.unparse(x.func.value).endswith("world")):
+                        said = {k.arg: ast.unparse(k.value) for k in x.keywords}
+                        if said.get("on") == struck and "hit" not in said:
+                            got.add((row.name, ast.unparse(x)))
+        return got
+
+    sample = ast.parse("def h(c):\n def r(ev):\n  c.damage('1d6', on=ev.target)\n"
+                       " c.watch(Hit, r)")
+    out.that({r for r, _ in answered(sample)} == {"h"}, "the reader finds one in a helper")
+    got = set().union(*(answered(ast.parse(f.read_text())) for f in files))
+    out.that({r for r, _ in got} >= apart and all(
+        "from_attack=False" in said for r, said in got if r in apart),
+             "the four with a sentence of their own get no bonus to damage", str(sorted(got)[:4]))
+    bad = sorted(x for x in got if x[0] not in apart)
+    out.that(not bad, "**whatever answers a hit with extra damage says which hit**", str(bad[:8]))
 
 
 def a_damage_type_goes_where_a_type_belongs(out: Result) -> None:
