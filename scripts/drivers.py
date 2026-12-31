@@ -122904,6 +122904,58 @@ def no_damage_no_extra_damage(out: Result) -> None:
              "a trap's hit, which is no card's, can be added to")
 
 
+def paid_back_in_the_same_types(out: Result) -> None:
+    """ "When an area or close attack would deal half damage on a miss, it deals no damage to"
+    this creature, and "the attacker takes 5 damage of the same type the attack deals". Of
+    lightning and thunder it paid back lightning alone, and it answered attacks that deal
+    nothing on a miss, and stopped the half damage of a sword. #2709.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine import turns
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, DamageApplied
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import DamageType as D
+    from combat_engine.engine.types import Team
+
+    def miss(ref: str) -> tuple[int, list[tuple[int, set[D]]]]:
+        """What it loses when this misses it, and what its attacker takes."""
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(3))
+        me = dummy.spawn(w, 1, (5, 5), team=Team.PC)
+        it = dummy.spawn(w, 1, (6, 5), team=Team.ENEMY)
+        for who in (me, it):
+            w.need(who, Health).hp = w.need(who, Health).max_hp = 500
+        w.need(me, Powers).known.append(ref)
+        w.need(it, Powers).known.append("m992a6")
+        turns.arm_traits(w, it)
+        Cast(world=w, me=me, ref="drivers").bonus(
+            "damage", 4, on=me, until=When.ENCOUNTER)
+        w.encounter = fight = Encounter(w)
+        fight.start()
+        w.turn = me
+        back: list[tuple[int, set[D]]] = []
+        w.bus.on(DamageApplied, lambda ev: back.append((ev.amount, set(ev.types())))
+                 if ev.source == it else None)
+        w.rng.loaded = 1
+        use(w, me, ref, targets=[it], spend=False)
+        w.rng.loaded = None
+        return 500 - w.need(it, Health).hp, back
+
+    for ref, says, hurts, want in (
+        ("p7188", "a burst of two types", False, [(5, {D.LIGHTNING, D.THUNDER})]),
+        ("p10094", "a blast that does nothing on a miss", False, []),
+        ("p1404", "a sword that deals half", True, []),
+    ):
+        lost, back = miss(ref)
+        out.that((lost > 0) == hurts and back == want, f"{ref}: {says}", f"{lost} {back}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -251665,6 +251717,10 @@ DRIVERS = {
     "no_damage_no_extra": (
         no_damage_no_extra_damage,
         "a hit that deals no damage has no extra damage, and uses none up (#2713)",
+    ),
+    "paid_back_in_kind": (
+        paid_back_in_the_same_types,
+        "half damage turned away is paid back in the types it was of (#2709)",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

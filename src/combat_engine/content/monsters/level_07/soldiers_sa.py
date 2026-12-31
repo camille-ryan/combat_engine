@@ -3349,22 +3349,18 @@ def m992a5(c: Cast) -> None:
 
 @power("m992a6", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m992a6(c: Cast) -> None:
-    """`c.no_miss_damage` is unconditional -- a touch wider than "only an
-    area or close attack" -- and the retaliation reads the damage type off
-    the header of whatever just missed."""
+    """Half damage on a miss is announced as "<ref> (half)", with every type it is of, and
+    that is the damage this turns away and answers. #2709."""
     me = c.me
-    c.no_miss_damage(on=me, until=When.ENCOUNTER)
 
-    def scorned(ev: Miss) -> None:
-        if getattr(ev, "target", None) != me:
-            return
-        attacker = getattr(ev, "attacker", None)
-        if attacker is None:
-            return
-        p = get(getattr(ev, "power", "") or "")
-        if p is None or p.reach.kind not in AREA_OR_CLOSE:
-            return
-        dtype = p.damage.dtype if p.damage is not None else DamageType.UNTYPED
-        c.flat(5, dtype=dtype, on=attacker)
+    def grazes(power: str) -> bool:
+        p = get(power.removesuffix(" (half)")) if power.endswith(" (half)") else None
+        return p is not None and p.reach.kind in AREA_OR_CLOSE
 
-    c.watch(Miss, scorned, until=When.ENCOUNTER, on=me, label="m992a6")
+    c.no_miss_damage(on=me, until=When.ENCOUNTER, when=lambda ctx: grazes(str(ctx["power"])))
+
+    def scorned(ev: DamageApplied) -> None:
+        if ev.target == me and ev.source != me and grazes(ev.detail):
+            c.flat(5, dtypes=ev.types(), on=ev.source, from_attack=False)
+
+    c.watch(DamageApplied, scorned, until=When.ENCOUNTER, on=me, label="m992a6")
