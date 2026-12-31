@@ -635,15 +635,16 @@ _DOER = re.compile(r"^(\d+) (?=(?:sheds|takes|picks|spends|lets|fail(?:s|ed)|sto
                    r"|stands|cannot|stays) )|^(\d+) (?=stands$)")
 
 
-#: `lost.lose`: an attack an interrupt has made impossible. #2694.
-_LOST = re.compile(r"^(\d+)'s attack on (\d+) is lost: ")
+#: Notes that name two. An attack an interrupt has made impossible, #2694, and a body burned
+#: so that it stays down, #2690.
+_BETWEEN = re.compile(r"^(\d+)('s attack on | burns the body of )(\d+)")
 
 
 def _noted(session: Session, text: str) -> str:
     """A note of the engine's, with a name where it has a number."""
-    if blow := _LOST.match(text):
-        return (f"{_name(session, int(blow[1]))}'s attack on {_name(session, int(blow[2]))} "
-                f"is lost: {text[blow.end():]}")
+    if two := _BETWEEN.match(text):
+        return (f"{_name(session, int(two[1]))}{two[2]}{_name(session, int(two[3]))}"
+                f"{text[two.end():]}")
     who = _DOER.match(text)
     if who is None:
         return session.wire.in_text(text)
@@ -2517,7 +2518,7 @@ def narrate_span(session: Session, events: list[Event],
         elif kind == "ConditionApplied" and not (
                 d["target"] in {*built, *fell} and d["condition"] in _FALLEN):
             lines.append(f"{_name(session, d['target'])} {_state(d['condition'])}")
-        elif kind == "Note" and (d["text"].endswith(" stops moving") or _LOST.match(d["text"])):
+        elif kind == "Note" and (d["text"].endswith(" stops moving") or _BETWEEN.match(d["text"])):
             lines.append(_noted(session, d["text"]))
         elif kind == "ForcedMove":
             floor = d["power"] if d["power"] in session.dangers else ""
