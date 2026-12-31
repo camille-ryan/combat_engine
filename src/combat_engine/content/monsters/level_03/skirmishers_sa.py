@@ -1898,7 +1898,7 @@ def m4184a0(c: Cast) -> None:
     the header carries the line a card prints and a policy reads."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -2528,7 +2528,7 @@ def m5133a2(c: Cast) -> None:
 def m5133a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.POISON)
+        c.damage("1d6", dtype=DamageType.POISON, hit=c.result)
         c.slowed(until=When.EOTNT)
     if c.first:
         _recharge_when_bloodied(c)

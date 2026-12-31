@@ -547,7 +547,7 @@ def m3191a0(c: Cast) -> None:
 def m3191a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d8"), dtype=DamageType.COLD)
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
         c.vulnerable(5, DamageType.NECROTIC, until=When.SAVE_ENDS)
 
 
@@ -2496,7 +2496,7 @@ def m6650a0(c: Cast) -> None:
 def m6650a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("2d6"), dtype=DamageType.COLD)
+        c.damage("2d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

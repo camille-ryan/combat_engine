@@ -302,7 +302,7 @@ def _feared_at(world: World, me: int, ev: AttackDeclared) -> bool:
 def m1014a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(4, dtype=DamageType.RADIANT)
+        c.flat(4, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -319,7 +319,7 @@ def m1014a0(c: Cast) -> None:
 def m1014a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.RADIANT)
+        c.damage("1d4", 0, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -402,7 +402,7 @@ def m1014a5(c: Cast) -> None:
 def m1082a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(2, dtype=DamageType.POISON)
+        c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -418,7 +418,7 @@ def m1082a0(c: Cast) -> None:
 def m1082a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(2, dtype=DamageType.POISON)
+        c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -439,7 +439,7 @@ def m1082a2(c: Cast) -> None:
     with c.either_side("shift 2 squares", lambda: c.shift(2)):
         if c.strike():
             c.hit()
-            c.flat(2, dtype=DamageType.POISON)
+            c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -1440,7 +1440,7 @@ def m3790a3(c: Cast) -> None:
 def m3821a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.COLD)
+        c.damage("1d6", 0, dtype=DamageType.COLD, hit=c.result)
         c.shift(2)
 
 

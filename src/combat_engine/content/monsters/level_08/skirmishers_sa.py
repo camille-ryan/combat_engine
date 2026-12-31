@@ -2043,7 +2043,7 @@ def m3675a5(c: Cast) -> None:
 def m4255a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.RADIANT)
+        c.damage("1d6", dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(

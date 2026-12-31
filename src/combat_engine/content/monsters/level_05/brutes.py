@@ -1721,7 +1721,7 @@ def m2928a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d6", dtype=DamageType.FIRE)
+    c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
     c.vulnerable(5, DamageType.FIRE, until=When.EONT)
     c.mark()
 

@@ -769,7 +769,7 @@ def m442a2(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("3d8" if c.bloodied(c.me) else "1d8", dtype=DamageType.LIGHTNING)
+    c.damage("3d8" if c.bloodied(c.me) else "1d8", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(

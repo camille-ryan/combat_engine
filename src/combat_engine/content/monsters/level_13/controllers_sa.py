@@ -2170,7 +2170,7 @@ def m1970a0(c: Cast) -> None:
     so it is a second roll rather than something `Damage` can hold."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC, detail=c.ref)
+        c.damage("1d6", dtype=DamageType.NECROTIC, detail=c.ref, hit=c.result)
 
 
 @power(
@@ -3428,7 +3428,7 @@ def m3940a0(c: Cast) -> None:
     is a second roll rather than something `Damage` can hold."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref)
+        c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref, hit=c.result)
         c.penalty(AC, 2, until=When.EONT)
 
 
@@ -3457,7 +3457,7 @@ def m3940a1(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref)
+    c.damage("1d8", dtype=DamageType.FIRE, detail=c.ref, hit=c.result)
     burn = c.ongoing(5, DamageType.FIRE, on=victim, until=When.ENCOUNTER)
     if burn is None:
         return

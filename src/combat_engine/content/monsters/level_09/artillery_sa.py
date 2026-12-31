@@ -1042,7 +1042,7 @@ def m4213a5(c: Cast) -> None:
 def m4398a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6") + 4, dtype=DamageType.LIGHTNING)
+        c.damage("1d6", 4, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(

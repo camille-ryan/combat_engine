@@ -1648,7 +1648,7 @@ def m3520a0(c: Cast) -> None:
     half untyped and half fire."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -2670,7 +2670,7 @@ def m5393a0(c: Cast) -> None:
 def m5393a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.POISON)
+        c.damage("1d6", dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

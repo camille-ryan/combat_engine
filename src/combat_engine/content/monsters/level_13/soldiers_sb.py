@@ -2148,7 +2148,7 @@ def m4167a0(c: Cast) -> None:
     is rolled beside it, because a `Damage` holds one type."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.ACID)
+        c.damage("2d6", dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -2936,7 +2936,7 @@ def m5213a2(c: Cast) -> None:
     The cold is a second printed packet beside the header's."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.COLD)
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
     c.mark(until=When.EONT)
 
 
@@ -3261,7 +3261,7 @@ def m5465a2(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.FIRE)
+        c.flat(5, dtype=DamageType.FIRE, hit=c.result)
 
     def swung(ev: AttackDeclared) -> None:
         if ev.attacker != victim:
@@ -3753,7 +3753,7 @@ def m5903a1(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.flat(10, dtype=DamageType.COLD)
+    c.flat(10, dtype=DamageType.COLD, hit=c.result)
     c.condition(Condition.SLOWED, Condition.CANNOT_SHIFT, until=When.EONT)
 
 

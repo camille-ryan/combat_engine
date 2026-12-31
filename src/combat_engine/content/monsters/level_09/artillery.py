@@ -209,7 +209,7 @@ def m211a0(c: Cast) -> None:
     half stays in the header and the burn is rolled here."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

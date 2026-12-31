@@ -871,7 +871,7 @@ def m3643a3(c: Cast) -> None:
 def m3982a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtypes=(DamageType.LIGHTNING, DamageType.POISON))
+        c.damage("1d6", dtypes=(DamageType.LIGHTNING, DamageType.POISON), hit=c.result)
 
 
 _M3982_HIT = "it is hit by a melee attack"

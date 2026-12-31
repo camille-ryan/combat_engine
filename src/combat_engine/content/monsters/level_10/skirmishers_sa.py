@@ -1158,7 +1158,7 @@ def m1405a13(c: Cast) -> None:
 def m1796a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.RADIANT)
+        c.damage("1d6", 0, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -1176,7 +1176,7 @@ def m1796a1(c: Cast) -> None:
     if c.strike():
         victim = c.target
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.RADIANT)
+        c.damage("1d6", 0, dtype=DamageType.RADIANT, hit=c.result)
         if victim is not None:
             mate = next((a for a in c.allies() if a != c.me and c.distance(a) <= 10), None)
             if mate is not None:

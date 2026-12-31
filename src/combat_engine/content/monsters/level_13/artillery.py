@@ -644,7 +644,7 @@ def m44a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d6", dtype=DamageType.LIGHTNING)
+    c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
     c.push(1)
     c.prone()
 

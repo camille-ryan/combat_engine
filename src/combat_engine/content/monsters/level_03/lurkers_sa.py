@@ -1672,7 +1672,7 @@ def m6649a1(c: Cast) -> None:
     the second one cannot ride in the header's single expression."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.COLD)
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

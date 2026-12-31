@@ -613,7 +613,7 @@ def m3105a0(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
         c.penalty(AC, 2, until=When.EONT)
 
 
@@ -642,7 +642,7 @@ def m3105a1(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.hit()
-    c.damage("1d6", dtype=DamageType.FIRE)
+    c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
     burn = c.ongoing(5, DamageType.FIRE, until=When.ENCOUNTER)
     if burn is None:
         return

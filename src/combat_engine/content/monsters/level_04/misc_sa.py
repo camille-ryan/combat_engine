@@ -228,7 +228,7 @@ def m5442a0(c: Cast) -> None:
     other."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.THUNDER)
+        c.damage("1d6", dtype=DamageType.THUNDER, hit=c.result)
         c.mark()
 
 

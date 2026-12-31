@@ -1384,7 +1384,7 @@ def m5123a1(c: Cast) -> None:
 def m5123a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.FORCE)
+        c.damage("1d6", dtype=DamageType.FORCE, hit=c.result)
         c.prone()
 
 

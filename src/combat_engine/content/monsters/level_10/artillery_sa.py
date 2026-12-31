@@ -361,7 +361,7 @@ def m1587a0(c: Cast) -> None:
     second flat blow -- not one roll of two types, so no marker."""
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d8"), dtype=DamageType.FIRE)
+        c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

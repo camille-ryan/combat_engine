@@ -2111,7 +2111,7 @@ def m4182a0(c: Cast) -> None:
     c.shift(2)
     if c.strike():
         c.hit()
-        c.damage("1d4", dtype=DamageType.ACID)
+        c.damage("1d4", dtype=DamageType.ACID, hit=c.result)
     c.shift(2)
 
 
@@ -2517,7 +2517,7 @@ def m5367a5(c: Cast) -> None:
 def m5424a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -3431,7 +3431,7 @@ def m970a3(c: Cast) -> None:
 def m977a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", dtype=DamageType.NECROTIC)
+        c.damage("1d4", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

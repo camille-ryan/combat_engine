@@ -1212,7 +1212,7 @@ def m4143a0(c: Cast) -> None:
     target's fire resistance on its own."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

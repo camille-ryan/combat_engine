@@ -1784,7 +1784,7 @@ def m5952a1(c: Cast) -> None:
     header's expression: the two are resisted separately."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -2754,7 +2754,7 @@ def m6627a4(c: Cast) -> None:
 def m816a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

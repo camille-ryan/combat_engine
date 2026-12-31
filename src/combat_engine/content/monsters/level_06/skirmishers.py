@@ -429,7 +429,7 @@ def m2895a0(c: Cast) -> None:
     c.shift(2)
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.ACID)
+        c.damage("1d6", dtype=DamageType.ACID, hit=c.result)
     c.shift(2)
 
 

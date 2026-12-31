@@ -1313,7 +1313,7 @@ def m2011a0(c: Cast) -> None:
     type of the first."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 4, dtype=DamageType.NECROTIC, detail=c.ref)
+        c.damage("1d6", 4, dtype=DamageType.NECROTIC, detail=c.ref, hit=c.result)
 
 
 @power(
@@ -1998,7 +1998,7 @@ def m2730a0(c: Cast) -> None:
     first."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 4, dtype=DamageType.COLD, detail=c.ref)
+        c.damage("1d6", 4, dtype=DamageType.COLD, detail=c.ref, hit=c.result)
 
 
 @power(

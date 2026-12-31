@@ -1680,12 +1680,12 @@ def m4397a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.flat(c.roll("1d8") + 2, dtype=DamageType.ACID)
+    c.damage("1d8", 2, dtype=DamageType.ACID, hit=c.result)
     victim = c.target
     if victim is not None and (
         c.is_(Condition.IMMOBILIZED, on=victim) or c.is_(Condition.PRONE, on=victim)
     ):
-        c.flat(c.roll("1d8"))
+        c.damage("1d8", hit=c.result)
 
 
 @power(

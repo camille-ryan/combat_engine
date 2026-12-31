@@ -2788,7 +2788,7 @@ def m6112a3(c: Cast) -> None:
 def m6393a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 6, dtype=DamageType.FORCE)
+        c.damage("1d6", 6, dtype=DamageType.FORCE, hit=c.result)
 
 
 @power(
@@ -2807,7 +2807,7 @@ def m6393a1(c: Cast) -> None:
     hit = c.strike()
     if hit:
         c.hit()
-        c.damage("1d6", 6, dtype=DamageType.FORCE)
+        c.damage("1d6", 6, dtype=DamageType.FORCE, hit=c.result)
     victim = c.target
     if victim is None:
         return

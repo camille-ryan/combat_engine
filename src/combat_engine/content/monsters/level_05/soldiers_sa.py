@@ -2031,7 +2031,7 @@ def m3977a2(c: Cast) -> None:
 def m4177a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.THUNDER)
+        c.damage("1d6", dtype=DamageType.THUNDER, hit=c.result)
 
 
 @power(
@@ -2463,7 +2463,7 @@ def m5407a4(c: Cast) -> None:
 def m5446a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.THUNDER)
+        c.damage("1d6", dtype=DamageType.THUNDER, hit=c.result)
 
 
 @power(

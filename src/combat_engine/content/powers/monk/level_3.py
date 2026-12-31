@@ -92,7 +92,7 @@ def p13146(c: Cast) -> None:
         c.blinded(on=c.me, until=When.SONT)
     if c.strike():
         c.damage("1d8", c.dex_mod)
-        c.damage("1d8", 0, dtype=DamageType.PSYCHIC)
+        c.damage("1d8", 0, dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(

@@ -466,7 +466,7 @@ def m3326a0(c: Cast) -> None:
     not eat the other."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
         c.temp_hp(5, on=c.me)
 
 
@@ -729,7 +729,7 @@ def m3541a2(c: Cast) -> None:
 def m3975a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1866,7 +1866,7 @@ def m6622a2(c: Cast) -> None:
     call rather than folded into the header's dice."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 2, dtype=DamageType.FIRE)
+        c.damage("1d6", 2, dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

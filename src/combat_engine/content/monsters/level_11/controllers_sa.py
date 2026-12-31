@@ -279,7 +279,7 @@ def m1031a0(c: Cast) -> None:
     victim = c.target
     if c.crit:
         c.flat(12)
-        c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC)
+        c.flat(c.roll("2d6"), dtype=DamageType.NECROTIC, hit=c.result)
     else:
         c.hit()
     if victim is not None and _at_zero(c, victim):
@@ -2403,7 +2403,7 @@ def m4460a0(c: Cast) -> None:
     two types -- the poison is rolled on its own and needs no marker."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.POISON)
+        c.damage("1d6", dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

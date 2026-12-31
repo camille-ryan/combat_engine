@@ -2206,7 +2206,7 @@ def m5396a2(c: Cast) -> None:
     with the rest of the line on a critical as the rule reads."""
     if c.strike():
         c.hit()
-        c.damage("2d8", 0, dtype=DamageType.POISON)
+        c.damage("2d8", 0, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -2223,7 +2223,7 @@ def m5396a2(c: Cast) -> None:
 def m5396a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("2d8", 0, dtype=DamageType.POISON)
+        c.damage("2d8", 0, dtype=DamageType.POISON, hit=c.result)
         c.slowed(until=When.EONT)
 
 
@@ -2584,7 +2584,7 @@ def m6202a0(c: Cast) -> None:
 def m6202a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d10", 0, dtype=DamageType.COLD)
+        c.damage("1d10", 0, dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

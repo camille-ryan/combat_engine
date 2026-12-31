@@ -179,7 +179,7 @@ def p13043(c: Cast) -> None:
     """
     if c.strike():
         c.damage(c.w(), c.con_mod)
-        c.damage("1d12", dtype=DamageType.PSYCHIC)
+        c.damage("1d12", dtype=DamageType.PSYCHIC, hit=c.result)
     else:
         c.half_damage(c.w(), c.con_mod)
         c.half_damage("1d12", dtype=DamageType.PSYCHIC)

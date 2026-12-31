@@ -551,7 +551,7 @@ def m1659a0(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -947,7 +947,7 @@ def m3547a1(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("1d8")
+        c.damage("1d8", hit=c.result)
 
 
 @power(

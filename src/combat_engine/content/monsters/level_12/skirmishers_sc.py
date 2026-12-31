@@ -936,7 +936,7 @@ def m1908a2(c: Cast) -> None:
     whole blow."""
     if c.strike():
         c.hit()
-        c.damage("1d12", dtype=DamageType.NECROTIC)
+        c.damage("1d12", dtype=DamageType.NECROTIC, hit=c.result)
     else:
         c.hit(half=True)
         c.half_damage("1d12", dtype=DamageType.NECROTIC)
@@ -1379,7 +1379,7 @@ def m2257a0(c: Cast) -> None:
     if not swing:
         return
     c.hit()
-    c.damage("1d6", dtype=DamageType.PSYCHIC)
+    c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
     if swing.advantage:
         c.shift(3)
 
@@ -1400,7 +1400,7 @@ def m2257a1(c: Cast) -> None:
     with c.either_side("shift 3 squares", lambda: c.shift(3), early=False):
         if c.strike():
             c.hit()
-            c.damage("1d6", dtype=DamageType.PSYCHIC)
+            c.damage("1d6", dtype=DamageType.PSYCHIC, hit=c.result)
             c.dazed(until=When.EONT)
 
 
@@ -3090,7 +3090,7 @@ def m4356a0(c: Cast) -> None:
     if not swing:
         return
     c.hit()
-    c.damage("1d6", 3, dtype=DamageType.FIRE)
+    c.damage("1d6", 3, dtype=DamageType.FIRE, hit=c.result)
     if not swing.advantage:
         c.prone(held=When.EONT)
 
@@ -3138,7 +3138,7 @@ def m4356a2(c: Cast) -> None:
     if not swing:
         return
     c.hit()
-    c.damage("2d6", 3, dtype=DamageType.FIRE)
+    c.damage("2d6", 3, dtype=DamageType.FIRE, hit=c.result)
     if not swing.advantage:
         c.prone()
 

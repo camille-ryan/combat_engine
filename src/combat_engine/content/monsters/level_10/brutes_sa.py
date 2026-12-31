@@ -1658,7 +1658,7 @@ def m4250a3(c: Cast) -> None:
 def m4392a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d8") + 3, dtype=DamageType.ACID)
+        c.damage("1d8", 3, dtype=DamageType.ACID, hit=c.result)
 
 
 @power(

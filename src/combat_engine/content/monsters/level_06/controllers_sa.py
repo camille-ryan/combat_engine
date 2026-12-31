@@ -1589,7 +1589,7 @@ def m1528a4(c: Cast) -> None:
 def m1680a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.NECROTIC)
+        c.damage("1d4", 0, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1960,7 +1960,7 @@ def m2241a4(c: Cast) -> None:
 def m2539a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.COLD)
+        c.damage("1d4", 0, dtype=DamageType.COLD, hit=c.result)
         c.immobilized()
 
 
@@ -2677,7 +2677,7 @@ def m3761a4(c: Cast) -> None:
 def m4252a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.RADIANT)
+        c.damage("1d6", 0, dtype=DamageType.RADIANT, hit=c.result)
 
 
 @power(
@@ -3089,7 +3089,7 @@ def m5409a0(c: Cast) -> None:
 def m5409a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.FORCE)
+        c.damage("1d8", 0, dtype=DamageType.FORCE, hit=c.result)
         c.slide(1)
 
 

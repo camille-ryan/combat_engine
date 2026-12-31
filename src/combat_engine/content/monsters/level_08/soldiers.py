@@ -225,7 +225,7 @@ def m2815a1(c: Cast) -> None:
     resistance can read cannot ride along inside an untyped one."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(

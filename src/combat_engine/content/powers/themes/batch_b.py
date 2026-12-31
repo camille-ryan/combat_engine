@@ -429,7 +429,7 @@ def p11749(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(1))
-    c.flat(5, dtype=DamageType.POISON)
+    c.flat(5, dtype=DamageType.POISON, hit=c.result)
     foe = c.target
     if foe is None:
         return
@@ -510,7 +510,7 @@ def p11751(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2))
-    c.flat(5, dtype=DamageType.POISON)
+    c.flat(5, dtype=DamageType.POISON, hit=c.result)
     foe = c.target
     if foe is None:
         return
@@ -625,7 +625,7 @@ def p11763(c: Cast) -> None:
     if not c.strike():
         return
     c.damage(c.w(2))
-    c.flat(5, dtype=DamageType.POISON)
+    c.flat(5, dtype=DamageType.POISON, hit=c.result)
     foe = c.target
     if foe is None:
         return

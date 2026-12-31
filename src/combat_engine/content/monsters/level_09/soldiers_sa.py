@@ -551,7 +551,7 @@ def m1817a1(c: Cast) -> None:
 def m1817a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.PSYCHIC)
+        c.damage("1d8", 0, dtype=DamageType.PSYCHIC, hit=c.result)
         c.vulnerable(10, DamageType.PSYCHIC, until=When.EONT)
 
 
@@ -710,7 +710,7 @@ def m1915a3(c: Cast) -> None:
 def m1915a4(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("2d6", 0, dtype=DamageType.NECROTIC)
+        c.damage("2d6", 0, dtype=DamageType.NECROTIC, hit=c.result)
     else:
         c.hit(half=True)
         c.half_damage("2d6", 0, dtype=DamageType.NECROTIC)
@@ -1658,7 +1658,7 @@ def m3998a3(c: Cast) -> None:
 def m4004a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(
@@ -1863,7 +1863,7 @@ def m4005a4(c: Cast) -> None:
 def m4122a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.ACID)
+        c.damage("1d6", 0, dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -2762,7 +2762,7 @@ def m5904a0(c: Cast) -> None:
 def m5904a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.POISON)
+        c.flat(5, dtype=DamageType.POISON, hit=c.result)
     c.mark()
 
 

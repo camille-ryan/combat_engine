@@ -566,7 +566,7 @@ def m1512a0(c: Cast) -> None:
     body: one header damage line cannot carry two types."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

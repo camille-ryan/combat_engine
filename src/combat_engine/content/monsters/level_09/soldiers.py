@@ -1188,7 +1188,7 @@ def m731a0(c: Cast) -> None:
     can read cannot ride along inside an untyped one."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.FIRE)
+        c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

@@ -1028,7 +1028,7 @@ def m2028a0(c: Cast) -> None:
 def m2028a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.NECROTIC)
+        c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
         c.push(1)
         c.prone()
 
@@ -1241,7 +1241,7 @@ def m2233a2(c: Cast) -> None:
 def m2249a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.COLD)
+        c.damage("1d6", 0, dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

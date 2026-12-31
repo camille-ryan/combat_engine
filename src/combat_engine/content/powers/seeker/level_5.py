@@ -161,7 +161,7 @@ def p12791(c: Cast) -> None:
     rather than carrying the duration itself."""
     if c.strike():
         c.damage(c.w(), c.wis_mod)
-        c.damage("1d10", 0, dtype=DamageType.PSYCHIC)
+        c.damage("1d10", 0, dtype=DamageType.PSYCHIC, hit=c.result)
     victim = c.target
     if victim is None:
         return

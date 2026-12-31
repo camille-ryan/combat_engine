@@ -1184,7 +1184,7 @@ def m3539a4(c: Cast) -> None:
 def m4187a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.flat(c.roll("1d6"), dtype=DamageType.ACID)
+        c.damage("1d6", dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -2349,7 +2349,7 @@ def m976a1(c: Cast) -> None:
         c.choose([DamageType.COLD, DamageType.NECROTIC], f"{c.ref}: which element")
         or DamageType.COLD
     )
-    c.flat(c.roll("1d4"), dtype=element)
+    c.damage("1d4", dtype=element, hit=c.result)
 
 
 @power(

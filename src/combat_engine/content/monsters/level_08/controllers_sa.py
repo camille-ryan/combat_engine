@@ -1605,7 +1605,7 @@ def m2787a0(c: Cast) -> None:
     bonus = 2 if c.opportunity else 0
     if c.strike(plus=bonus):
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.RADIANT)
+        c.damage("1d8", 0, dtype=DamageType.RADIANT, hit=c.result)
         c.slide(2)
 
 

@@ -1331,7 +1331,7 @@ def m2067a2(c: Cast) -> None:
 def m2068a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -1348,7 +1348,7 @@ def m2068a0(c: Cast) -> None:
 def m2068a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(
@@ -1804,7 +1804,7 @@ def m2784a4(c: Cast) -> None:
 def m3273a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
         c.mark(until=When.EOTNT)
 
 
@@ -1825,7 +1825,7 @@ def m3273a0(c: Cast) -> None:
 def m3273a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.POISON)
+        c.damage("1d6", 0, dtype=DamageType.POISON, hit=c.result)
         c.mark(until=When.EOTNT)
         c.condition(Condition.IMMOBILIZED, until=When.EOTNT)
 
@@ -2983,7 +2983,7 @@ def m5495a0(c: Cast) -> None:
 def m5495a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 3, dtype=DamageType.PSYCHIC)
+        c.damage("1d8", 3, dtype=DamageType.PSYCHIC, hit=c.result)
         c.mark()
 
 
@@ -3149,7 +3149,7 @@ def m5541a1(c: Cast) -> None:
 def m5541a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("3d8", 0, dtype=DamageType.PSYCHIC)
+        c.damage("3d8", 0, dtype=DamageType.PSYCHIC, hit=c.result)
         c.mark(until=When.SAVE_ENDS)
 
 
@@ -4917,7 +4917,7 @@ def m6642a0(c: Cast) -> None:
 def m6642a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d10", 0, dtype=DamageType.POISON)
+        c.damage("1d10", 0, dtype=DamageType.POISON, hit=c.result)
         c.grab(dc=18)
 
 

@@ -2183,7 +2183,7 @@ def m5998a2(c: Cast) -> None:
     both_types = (DamageType.POISON, DamageType.PSYCHIC)
     if c.strike():
         c.hit()
-        c.damage("4d10", dtypes=both_types)
+        c.damage("4d10", dtypes=both_types, hit=c.result)
     else:
         c.hit(half=True)
         c.half_damage("4d10", dtypes=both_types)
@@ -2482,7 +2482,7 @@ def m6161a3(c: Cast) -> None:
     "X damage plus Y lightning damage" can resist each half separately."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 6, dtype=DamageType.LIGHTNING)
+        c.damage("1d6", 6, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -2959,7 +2959,7 @@ def m6651a1(c: Cast) -> None:
     """Two packets, so each is resisted on its own."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.COLD)
+        c.damage("2d6", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(

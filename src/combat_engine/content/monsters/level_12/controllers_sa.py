@@ -2448,7 +2448,7 @@ def m2090a0(c: Cast) -> None:
     one is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.FIRE)
+        c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
         c.ongoing(5, DamageType.FIRE)
 
 
@@ -2472,7 +2472,7 @@ def m2090a1(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d8", dtype=DamageType.FIRE)
+    c.damage("1d8", dtype=DamageType.FIRE, hit=c.result)
     c.ongoing(5, DamageType.FIRE)
     first = c.target
     if first is None:
@@ -5037,7 +5037,7 @@ def m4641a0(c: Cast) -> None:
     cold one is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         c.slowed(until=When.EONT)
 
 
@@ -5055,7 +5055,7 @@ def m4641a0(c: Cast) -> None:
 def m4641a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

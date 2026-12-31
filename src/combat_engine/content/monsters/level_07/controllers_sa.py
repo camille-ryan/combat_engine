@@ -956,7 +956,7 @@ def _bloodied_plus2(c: Cast) -> int:
 def m2294a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtypes=(DamageType.FIRE, DamageType.NECROTIC))
+        c.damage("1d6", 0, dtypes=(DamageType.FIRE, DamageType.NECROTIC), hit=c.result)
 
 
 @power(
@@ -2096,7 +2096,7 @@ def m3774a0(c: Cast) -> None:
     for; the push itself lands either way."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 4, dtype=DamageType.NECROTIC)
+        c.damage("1d6", 4, dtype=DamageType.NECROTIC, hit=c.result)
         c.phasing(until=When.EOT)
         c.push(2)
 
@@ -2817,7 +2817,7 @@ def m3999a4(c: Cast) -> None:
 def m4173a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", 0, dtype=DamageType.FORCE)
+        c.damage("1d8", 0, dtype=DamageType.FORCE, hit=c.result)
         c.slide(1)
 
 
@@ -2978,7 +2978,7 @@ def m4173a8(c: Cast) -> None:
 def m4183a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.FIRE)
+        c.damage("1d6", 0, dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

@@ -1087,7 +1087,7 @@ def m350a0(c: Cast) -> None:
     the header's damage is untyped and only the rider is necrotic."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.NECROTIC)
+        c.damage("1d6", dtype=DamageType.NECROTIC, hit=c.result)
 
 
 @power(

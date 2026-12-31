@@ -1040,7 +1040,7 @@ def m1938a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.flat(5, dtype=DamageType.NECROTIC)
+    c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
     c.grab(on=victim)
     _drains(c, victim, 10)
 
@@ -1993,7 +1993,7 @@ def m5219a1(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.flat(5, dtype=DamageType.NECROTIC)
+    c.flat(5, dtype=DamageType.NECROTIC, hit=c.result)
     c.grab(on=victim)
     _drains(c, victim, 10)
 
@@ -2903,7 +2903,7 @@ def m761a0(c: Cast) -> None:
     marker."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.FIRE)
+        c.damage("2d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(

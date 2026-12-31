@@ -132,7 +132,7 @@ def m1083a0(c: Cast) -> None:
     the same arrangement "needs no marker"."""
     if c.strike():
         c.hit()
-        c.flat(2, dtype=DamageType.POISON)
+        c.flat(2, dtype=DamageType.POISON, hit=c.result)
 
 
 @power(

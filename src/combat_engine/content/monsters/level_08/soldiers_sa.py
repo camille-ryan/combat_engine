@@ -944,7 +944,7 @@ def m1937a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d6", 0, dtype=_chosen_element(c))
+    c.damage("1d6", 0, dtype=_chosen_element(c), hit=c.result)
     c.grab()
     victim = c.target
     if victim is not None:
@@ -1376,7 +1376,7 @@ def m4012a1(c: Cast) -> None:
     """After a hit it may drag its captive for a move action until its turn ends. #2415."""
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.FIRE)
+        c.damage("1d4", 0, dtype=DamageType.FIRE, hit=c.result)
         c.grant_action("drag", MOVE, on=c.me, until=When.EOT)
 
 
@@ -1388,7 +1388,7 @@ def m4012a1(c: Cast) -> None:
 def m4012a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d4", 0, dtype=DamageType.FIRE)
+        c.damage("1d4", 0, dtype=DamageType.FIRE, hit=c.result)
         c.grab()
 
 
@@ -1417,7 +1417,7 @@ def m4012a3(c: Cast) -> None:
 def m4165a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.ACID)
+        c.damage("1d6", 0, dtype=DamageType.ACID, hit=c.result)
 
 
 @power(
@@ -3738,7 +3738,7 @@ def m6535a2(c: Cast) -> None:
     if c.strike():
         if c.crit:
             c.flat(23)
-            c.damage("1d6", 0, dtype=DamageType.NECROTIC)
+            c.damage("1d6", 0, dtype=DamageType.NECROTIC, hit=c.result)
         else:
             c.hit()
 

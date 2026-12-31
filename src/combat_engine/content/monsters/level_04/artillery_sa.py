@@ -1408,7 +1408,7 @@ def m3571a0(c: Cast) -> None:
     types, so the second is a `c.damage` and the header keeps the first."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -1626,7 +1626,7 @@ def m4116a2(c: Cast) -> None:
 def m4142a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.FIRE)
+        c.damage("1d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -3106,7 +3106,7 @@ def m6452a3(c: Cast) -> None:
 def m6509a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.LIGHTNING)
+        c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -3287,7 +3287,7 @@ def m6581a1(c: Cast) -> None:
     caster's -- `When.SOTNT`, not `SONT`."""
     if c.strike():
         c.hit()
-        c.damage("1d6", dtype=DamageType.COLD)
+        c.damage("1d6", dtype=DamageType.COLD, hit=c.result)
         c.stunned(until=When.SOTNT)
 
 

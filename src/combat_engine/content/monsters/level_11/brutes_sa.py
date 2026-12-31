@@ -540,7 +540,7 @@ def m1438a0(c: Cast) -> None:
     half scales as data and the cold half is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d10", dtype=DamageType.COLD)
+        c.damage("1d10", dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -1597,7 +1597,7 @@ def m3337a0(c: Cast) -> None:
     half scales as data and the five is a flat packet of lightning."""
     if c.strike():
         c.hit()
-        c.flat(5, dtype=DamageType.LIGHTNING)
+        c.flat(5, dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -3534,7 +3534,7 @@ def m6643a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.flat(5, dtype=DamageType.POISON)
+    c.flat(5, dtype=DamageType.POISON, hit=c.result)
     _m6643_step(c, victim, 0, 0)
 
 

@@ -1111,7 +1111,7 @@ def m2106a0(c: Cast) -> None:
     separately and only the second is fire."""
     if c.strike():
         c.hit()
-        c.damage("3d6", dtype=DamageType.FIRE)
+        c.damage("3d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 @power(
@@ -1996,7 +1996,7 @@ def m2714a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.damage("1d8", dtype=DamageType.COLD)
+    c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
     c.mark(until=When.EONT)
 
 

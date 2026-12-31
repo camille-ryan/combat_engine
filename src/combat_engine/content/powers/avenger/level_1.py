@@ -449,7 +449,7 @@ def p11038(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.damage(c.w(1), c.wis_mod)
-    c.damage("1d6", dtype=DamageType.LIGHTNING)
+    c.damage("1d6", dtype=DamageType.LIGHTNING, hit=c.result)
     spent: list[int] = []
 
     def echo(ev: DamageApplied) -> None:

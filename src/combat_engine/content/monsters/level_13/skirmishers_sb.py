@@ -2443,7 +2443,7 @@ def m4539a0(c: Cast) -> None:
     is rolled here."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.PSYCHIC)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -2460,7 +2460,7 @@ def m4539a0(c: Cast) -> None:
 def m4539a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.PSYCHIC)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, hit=c.result)
     c.shift(2)
 
 

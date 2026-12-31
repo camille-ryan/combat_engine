@@ -601,7 +601,7 @@ def m2905a0(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.LIGHTNING, detail=c.ref)
+        c.damage("2d6", dtype=DamageType.LIGHTNING, detail=c.ref, hit=c.result)
 
 
 @power(

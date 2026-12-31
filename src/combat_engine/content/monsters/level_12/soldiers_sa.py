@@ -3048,7 +3048,7 @@ def m3932a1(c: Cast) -> None:
     line means by two sentences."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.LIGHTNING)
+        c.damage("1d8", dtype=DamageType.LIGHTNING, hit=c.result)
 
 
 @power(
@@ -4056,7 +4056,7 @@ def m5502a1(c: Cast) -> None:
     own -- which is what the card's two sentences mean."""
     if c.strike():
         c.hit()
-        c.damage("2d6", dtype=DamageType.FIRE)
+        c.damage("2d6", dtype=DamageType.FIRE, hit=c.result)
 
 
 _M5502_SWUNG = (

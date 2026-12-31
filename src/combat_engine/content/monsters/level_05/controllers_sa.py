@@ -685,7 +685,7 @@ def m3291a1(c: Cast) -> None:
     the header and the cold half is paid on top."""
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.COLD)
+        c.damage("1d6", 0, dtype=DamageType.COLD, hit=c.result)
 
 
 @power(
@@ -1189,7 +1189,7 @@ def m4152a7(c: Cast) -> None:
 def m4190a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d6", 0, dtype=DamageType.FORCE)
+        c.damage("1d6", 0, dtype=DamageType.FORCE, hit=c.result)
         c.slide(1)
 
 
@@ -2506,7 +2506,7 @@ def m6118a0(c: Cast) -> None:
 def m6118a1(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.damage("1d10", 0, dtype=DamageType.NECROTIC)
+        c.damage("1d10", 0, dtype=DamageType.NECROTIC, hit=c.result)
         c.slowed(until=When.EONT)
 
 

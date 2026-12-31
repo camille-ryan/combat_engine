@@ -572,7 +572,7 @@ def m2651a0(c: Cast) -> None:
     holds the untyped blow and the die of psychic is rolled beside it."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.PSYCHIC)
+        c.damage("1d8", dtype=DamageType.PSYCHIC, hit=c.result)
 
 
 @power(
@@ -669,7 +669,7 @@ def m2715a0(c: Cast) -> None:
     so the trait is not paid twice."""
     if c.strike():
         c.hit()
-        c.damage("1d8", dtype=DamageType.COLD)
+        c.damage("1d8", dtype=DamageType.COLD, hit=c.result)
         c.slide(1)
 
 

@@ -1069,7 +1069,7 @@ def m666a0(c: Cast) -> None:
         return
     c.hit()
     picked = c.choose(list(_M666_ELEMENTS), "m666a0: which element") or DamageType.FIRE
-    c.damage("1d10", dtype=picked)
+    c.damage("1d10", dtype=picked, hit=c.result)
 
 
 @power(
