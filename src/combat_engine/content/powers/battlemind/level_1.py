@@ -410,11 +410,10 @@ def p13027(c: Cast) -> None:
 )
 def p13028(c: Cast) -> None:
     """Both augments turn the step into a teleport -- Augment 1 of one square,
-    Augment 2 of any distance, so long as it ends beside the target. The
-    Teleportation keyword both augments add is not declared: the header is
-    data read before the augment is bought, so it would be on the row for
-    the unaugmented use too."""
+    Augment 2 of any distance, so long as it ends beside the target."""
     spent = augment(c)
+    if spent:
+        c.gains_keywords(Keyword.TELEPORTATION)
     victim = c.target
     if not c.strike():
         return

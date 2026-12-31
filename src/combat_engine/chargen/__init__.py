@@ -11888,7 +11888,7 @@ def _blocks_of(ref: str) -> tuple[str, ...]:
 #: that matters.
 #:
 #: Read by `spawn`, which passes `onto="off"` when it equips one. A set
-#: rather than a column, because one item prints this today and the
+#: rather than a column, because two items print this today and the
 #: general facility -- tracking which hand everything is in -- is the
 #: other half of that ruling and is not chargen's to build.
 #:
@@ -11901,7 +11901,7 @@ def _blocks_of(ref: str) -> tuple[str, ...]:
 #: character carries. So the filter was a code path with no effect, which
 #: is worse than none -- `#1447` reverted one for the same reason. The
 #: half that does something is the hand.
-OFF_HAND_ONLY = frozenset({"i3037"})
+OFF_HAND_ONLY = frozenset({"i2188", "i3037"})
 
 
 def _pick_item(pool: list, cls: str, rng: Random):  # noqa: ANN202

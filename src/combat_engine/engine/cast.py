@@ -5920,6 +5920,25 @@ class Cast:
             return None
         return effect
 
+    def gains_keywords(self, *words: Keyword) -> None:
+        """"Augment 1. Keyword: Fear", "the power gains the radiant keyword".
+
+        This use alone. Said before `c.strike`, so the attack roll has it, and kept by
+        whatever the use lays: a save against that is a save against fear.
+        """
+        from .events import PowerResolved
+
+        for word in words:
+            held = self.counts_as_keyword(self.ref, word, on=self.me, until=When.EOT)
+            if held is None:
+                continue
+
+            def done(ev: PowerResolved, held: Effect = held) -> None:
+                if ev.actor == self.me and ev.power == self.ref:
+                    self.world.effects.end(held, "the use is over")
+
+            held.subs.append(self.world.bus.on(PowerResolved, done, owner=self.me))
+
     def wearing(self, prop: str, *, on: int | None = None) -> bool:
         """Is this creature in armour of that kind? `c.wielding`'s sibling.
 

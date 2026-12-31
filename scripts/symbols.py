@@ -745,6 +745,7 @@ CATEGORIES: dict[str, dict] = {
                 "forgo_second_wind", "refuses_forced_attack",
                 "shares_feat_bonus",
                 "counts_as_keyword",
+                "gains_keywords",
                 # Beside `forbid` for the reason that verb's own entry
                 # gives: this is the same printed sentence answered from
                 # the other side. `forbid` takes a creature's own rows

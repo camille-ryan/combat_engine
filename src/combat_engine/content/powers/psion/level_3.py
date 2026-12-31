@@ -171,9 +171,7 @@ def p13318(c: Cast) -> None:
     its centre, so the target would have taken its own penalty. Adjacency
     is the printed word and `AdjacencyGained`/`AdjacencyLost` are the two
     events for it, so the penalty is laid and lifted as enemies close on
-    the target and leave it. Augment 1's **fear keyword** is what is
-    dropped in its place: it is a header field and nothing adds one for
-    one use.
+    the target and leave it.
 
     Augment 2 is a **secondary** attack, and that is why it stays in the
     body rather than being declared in the header: the primary target line
@@ -205,6 +203,8 @@ def p13318(c: Cast) -> None:
     through to `c.leash`'s no-anchor branch and pin the primary to its own
     square, which is the opposite of what the clause does. `#1297`."""
     spent = augment(c, 1, 2)
+    if spent == 1:
+        c.gains_keywords(Keyword.FEAR)
     victim = c.target
     if not c.strike():
         return

@@ -187,6 +187,7 @@ def p13043(c: Cast) -> None:
         c.effect("aspect", until=When.ENCOUNTER, on=c.me)
 
         def aspect(use: Cast) -> None:
+            use.gains_keywords(Keyword.FEAR)
             for who in use.targets:
                 use.penalty("attack", 2, until=When.EONT, on=who)
 

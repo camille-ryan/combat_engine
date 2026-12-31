@@ -322,13 +322,7 @@ def f2134(c: Cast) -> None:
                   "an enemy saves against a fear effect of yours"))
 def f2135(c: Cast) -> None:
     """Same route as f2134 -- see `_shook_off` -- knocking the saver prone
-    instead.
-
-    The keyword is read off the laying row's header, which is where
-    `keywords_of` reads it, so a feat that *grants* the keyword to an
-    attack is invisible here. That is the shape `keywords_of` records
-    against `f1538` and it is that row's marker to carry, not this one's.
-    """
+    instead."""
     c.prone(on=c.trigger.actor)
 
 

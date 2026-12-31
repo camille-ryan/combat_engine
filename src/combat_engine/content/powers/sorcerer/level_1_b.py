@@ -470,11 +470,6 @@ def p5843(c: Cast) -> None:
     The three outcomes are named rather than offered as numbers, because
     `c.choose` reaches the wire and the AI policy, and "1-2" is not a
     thing a player picks -- the ongoing damage is.
-
-    "The power gains the radiant keyword" is still **not** written: that
-    is a header field and cannot be turned on mid-run. The burn is
-    radiant either way, so what is missing is the keyword's own
-    consequences -- a resistance that reads it -- and not the damage.
     """
     if c.strike():
         c.damage("2d8", c.cha_mod, dtype=DamageType.PSYCHIC)
@@ -495,6 +490,7 @@ def p5843(c: Cast) -> None:
             else "dazed"
         )
     if picked == "the radiant burn":
+        c.gains_keywords(Keyword.RADIANT)
         c.ongoing(5, DamageType.RADIANT)
     elif picked == "slowed":
         c.slowed(until=When.SAVE_ENDS)

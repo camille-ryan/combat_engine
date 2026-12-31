@@ -121306,6 +121306,136 @@ def the_fury_pays_once_it_has_begun(out: Result) -> None:
                  f"**{ref}: the extra die and the primal keyword come with the fury**", f"{got}")
 
 
+def a_use_gains_a_keyword_and_keeps_it_no_longer(out: Result) -> None:
+    """"Augment 1. Keyword: Fear." The use has it, and what it lays; the next use hasn't.
+    #2388, #483.
+    """
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position, PowerPoints, Powers
+    from combat_engine.engine.dsl import REGISTRY, keywords_of, use
+    from combat_engine.engine.durations import keywords_of as effect_words
+    from combat_engine.engine.events import AttackRolled, PowerResolved
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Keyword
+
+    cards = (("p13318", 1, Keyword.FEAR), ("p12957", 1, Keyword.PSYCHIC),
+             ("p12959", 1, Keyword.HEALING), ("p12959", 2, Keyword.HEALING),
+             ("p10287", 2, Keyword.ZONE),
+             ("p13028", 1, Keyword.TELEPORTATION), ("p13028", 2, Keyword.TELEPORTATION),
+             ("p671", 0, Keyword.RATTLING))
+    for ref, spend, word in cards:
+        got = []
+        for bought in (True, False):
+            world, me, _ = _board(ref, 1)
+            row = REGISTRY[ref]
+            known = world.need(me, Powers)
+            tactic = "cf:rogue-scoundrel-f1s3"
+            if ref == "p671":
+                known.known[:] = [r for r in known.known if r != tactic]
+                if bought:
+                    known.known.append(tactic)
+            pool = world.get(me, PowerPoints)
+            if pool is not None:
+                pool.points = 9
+            foe = enemies(world, me)[0]
+            world.need(foe, Health).hp = world.need(foe, Health).max_hp = 500
+            x, y = world.need(me, Position).square
+            place(world, foe, (x + 1, y))
+
+            def choose(actor: int, kind: str, options: list[Any], prompt: str = "",
+                       want: int = spend if bought else 0) -> Any:
+                return want if kind == "amount" else options[0] if options else None
+
+            world.decider = choose
+            seen: list[bool] = []
+            world.bus.on(AttackRolled, lambda ev, world=world, me=me, row=row, seen=seen, word=word:
+                         seen.append(word in keywords_of(world, me, row))
+                         if ev.power == row.ref else None)
+            world.rng.loaded = 15
+            paid = spend if bought and row.augments else 0
+            assert use(world, me, ref, targets=[foe], augment=paid), ref
+            got.append((any(seen), word in keywords_of(world, me, row)))
+        out.that(got == [(True, False), (False, False)],
+                 f"{ref}{f' augment {spend}' if spend else ''}: {word.value}, for that use alone",
+                 f"{got}")
+
+    # -- what the use lays keeps the word, for a save against it -------------
+    world, me, _ = _board("m145a0", 1)
+    foe = enemies(world, me)[0]
+    c = Cast(world, me, "p13318")
+    plain = must(c.effect("one", on=foe, until=When.SAVE_ENDS), "an effect")
+    c.gains_keywords(Keyword.FEAR)
+    scary = must(c.effect("two", on=foe, until=When.SAVE_ENDS), "another")
+    world.bus.emit(PowerResolved(actor=me, power="p13318", targets=[foe]))
+    later = must(c.effect("three", on=foe, until=When.SAVE_ENDS), "a third")
+    got = [Keyword.FEAR in effect_words(e) for e in (plain, scary, later)]
+    out.that(got == [False, True, False], "a save against what it laid is a save against fear",
+             f"{got}")
+
+
+def the_last_notes_that_stood_for_a_rule(out: Result) -> None:
+    """Steam that hides, legs that won't walk, a blade for the other hand. #2388."""
+    from combat_engine.engine import AC, When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Magic, Mods, Weapon
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.equipment import equip
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import can_walk, concealment_of, cover_between, enemies
+    from combat_engine.engine.types import Condition, Cover, Defense
+
+    # -- i1666p1, i777p1: concealment, and no cover ---------------------------
+    for ref in ("i1666p1", "i777p1"):
+        world, me, _ = _board(ref, 1)
+        foe = enemies(world, me)[0]
+        place(world, me, (10, 10))
+        place(world, foe, (10, 14))
+        was = concealment_of(world, me)
+        assert use(world, me, ref), ref
+        inside = concealment_of(world, me)
+        walled = cover_between(world, foe, me) is not Cover.NONE
+        assert Cast(world, me, "drivers").teleport(4, to=(10, 7)), "out of the steam"
+        out.that((was, inside, walled, concealment_of(world, me)) == (
+                    Cover.NONE, Cover.PARTIAL, False, Cover.NONE),
+                 f"{ref}: hidden in the steam, not sheltered, and seen again outside",
+                 f"{was}, {inside}, cover {walled}")
+
+    # -- p6857: no walking, and a shift still goes ------------------------------
+    got = []
+    for roll in (15, 1):
+        world, me, _ = _board("p6857", 1)
+        foe = enemies(world, me)[0]
+        world.rng.loaded = roll
+        assert use(world, me, "p6857", targets=[foe]), "p6857"
+        at = Cast(world, me, "drivers")
+        held = [e.when for e in world.effects.of(foe) if e.by == "p6857"]
+        got.append((can_walk(world, foe), at.is_(Condition.IMMOBILIZED, on=foe), held))
+    out.that(got == [(False, False, [When.SAVE_ENDS]), (False, False, [When.EONT])],
+             "p6857: it cannot walk, hit or missed, and is not immobilized", f"{got}")
+
+    # -- i2188x1: one more on a shield bonus, from the off hand only ------------
+    got = []
+    for onto, trained in (("off", True), ("off", False), ("", True)):
+        world, me, _ = _board("m145a0", 1)
+        world.need(me, Gear).weapons = [Weapon(ref="w3593", group="light blade") for _ in "ab"]
+        world.need(me, Gear).shield = 0
+        equip(world, me, Magic(ref="i2188", slot="weapon", plus=1, enh_to="attack_damage",
+                               crit="", powers=(), base=("short sword",)), onto=onto)
+        c = Cast(world, me, "drivers")
+        if trained:
+            for d in (Defense.AC, Defense.REF):
+                c.bonus(d, 1, kind="shield", on=me, until=When.ENCOUNTER)
+        mods = world.need(me, Mods)
+        was = [mods.total(d.value, {}) for d in (AC, Defense.REF)]
+        REGISTRY["i2188x1"].body(Cast(world, me, "i2188x1"))
+        got.append([mods.total(d.value, {}) - w for d, w in zip((AC, Defense.REF), was,
+                                                                strict=True)])
+    out.that(got == [[1, 1], [0, 0], [0, 0]],
+             "i2188x1: a shield bonus is one more, with the blade in the off hand", f"{got}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -249614,6 +249744,14 @@ DRIVERS = {
     "the_fury_pays_once_it_has_begun": (
         the_fury_pays_once_it_has_begun,
         "a berserker's at-wills are fiercer in the fury, not before it (#2695)",
+    ),
+    "a_use_gains_a_keyword_and_keeps_it_no_longer": (
+        a_use_gains_a_keyword_and_keeps_it_no_longer,
+        "a keyword an augment adds is for that use, and for what it lays (#2388)",
+    ),
+    "the_last_notes_that_stood_for_a_rule": (
+        the_last_notes_that_stood_for_a_rule,
+        "steam conceals, legs that will not walk may shift, a blade for the off hand (#2388)",
     ),
     "only_the_attack_that_was_boosted": (
         only_the_attack_that_was_boosted,

@@ -171,10 +171,7 @@ def p11303(c: Cast) -> None:
     after this body has finished. The leg offers this remnant to a
     warlock that `c.knows` this row. #1346.
 
-    **The `p6855` augment this card also prints is NOT written.** That
-    is a second clause with a second home -- `_vestige_augment`, keyed
-    the same way -- and `p6855` is the same card as `cf:warlock-f1c11`
-    under a second compendium id. #1348.
+    The `p6855` augment is in `features.warlock._vestige_augment`. #1348.
     """
     if c.int_mod > 0 and (c.must_close() or c.may("step", who=c.me)):
         c.shift(c.int_mod)  # "before or after"; before is what a body can take

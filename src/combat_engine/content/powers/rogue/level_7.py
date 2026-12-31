@@ -47,6 +47,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.components import Powers
 from combat_engine.engine.query import adjacent, hidden_from
 from combat_engine.engine.query import squares as squares_of
 
@@ -533,6 +534,8 @@ def p671(c: Cast) -> None:
     blade reaches -- which is how a burst's riders read."""
     if c.target is None or not c.can_see(c.target):
         return
+    if "cf:rogue-scoundrel-f1s3" in c.world.need(c.me, Powers).all:
+        c.gains_keywords(Keyword.RATTLING)
     if c.strike():
         c.damage(c.w(1), c.dex_mod)
         if c.may("shift a square", who=c.me):

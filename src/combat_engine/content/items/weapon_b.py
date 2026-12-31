@@ -129,6 +129,7 @@ from combat_engine.engine import (
     spread,
     targets_me,
 )
+from combat_engine.engine.components import Mods
 from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.query import types_in
 from combat_engine.engine.triggers import beside_me
@@ -1493,19 +1494,15 @@ def i2154p1(c: Cast) -> None:
     target=SELF,
 )
 def i2188x1(c: Cast) -> None:
-    """"Your shield bonus increases by 1" presupposes one, so it is gated
-    on actually carrying a shield -- `Gear.shield` is the printed
-    Requirement line's own question. Typed `shield`, which is the word the
-    card prints: a shield's own AC is not written as a modifier anywhere,
-    so nothing of that type competes with this and the larger-wins rule
-    costs the wielder nothing.
-
-    The off-hand half is not enforced: the item was dealt to whoever is
-    holding it."""
-    if not c.wielding("shield"):
+    """"Increases by 1", so it asks for a shield bonus to increase: `f172`'s, say. A
+    shield itself fills the off hand and leaves no room for this. #2388."""
+    gear, mine = c.world.get(c.me, Gear), c.my_weapon()
+    if gear is None or mine is None or gear.off is not mine:
         return
-    c.bonus(AC, 1, kind="shield", on=c.me, until=When.ENCOUNTER)
-    c.bonus(REF, 1, kind="shield", on=c.me, until=When.ENCOUNTER)
+    mods = c.world.need(c.me, Mods)
+    for defence in (AC, REF):
+        c.bonus(defence, 1, on=c.me, until=When.ENCOUNTER, when=lambda ctx, d=defence.value: any(
+            m.what == d and m.kind == "shield" and m.applies(ctx) for m in mods.items))
 
 
 @power(

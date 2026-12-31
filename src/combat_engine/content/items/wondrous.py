@@ -342,7 +342,7 @@ def _steam(c: Cast, dice: str) -> None:
     zone = c.zone(area, until=When.EONT)
     # "You must be within 10 squares of the zone to sustain it."
     c.sustained(zone, needs=lambda _world, _who: c.here in spread(c.zone_area(zone), 10))
-    c.cover_in(zone, side="any")
+    c.conceal_in(zone, side="any")
 
     def burn(ev: TurnStart) -> None:
         if ev.actor == c.me or zone not in c.my_zones():

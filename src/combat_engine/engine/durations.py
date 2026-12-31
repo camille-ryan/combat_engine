@@ -446,6 +446,8 @@ class Effect:
     #: Laid by a creature as it died, so its death does not end it: the watch that makes
     #: a cloud it left behind hurt. #2492.
     outlives: bool = field(default=False, repr=False)
+    #: Keywords the power had been given when it laid this, beyond those on its card. #483.
+    lent: frozenset = field(default=frozenset(), repr=False)
     #: The row this effect **counts as**, where `by` is the row that laid
     #: it. Empty on every effect that is its own doing, which is almost
     #: all of them -- and then `by` answers both questions, as it always
@@ -550,13 +552,22 @@ def keywords_of(which: object) -> frozenset:
     # raised `TypeError` -- and the audit board never lays a
     # keyword-bearing hold, so three rows written that way passed clean
     # and only a hand-driven board found it.
-    # **The header, because there is no creature here to ask about.** This
-    # takes a label and nothing else, so `dsl.keywords_of` cannot be used:
-    # a keyword a feat granted one character is invisible at this site.
-    # It matters for one row -- `f1538` grants `FEAR` to every attack, and
-    # a save against a fear effect reads this -- so `f1538` keeps a marker
-    # naming it rather than being written and quietly half-working. #483.
-    return frozenset(p.keywords) if p is not None else frozenset()
+    # The header, and what the source's copy of the row had been given when this was laid
+    # (`f1538`: "every attack you make gains the fear keyword"). A bare label has no source.
+    return frozenset(p.keywords if p is not None else ()) | getattr(which, "lent", frozenset())
+
+
+def _lent_words(world: World, source: int, by: str) -> frozenset:
+    """The keywords the source's copy of that row has beyond its header. #483."""
+    from .components import Powers
+    from .dsl import get
+    from .dsl import keywords_of as all_of
+
+    known = world.get(source, Powers)
+    if known is None or not known.granted_keywords or not by:
+        return frozenset()
+    p = get(by.split()[0])
+    return all_of(world, source, p) - frozenset(p.keywords) if p is not None else frozenset()
 
 
 class Effects:
@@ -786,6 +797,7 @@ class Effects:
             spared_when=spared_when,
             saver=saver,
         )
+        eff.lent = _lent_words(self.world, source, by or label)
         eff.outlives = (owner == source and is_gone(self.world, source) and not (
             eff.conditions or eff.mods or eff.relations or eff.ongoing))
         if self._gone_by is not None and (

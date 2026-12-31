@@ -960,10 +960,7 @@ def _vestige_augment(c: Cast, victim: int) -> None:
     who already has the feature it names. The amount is
     `PRIME_SHOT_BONUS` rather than a literal, so the two cannot drift.
 
-    **The third line is not written and wants no symbol.** It defers to the
-    granting power's own entry, and the only such power in the imported
-    tier is `f2035`, which is still marked -- so the clause has nothing to
-    defer to yet rather than a mechanism missing. `#1034` carries it.
+    The third line is `_granted_augment`'s: each daily's own entry, by its ref.
     """
     active = c.active_vestige()
     if active == _PRIMARY_REMNANTS[0]:
