@@ -2092,7 +2092,7 @@ def deals_half(world: World, eid: int) -> bool:
 
 
 @cache
-def deals_damage(ref: str) -> bool:
+def deals_damage(ref: str, *, over_time: bool = True) -> bool:
     """Does this power *normally* deal damage -- from either of the two
     places damage comes from?
 
@@ -2116,6 +2116,8 @@ def deals_damage(ref: str) -> bool:
     Cached: the answer is static for a given ref, and it reads source.
     Unknown ref answers **False**, because a rider cannot pay out on a power
     nobody declared and the alternative pays on every typo. #782.
+
+    `over_time=False` leaves out one that only lays damage over time.
     """
     import ast
     import inspect
@@ -2156,8 +2158,8 @@ def deals_damage(ref: str) -> bool:
             if not isinstance(n, ast.Call):
                 continue
             if isinstance(n.func, ast.Attribute):
-                if (n.func.attr in {"damage", "half_damage", "flat", "ongoing"}
-                        or any(k.arg == "ongoing" for k in n.keywords)):
+                if n.func.attr in {"damage", "half_damage", "flat"} or (over_time and (
+                        n.func.attr == "ongoing" or any(k.arg == "ongoing" for k in n.keywords))):
                     return True
             elif isinstance(n.func, ast.Name) and any(
                     isinstance(a, ast.Name) and a.id == "c" for a in n.args):
@@ -2170,12 +2172,13 @@ def takes_extra(hit: Any) -> bool:
 
     Asked before a once-a-turn use is spent on somebody's `Hit`, or traded for something
     else. It reads the card; what the hit then deals, `engine/settle.py` waits for. Damage
-    over time counts as damage. A trap or anything else that is no row does too. #2713.
+    over time alone does not count: no roll is made for it. A trap, or anything else that
+    is no row, may be added to. #2713.
     """
     from .dsl import get
 
     ref = getattr(hit, "power", "")
-    return not ref or get(ref) is None or deals_damage(ref)
+    return not ref or get(ref) is None or deals_damage(ref, over_time=False)
 
 
 #: Roles whose whole point is to stay out of melee, whatever else they can

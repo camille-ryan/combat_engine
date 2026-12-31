@@ -5592,6 +5592,10 @@ def candidates(
             for word in said
         )
 
+    # "It cannot attack you": the blow would be called off, so it is not offered. #2746.
+    kept_off = [e.bars for e in world.effects.of(actor)
+                if e.bars is not None and not e.suspended] if p.attack is not None else []
+
     # **A creature the caster counts as nearer than it is.** The area is
     # a set of squares and a halving is a fact about a *pair*, so it
     # cannot be folded into the shape -- `area_of` has no target. Only a
@@ -5614,6 +5618,7 @@ def candidates(
         if can_aim(c)
         and uncompelled(c)
         and not refuses(c)
+        and not any(bars(c) for bars in kept_off)
         and (c in after
              or ((squares(world, c) & area or c in nearer)
                  and (shape.kind != "sight" or _within_reach(world, actor, p, c, branch))

@@ -250,7 +250,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Every item block's printed category, by **block** ref.
 - `query.can_flank(world: 'World', eid: 'int') -> 'bool'`
   - May this companion stand in the far square and count?
-- `query.deals_damage(ref: 'str') -> 'bool'`
+- `query.deals_damage(ref: 'str', *, over_time: 'bool' = True) -> 'bool'`
   - Does this power *normally* deal damage -- from either of the two
 - `query.deals_half(world: 'World', eid: 'int') -> 'bool'`
   - (no docstring)

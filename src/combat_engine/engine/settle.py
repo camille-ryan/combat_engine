@@ -75,8 +75,7 @@ class Blow:
     waiting: list[tuple[Event, Callable[[], None]]] = field(default_factory=list)
     #: Extra damage held until the hit's own damage is dealt. #2706, #2713.
     extra: list[Extra] = field(default_factory=list)
-    #: Whom its own damage has been dealt to, and whom it only burns, with what.
-    hurt: set[int] = field(default_factory=set)
+    #: Whom it lays damage over time on, and of what types.
     burnt: dict[int, Kinds] = field(default_factory=dict)
 
 
@@ -130,7 +129,6 @@ def dealt(world: World, target: int, kinds: Kinds) -> None:
     one = struck(world)
     if one is None:
         return
-    one.hurt.add(target)
     due = [e for e in one.extra if e.target == target]
     one.extra[:] = [e for e in one.extra if e.target != target]
     for e in due:
@@ -138,7 +136,11 @@ def dealt(world: World, target: int, kinds: Kinds) -> None:
 
 
 def burns(world: World, target: int, kinds: Kinds) -> None:
-    """The hit lays damage over time. For a row that deals nothing else, that is its damage."""
+    """The hit lays damage over time. A part of its own that comes with that is of its type.
+
+    Extra damage does not come with it: that is decided "after making the damage roll", and
+    damage over time has none. #2713.
+    """
     one = struck(world)
     if one is not None:
         one.burnt.setdefault(target, kinds)
@@ -156,7 +158,7 @@ def play(one: Blow, last: bool = True) -> None:
     if last:
         while one.extra:        # the hit dealt no damage of its own
             e = one.extra.pop(0)
-            if e.own or (e.target in one.burnt and e.target not in one.hurt):
+            if e.own:
                 e.land(one.burnt.get(e.target, ()))
             else:
                 for back in e.lost:

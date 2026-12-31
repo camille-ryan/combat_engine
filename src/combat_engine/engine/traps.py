@@ -920,6 +920,13 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             _play(world, eid, victim, trap, tuple(how))
         elif what == "crit":        # this on a critical hit, and otherwise the next
             _play(world, eid, victim, trap, tuple(how[:1] if crit else how[1:]))
+        elif what == "teleport":
+            _scatter(world, victim, how[0])
+        elif what == "roll":        # a die, and the last line whose number it reached
+            faces, *lines = how
+            got = world.rng.die(faces)
+            _play(world, eid, victim, trap,
+                  next((tuple(does) for n, *does in reversed(lines) if got >= n), ()))
         elif what in ("push", "pull", "slide"):
             far = speed(world, victim) if how[0] == "speed" else how[0]
             if far == "out":        # to the nearest square its burst doesn't reach
@@ -955,11 +962,25 @@ def _play(world: World, eid: int, victim: int, trap: Trap,
             _hold(world, eid, victim, trap, what, how[0] if how else "fight")
 
 
+def _scatter(world: World, victim: int, dice: str) -> None:
+    """"Teleports 1d4 squares to a random unoccupied space." One way of the eight, and
+    another where it can't stand there; with no room anywhere it stays. #2575."""
+    from .movement import _clear, standing_at, teleport
+
+    at, far = world.need(victim, Position), world.rng.roll(dice_or_flat(dice)).total
+    x, y = at.square
+    ways = [to for dx, dy in _ROUND if _clear(
+        world, victim, standing_at(at, to := (x + dx * far, y + dy * far)))]
+    if ways:
+        teleport(world, victim, world.rng.choice(ways))
+
+
 def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: str, *,
           burn: Any = None, worse: tuple[Any, ...] | None = None,
           after: tuple[Any, ...] | None = None, saves: int = 0, escape: int = 0,
           fails: tuple[Any, ...] | None = None, less: tuple[int, str] | None = None,
-          weak: tuple[int, str] | None = None, open_: bool = False) -> None:
+          weak: tuple[int, str] | None = None, open_: bool = False,
+          unseen: bool = False) -> None:
     """Conditions and a burn that end together.
 
     `worse` is what takes their place on a failed save, `after` what is left when they
@@ -969,9 +990,9 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
 
     `fails` happens on each failed save and ends nothing. `less` is a penalty, to the
     words of `_LESS`. `weak` is extra damage taken, from one type or from all, and
-    `open_` grants everybody combat advantage. #2575.
+    `open_` grants everybody combat advantage. `unseen` is invisible to its foes. #2575.
     """
-    from .query import alive
+    from .query import alive, enemies
 
     mods = [Mod(what=key, value=-less[0], label=trap.ref)
             for word in less[1].split() for key in _LESS[word]] if less else []
@@ -995,13 +1016,16 @@ def _hold(world: World, eid: int, victim: int, trap: Trap, words: str, lasts: st
         _play(world, eid, victim, trap, tuple(s for s in (worse, fails) if s))
 
     said = words or (f"ongoing {burn[0]}" if burn else f"-{less[0]} {less[1]}" if less
-                     else f"vulnerable {weak[0]}" if weak else "advantage")
+                     else f"vulnerable {weak[0]}" if weak else "invisible" if unseen
+                     else "advantage")
     if weak:
         weaken()
     held = world.effects.apply(
         victim, eid, _LASTS[lasts], label=f"{trap.ref} {said}",
         conditions=tuple(Condition(word) for word in words.split()),
         mods=[(victim, m) for m in mods],
+        relations=[(Relation.HIDDEN_FROM, victim, e) for e in enemies(world, victim)]
+        if unseen else (),
         escalate=failed if worse or fails else None, on_end=[left] if after else (),
         on_suspend=[lambda: defences.vulnerable_when.remove(soft)] if weak else (),
         on_resume=[weaken] if weak else (),
