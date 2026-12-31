@@ -116,7 +116,8 @@ class AttackResult:
     target_defence: int = 0
     advantage: bool = False
     cancelled: bool = False
-    #: Why an interrupt made it impossible, or "". Neither a hit nor a miss. #2694.
+    #: Why it came to nothing: a card stopped it, or an interrupt made it impossible.
+    #: Neither a hit nor a miss, and `""` for every other attack. #2694, #2698.
     lost: str = field(default="", repr=False, compare=False)
     #: Set by a row that says an attack simply hits -- "a close or area
     #: attack targeting you automatically hits". The outcome is recomputed
@@ -1456,6 +1457,8 @@ def attack(
     declared = world.bus.emit(announced, roll)
     if declared.cancelled:
         result.cancelled = True
+        # Never made, so not a miss: nothing is paid for one. #2698.
+        result.lost = result.lost or declared.reason or "cancelled"
     return result
 
 

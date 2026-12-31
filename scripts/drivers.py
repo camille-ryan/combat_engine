@@ -80503,6 +80503,7 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
     )
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import (
+        AttackDeclared,
         AttackRolled,
         EffectApplied,
         Hit,
@@ -80512,7 +80513,7 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
         PowerUsed,
         ZoneCreated,
     )
-    from combat_engine.engine.types import Ability, Team
+    from combat_engine.engine.types import Ability, Team, Window
 
     hero, friend, foe = (4, 6), (4, 7), (5, 6)
 
@@ -80520,7 +80521,7 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
                die: int = 17, hp: int = 400, near: bool = False, refuse: bool = False,
                area: bool = False, by_hand: bool = False, foe_at: tuple[int, int] = foe,
                second: bool = False, points: int = 0,
-               to: tuple[int, int] = (-1, -1)) -> Any:
+               to: tuple[int, int] = (-1, -1), stopped: bool = False) -> Any:
         """The foe strikes the hero, who holds `mine`, and whose friend holds `theirs`."""
         world = World(bus=Bus(), grid=Grid(20, 14), rng=Rng(3))
         # An area strikes whoever was put down first, first.
@@ -80557,6 +80558,9 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
             return next((o for o in options if o), options[0])
 
         world.decider = decide
+        if stopped:
+            world.bus.on(AttackDeclared, lambda ev: ev.cancel("no") if ev.target == me else None,
+                         window=Window.BEFORE)
         if by_hand:
             Cast(world=world, me=it, ref=strike, target=me, targets=[me]).strike()
         else:
@@ -80630,6 +80634,17 @@ def an_interrupt_loses_the_blow(out: Result) -> None:
         out.that(paid > 0 and it.hidden and gone.lost[gone.me] == 0 and not gone.hidden,
                  f"**p9437 with a {die}: lost, it pays no damage and has no effect**",
                  f"{paid} {it.hidden}, then {gone.lost} {gone.hidden}")
+
+    # And so with an attack a card stops from being made. #2698.
+    for die in (17, 2):
+        it = played("p9437", die=die, stopped=True)
+        out.that(it.lost[it.me] == 0 and not it.hidden,
+                 f"**p9437 with a {die}, stopped: no damage and no effect**",
+                 f"{it.lost} {it.hidden}")
+    it = played("p16485", area=True, stopped=True)
+    out.that(it.lost[it.me] == 0 and it.lost[it.pal] > 0 and it.zones == 1,
+             "**an area stopped for one of them still strikes the other, and lays its zone**",
+             f"{it.lost} {it.zones}")
 
     # A card that turns the blow lets its user step away for that. The miss still happened.
     just = next(die for die in range(2, 20) if played(mba, die=die).settled == ["Hit"])
