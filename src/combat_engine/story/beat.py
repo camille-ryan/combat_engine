@@ -1009,6 +1009,32 @@ def deed(what: str) -> str:
                  and not _QUESTION.match(part)), "")
 
 
+def touched(actor: Actor, playing: Playing) -> bool:
+    """Whether the last exchange was about this companion in person. #2654.
+
+    Somebody spoke to them or of them by name, or of their class or ancestry, or they
+    knew something. **Not twice running**: the answer to a friend names the friend.
+    """
+    if not playing.beats:
+        return False
+    last = playing.beats[-1]
+    if any(i.slot == actor.slot for i in last.intents):
+        return False
+    if any(name == actor.name for r in last.recalled for _, name in r.knew):
+        return True
+    said = "\n".join(x for x in last.reaction.splitlines()
+                     if not x.strip().startswith(actor.name))
+    aloud = " ".join(re.findall(r'["\u201c]([^"\u201d]*)["\u201d]', said))
+
+    def has(words: Iterable[str], text: str) -> bool:
+        return any(re.search(rf"\b{re.escape(w)}s?\b", text, re.I) for w in words)
+
+    own = {w for w in actor.name.split() if w[0].isupper()}
+    # Nearly everybody a party meets says "human" of somebody else.
+    kind = {w for w in actor.calls if w not in own and w.lower() != "human"}
+    return has(own, said) or has(kind, aloud)
+
+
 def _put_to(playing: Playing, intent: Intent) -> bool:
     """Whether what a companion says is put to somebody there. #2654."""
     return "?" in intent.speech or any(
@@ -4326,15 +4352,14 @@ def one_beat(
     # time -- but a person deciding what to say is several seconds of a GPU
     # doing nothing, and that is the time this takes back. `joins` asks no
     # model, so it is answered first and the player can be told. #1776.
-    joining = set(director.joins(playing, actors))
-    # **Where a player talks with somebody, a friend's own business waits its turn**: after
-    # the answer, in every second exchange and never in the first. It is written while the
-    # player types, so put in front of the answer it was about something else in 106 of 120
+    # **Where a player talks with somebody, a friend speaks up unasked only when what just
+    # happened was about them**, and after the answer. It is written while the player
+    # types, so put in front of the answer it was about something else in 106 of 120
     # lines. #2654.
     apart = bool(playing.way is None and playing.cast() and scene.vignette is None
                  and not director.scripted and any(not a.played for a in actors))
-    if apart and len(playing.beats) % 2 == 0:
-        joining = set()
+    joining = set(director.joins(playing, [
+        a for a in actors if not (apart and a.played) or touched(a, playing)]))
     chosen = [a for a in actors if a.played and a.slot in joining]
     beat.joined = [a.slot for a in chosen]
     if director.moment is not None:

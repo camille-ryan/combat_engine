@@ -160714,6 +160714,8 @@ def the_answer_is_shown_before_a_friend_speaks(out: Result) -> None:
 
     campaign = run.begin(made, seed=7)
     campaign.control = ["human"] + ["ai"] * (len(campaign.party.sheets) - 1)
+    # Spoken of by name, a friend may speak up in the next exchange.
+    sent[0] = f'Halvard says, "One. And who is {campaign.persona(1).name}?"'
     typed = ["Good day, Halvard.", "I am no miller, Halvard, but let me see to it.",
              "We will be off, Halvard."]
     with patch.object(llm, "structured", lambda *_a, **_k: {}), \
@@ -160978,12 +160980,14 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "news that comes back as something else is given as the page has it", got)
 
     # -- the companions
-    # A friend's own business waits its turn: after the answer, every second time. #2654
+    # A friend speaks up unasked when the last exchange was about them, and then after
+    # the answer. #2654
     told: list[str] = []
+    greets = ("Halvard", "", "Good day to you, and to Mira.")
     aye, later = ("Halvard", "", "Aye."), ("Halvard", "", "That it is.")
 
-    def friend(own: str, sorts: Any = None) -> tuple[str, str, Talk]:
-        talk = Talk([good, aye, later], declares=(own, ""))
+    def friend(own: str, sorts: Any = None, begins: Any = greets) -> tuple[str, str, Talk]:
+        talk = Talk([begins, aye, later], declares=(own, ""))
         if sorts is not None:
             talk.director.sorts = sorts
         heard_of = threading.Event()
@@ -160992,7 +160996,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
         return talk.says("Hello."), talk.says("A fine mill you have."), talk
 
     first, second, talk = friend("Is the wheel old?")
-    out.that("Mira" not in first, "a friend doesn't cut in on the first thing said", first)
+    out.that("Mira says" not in first, "a friend doesn't cut in on the first thing said", first)
     out.that(-1 < second.find("Aye.") < second.find('Mira says, "Is the wheel old?"')
              < second.find("That it is."),
              "in the second, whoever was spoken to answers first, then the friend speaks "
@@ -161008,6 +161012,33 @@ def everybody_speaks_for_themselves(out: Result) -> None:
     talk.sends = [aye]
     third = talk.says("And a fine pond.")
     out.that("Mira" not in third, "and the time after that the friend is quiet", third)
+    talk = Talk([greets, ("Halvard", "", "Aye, Mira."), ("Halvard", "", "Ask Mira.")],
+                declares=("Is the wheel old?", ""))
+    said = [talk.says(x) for x in ("Hello.", "A fine mill you have.", "And a fine pond.")]
+    out.that("Mira says" in said[1] and "Mira says" not in said[2],
+             "even if the answer named the friend: never twice running", str(said))
+    calls = bt.Actor(1, "Mira of the Fen", "rogue", calls=("Mira", "Fen", "rogue", "elf"))
+    for about, says in ((True, 'Halvard says, "What does the rogue want?"'),
+                        (True, 'Halvard says, "I never met an elf before."'),
+                        (True, "Halvard looks Mira up and down."),
+                        (False, "An elf goes by with a sack."), (False, "Halvard nods."),
+                        (False, "Mira of the Fen says, \"I am Mira.\""),
+                        (False, 'Halvard says, "Of the two, take this one."')):
+        talk.playing.beats = [bt.Beat(1, "", reaction=says)]
+        out.that(bt.touched(calls, talk.playing) is about,
+                 f"about a friend in person: {about}", says)
+    talk.playing.beats = [bt.Beat(1, "", reaction='Halvard says, "A human built it."')]
+    out.that(not bt.touched(bt.Actor(1, "Mira", "rogue", calls=("Mira", "rogue", "human")),
+                            talk.playing), "a human isn't meant whenever humans are spoken of")
+    knew = bt.Recalled("the mill is old", "history", 10, [(1, calls.name)])
+    talk.playing.beats = [bt.Beat(1, "", reaction="Halvard nods.", recalled=[knew])]
+    out.that(bt.touched(calls, talk.playing), "or who just knew something")
+    for n in (2, 3, 4):
+        _, second, talk = friend("Is the wheel old?", begins=good)
+        for _ in range(n):
+            second += talk.says("A fine day.")
+        out.that("Mira" not in second and not told[1:],
+                 f"nothing about them, nothing from them, {n + 2} exchanges long", second)
 
     # And only with something put to somebody there, or a try of their own.
     out.that(told == ["see it done"], "the page is told once what a friend wants", str(told))
@@ -161068,7 +161099,7 @@ def everybody_speaks_for_themselves(out: Result) -> None:
              "win": "the wheel holds", "lose": "the wheel slips"}]
 
     def settles(slot: int | None, way: str, *lines: str) -> tuple[Any, Talk]:
-        talk = Talk([good, aye, later, later, later], scene(affordances=pond),
+        talk = Talk([greets, aye, later, later, later], scene(affordances=pond),
                     declares=("I can see to that.", "opens the sluice"))
         talk.director.match = (  # ty: ignore[invalid-assignment]
             lambda _p, i: {x.slot: way for x in i if slot in (x.slot, None)})
