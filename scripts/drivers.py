@@ -126134,6 +126134,29 @@ def only_a_familiar_is_put_away(out: Result) -> None:
              "**and with the spirit off the board a critical hit is only that**", "")
 
 
+def only_a_light_is_hung_up(out: Result) -> None:
+    """Hanging up a lit lantern was offered for every worn item that lays anything on its
+    wearer: armour came off in mid-fight for a free action. #2795, #1475."""
+    from combat_engine import story
+    from combat_engine.engine import Encounter, actions
+    from combat_engine.engine.components import Gear, Ident
+
+    seen, hung = 0, []
+    for seed in (1, 2, 3):
+        world = story.field_encounter(seed, 5).world
+        enc = Encounter(world)
+        enc.start()
+        for who, ident in list(world.each(Ident)):
+            if ident.ref.startswith("c:"):
+                worn = {m.ref for m in world.need(who, Gear).worn.values()}
+                seen += any(e.by.startswith(ref) for e in world.effects.of(who) if e.by
+                            for ref in worn)
+                hung += [a.ref for a in actions._dropping(world, enc, who)
+                         if a.kind == "hang_up"]
+    out.that(seen >= 4 and not hung,
+             "**no armour, cloak or badge is offered to be hung up**", f"{seen} {hung}")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -255744,6 +255767,10 @@ DRIVERS = {
     ),
     "only_a_familiar_is_put_away": (
         only_a_familiar_is_put_away,
+        "x",
+    ),
+    "only_lights_hang": (
+        only_a_light_is_hung_up,
         "x",
     ),
     "own_extra_dice": (

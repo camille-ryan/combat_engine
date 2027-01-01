@@ -3059,7 +3059,9 @@ def _lit_worn(world: World, actor: int) -> frozenset[str]:
     gear = world.get(actor, _Gear)
     if gear is None or not gear.worn:
         return frozenset()
-    lit = {e.by for e in world.effects.of(actor) if e.by}
+    # Most worn items lay some effect on their wearer. #2795.
+    lit = {e.by for e in world.effects.of(actor) if e.by and any(
+        mod.what in ("light_radius", "dim_radius") for _, mod in e.mods)}
     return frozenset(
         m.ref for m in gear.worn.values()
         if any(by.startswith(m.ref) for by in lit)
