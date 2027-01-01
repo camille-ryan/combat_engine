@@ -1373,7 +1373,9 @@ def _fight(
         for name in dict.fromkeys(name for _, name in after):
             them = [eid for eid, called in opened if called == str(name).lower()]
             if all(eid in acted or not alive(world, eid) for eid in them):
-                last = min([eid for eid in them if alive(world, eid)] or them,
+                # Of two on one count, the later: behind the first is before the second. #2829.
+                last = min([eid for eid in reversed(encounter.order) if eid in them
+                            and alive(world, eid)] or them,
                            key=lambda eid: world.need(eid, Initiative).rolled)
                 call([i for i, n in after if n == name],
                      f"the last {name} having acted", behind=last)

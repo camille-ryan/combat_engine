@@ -210771,7 +210771,7 @@ def some_foes_wait_for_others(out: Result) -> None:
         """What the board held as each turn began, and where the late ones came in."""
         from combat_engine.engine import Health
         from combat_engine.engine.components import Position
-        from combat_engine.engine.events import TurnEnd
+        from combat_engine.engine.events import RoundStart, TurnEnd
         said = raw(FIRST, *(late or [UNSEEN]))
         said["scenes"][0]["map"] = {"rows": ROWS, "key": {"S": "zz small", "B": "zz big"}}
         got: dict[str, Any] = {}
@@ -210804,8 +210804,19 @@ def some_foes_wait_for_others(out: Result) -> None:
                     for e in small if kill == "all" else [min(
                             small, key=lambda e: w.need(e, Initiative).rolled)]:
                         w.need(e, Health).hp = 0
+            def tied(ev: Any) -> None:
+                """All three on the count of the last, and one right after another."""
+                if ev.round == 1:
+                    last = max(small, key=self.order.index)
+                    at = self.order.index(last) - len(small) + 1
+                    self.order = [e for e in self.order if e not in small]
+                    self.order[at:at] = small
+                    for e in small:
+                        w.need(e, Initiative).rolled = w.need(last, Initiative).rolled
             w.bus.on(TurnStart, turn)
-            if kill:
+            if kill == "nobody, a tie":
+                w.bus.on(RoundStart, tied)
+            elif kill:
                 w.bus.on(TurnEnd, fell)
             for e in small:     # nobody else falls before their turn
                 w.need(e, Health).hp = w.need(e, Health).max_hp = 500
@@ -210861,6 +210872,14 @@ def some_foes_wait_for_others(out: Result) -> None:
             a, Initiative).rolled != last) in late_)
     out.that(len(after) > 3 and all(after),
              "with the slowest dead, they go right after the slowest who isn't", f"{after}")
+    after = []
+    for seed in range(1, 4):
+        one = hidden(seed, kill="nobody, a tie")
+        n, late_, _ = must(one["seen"], "the late ones on the board")
+        after.append(one["turns"][n - 1][1] == one["small"][-1] and one["turns"][n][0] == 1
+                     and one["turns"][n][1] in late_)
+    out.that(all(after), "with all they wait for on one count, they come after the last of "
+             "those, and miss no turn of their own", f"{after}")
     one = hidden(3, "", {**UNSEEN, "count": 1}, {**UNSEEN, "count": 1})
     out.that(len(one["made"].arrived_worth) == 2
              and sum("zz two more" in line.shown for line in one["made"].lines) == 1
