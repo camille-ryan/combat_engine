@@ -18111,6 +18111,7 @@ class Cast:
             Companion,
             Defenses,
             Health,
+            Ident,
             Movement,
             Position,
             Side,
@@ -18136,6 +18137,7 @@ class Cast:
         # Will the bonus too.
         each = spec.per_defence or {}
         made = self.world.spawn(
+            Ident(ref=f"{spec.label or self.ref}:summon"),
             Position(square=where, size=Size(spec.size)),
             Side(team=side_of(self.world, self.me) or Team.NEUTRAL),
             Health(hp=hp, max_hp=hp),

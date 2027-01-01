@@ -191,8 +191,14 @@ class Wire:
             # meant to be checkable, and "everything is an id" is checkable.
             return f"{ident.ref} {ident.tag}" if ident.tag else ident.ref
         entry = table.get(ident.ref) or {}
-        name = entry.get("name") or _plain(ident.ref)
+        name = entry.get("name") or self._summoned(ident.ref) or _plain(ident.ref)
         return f"{name} {ident.tag}" if ident.tag else name
+
+    def _summoned(self, ref: str) -> str:
+        """A creature with no page of its own, by the power that called it. #2789."""
+        head, _, tail = ref.rpartition(":")
+        said = self.power(head) if head and tail == "summon" else ""
+        return "" if said == head else re.sub(r"^(?:Summon|Call) ", "", said)
 
     def _possessive(self, ident: Ident, table: dict, shown: str) -> str:
         """`<label>'s`, from the localisation when it has one.

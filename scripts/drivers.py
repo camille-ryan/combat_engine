@@ -131301,6 +131301,64 @@ def on_my_turn(fight: Any) -> Any:
     return fight
 
 
+def what_is_summoned_is_drawn(out: Result) -> None:
+    """A power that gives its creature a line of its own: the board is drawn with it there, a
+    round later, and once it is gone. Each stopped the page for the rest of the fight. #2789."""
+    from combat_engine.api import render
+    from combat_engine.api.session import Session
+    from combat_engine.engine import Cast
+    from combat_engine.engine.components import Companion, Health, Powers, Side, Summon, Team
+    from combat_engine.engine.dsl import REGISTRY, use
+
+    rows = sorted(ref for ref, row in list(REGISTRY.items()) if row.summon is not None)
+    fight = on_my_turn(Session.create(seed=3, level=5, pcs=["druid", "wizard"]))
+    world = fight.world
+    hero = must(fight.current, "a hero")
+    foe = next(e for e, s in world.each(Side) if s.team is Team.ENEMY)
+    for eid in world.having(Side):
+        if (health := world.get(eid, Health)) is not None:
+            health.hp = health.max_hp = 5000
+    wrong, unnamed = [], []
+    for ref in rows:
+        me = foe if ref.startswith("m") else hero
+        world.need(me, Powers).known.append(ref)
+        step = "used"
+        try:
+            use(world, me, ref, spend=False)
+            made = [e for e, s in world.each(Summon) if s.by == me and world.has(e, Companion)
+                    ] or [Cast(world=world, me=me, ref=ref).summon_inline(
+                        must(REGISTRY[ref].summon, "its line"))]
+            step = "drawn"
+            seen = {a.id: a for a in render.state(fight).actors}
+            names = [seen[must(fight.wire.id(e), "an id")].label for e in made]
+            if any(not n or ":" in n or ref in n or n == "Summon" for n in names):
+                unnamed.append((ref, names))
+            if ref in rows[::15]:
+                step, now = "a round on", world.round
+                for _ in range(40):
+                    if world.round > now and fight.current == hero:
+                        break
+                    fight.end_turn()
+                    on_my_turn(fight)
+                    render.state(fight)
+                else:
+                    wrong.append(f"{ref} no round passed")
+            step = "gone"
+            for eid in made:
+                if world.get(eid, Companion) is not None:
+                    world.damage(me, eid, 999)
+                    render.state(fight)
+                if world.get(eid, Companion) is not None:
+                    world.despawn(eid)
+            render.state(fight)
+            world.need(me, Powers).known.remove(ref)
+        except Exception as no:     # which row, and when, is the answer
+            wrong.append(f"{ref} {step}: {type(no).__name__} {no}")
+    out.that(len(rows) > 35 and not wrong, "the board is drawn with each of them on it, a round "
+             "later, and once it is gone", f"{len(rows)} {wrong}")
+    out.that(not unnamed, "and each has a name to read", f"{unnamed}")
+
+
 def every_fight_asks_the_same(out: Result) -> None:
     """A single fight asks its player on a foe's turn, as a story's fight does. The computer
     used to answer there: whether to use a power, how many points to spend, whether to strike
@@ -251105,6 +251163,10 @@ DRIVERS = {
     "sums_told": (
         a_number_in_the_log_lists_its_parts,
         "a roll or damage in the log lists what it is made of (#2383)",
+    ),
+    "summoned_drawn": (
+        what_is_summoned_is_drawn,
+        "the page goes on once a power has summoned a creature (#2789)",
     ),
     "ruled_turn": (
         whoever_dominates_plays_the_turn,
