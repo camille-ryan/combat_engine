@@ -126066,6 +126066,74 @@ def a_curse_pays_once_a_turn(out: Result) -> None:
              f"{seen} {odd}")
 
 
+def only_a_familiar_is_put_away(out: Result) -> None:
+    """Going passive is a familiar's. A shaman could put the spirit away as if it were one,
+    and i1583x1, *"on a critical hit you can move your spirit companion"*, then stopped the
+    fight with an error. #2784."""
+    from combat_engine import chargen
+    from combat_engine.content.loader import spawn
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import get, use
+    from combat_engine.engine.query import alive, distance_between
+
+    def board(kind: str) -> tuple[World, Encounter, Cast, int, int]:
+        world = World(bus=Bus(), grid=Grid(30, 30), rng=Rng(3))
+        me = chargen.spawn(world, chargen.Character("shaman", 10, [], race="r7"), (10, 10))
+        foe = spawn(world, "m80", (11, 10))
+        spawn(world, "m80", (29, 29))
+        enc = world.encounter = Encounter(world)
+        enc.start()
+        for _ in range(6):
+            enc.advance()
+            if world.turn == me:
+                break
+        world.rng.loaded = 20
+        c = Cast(world=world, me=me, ref="i1583x1")
+        must(get("i1583x1"), "the item").body(c)
+        pet = c.call_companion(kind=kind, at=(3, 3))
+        return world, enc, c, pet, foe
+
+    def crits(world: World, c: Cast, foe: int) -> None:
+        use(world, c.me, "mba", targets=[foe], spend=False)
+
+    offered = {}
+    for kind in ("spirit", "beast", "familiar"):
+        world, enc, c, pet, foe = board(kind)
+        seen = any(a.kind == "familiar_switch" for a in actions.legal(world, enc, c.me))
+        went = c.familiar_mode("passive")
+        offered[kind] = (seen, went, world.get(pet, Position) is None)
+    out.that(offered == {"spirit": (False,) * 3, "beast": (False,) * 3,
+                         "familiar": (True,) * 3},
+             "**only a familiar can be put away**", str(offered))
+
+    world, _, c, pet, foe = board("spirit")
+    far = distance_between(world, pet, foe)
+    crits(world, c, foe)
+    out.that(far > 1 and distance_between(world, pet, foe) == 1,
+             "**i1583x1: a critical hit brings the spirit beside the target**",
+             f"{far} {distance_between(world, pet, foe)}")
+
+    stays = []
+    for away in (True, False):
+        world, _, c, pet, foe = board("familiar")
+        if away:
+            c.familiar_mode("passive")
+        was = world.get(pet, Position) and world.need(pet, Position).square
+        crits(world, c, foe)
+        at = world.get(pet, Position)
+        stays.append(c.companions() == [pet] and (at and at.square) == was)
+    out.that(stays == [True, True],
+             "**i1583x1: it is a spirit's, so a familiar stays as it is**", str(stays))
+
+    world, _, c, pet, foe = board("spirit")
+    world.drop(pet, Position)
+    crits(world, c, foe)
+    out.that(world.get(pet, Position) is None and alive(world, foe),
+             "**and with the spirit off the board a critical hit is only that**", "")
+
+
 def only_a_printed_range_draws_a_free_attack(out: Result) -> None:
     """A row's reach says how far off its target may be. Whether that makes it a ranged
     power is the card's to say: "an ally within 5 squares of you" does not. #2457."""
@@ -255611,6 +255679,10 @@ DRIVERS = {
     "curse_a_turn": (
         a_curse_pays_once_a_turn,
         "a warlock's curse pays once a turn, a ranger's quarry once a round",
+    ),
+    "only_a_familiar_is_put_away": (
+        only_a_familiar_is_put_away,
+        "x",
     ),
     "own_extra_dice": (
         a_powers_own_extra_dice_are_on_its_blow,

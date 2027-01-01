@@ -165,6 +165,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Companion
 from combat_engine.engine.query import (
     adjacent,
+    alive,
     saving_from,
     types_in,
     types_of,
@@ -594,7 +595,9 @@ def i1583x1(c: Cast) -> None:
             return
         mine = c.companion()
         pos = c.world.get(ev.target, Position)
-        if mine is None or pos is None:
+        # A spirit, and one that stands on the board: there is none to move else. #2784.
+        if mine is None or pos is None or c.world.need(mine, Companion).kind != "spirit" \
+                or c.world.get(mine, Position) is None or not alive(c.world, mine):
             return
         for sq in spread({pos.square}, 1):
             if sq != pos.square and not c.in_squares([sq]):

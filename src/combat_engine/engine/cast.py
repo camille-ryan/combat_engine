@@ -18600,7 +18600,8 @@ class Cast:
         # branch -- and `mine.passive` would raise on it anyway.
         mine = self.world.need(who, Companion)
         want = mode == "passive"
-        if mine.passive == want:
+        # `familiar` may hand back a spirit or a beast, and those have no such mode. #2784.
+        if mine.kind != "familiar" or mine.passive == want:
             return False
         # **Announced at both ends**, for `PowerRecharged`'s reason: a row
         # written against one direction would be right in half the game and

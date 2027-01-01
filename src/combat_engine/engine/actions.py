@@ -1666,8 +1666,8 @@ def _commands(world: World, encounter: Encounter, actor: int) -> list[Action]:
             and _switch_open(world, actor, cheap_switch)
             else ActionType.MINOR)
     from .cast import Cast as _CastFor
-    if (_CastFor(world=world, me=actor, ref="actions:familiar_switch")
-            .familiar() is not None
+    pet = _CastFor(world=world, me=actor, ref="actions:familiar_switch").familiar()
+    if (pet is not None and world.need(pet, Companion).kind == "familiar"
             and encounter.can_spend(actor, pick)):
         out.append(Action(kind="familiar_switch", cost=pick))
 
