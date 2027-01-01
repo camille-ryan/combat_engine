@@ -84,7 +84,7 @@ wheels = [
 
 [[package]]
 name = "combat-engine"
-version = "0.24.0"
+version = "0.25.0"
 source = { editable = "." }
 dependencies = [
     { name = "lxml" },
